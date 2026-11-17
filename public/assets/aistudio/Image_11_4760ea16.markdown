@@ -1,0 +1,262 @@
+---
+name: Modern Clinical Precision
+colors:
+  surface: '#f0fcfa'
+  surface-dim: '#d0dddb'
+  surface-bright: '#f0fcfa'
+  surface-container-lowest: '#ffffff'
+  surface-container-low: '#eaf6f4'
+  surface-container: '#e4f0ee'
+  surface-container-high: '#deebe9'
+  surface-container-highest: '#d9e5e3'
+  on-surface: '#131e1d'
+  on-surface-variant: '#3d4947'
+  inverse-surface: '#273331'
+  inverse-on-surface: '#e7f3f1'
+  outline: '#6d7a77'
+  outline-variant: '#bdc9c6'
+  surface-tint: '#006a63'
+  primary: '#006860'
+  on-primary: '#ffffff'
+  primary-container: '#00837a'
+  on-primary-container: '#f3fffc'
+  inverse-primary: '#73d7cd'
+  secondary: '#426463'
+  on-secondary: '#ffffff'
+  secondary-container: '#c5eae8'
+  on-secondary-container: '#486a69'
+  tertiary: '#4e614f'
+  on-tertiary: '#ffffff'
+  tertiary-container: '#667a67'
+  on-tertiary-container: '#f7fff3'
+  error: '#ba1a1a'
+  on-error: '#ffffff'
+  error-container: '#ffdad6'
+  on-error-container: '#93000a'
+  primary-fixed: '#90f4e9'
+  primary-fixed-dim: '#73d7cd'
+  on-primary-fixed: '#00201d'
+  on-primary-fixed-variant: '#00504a'
+  secondary-fixed: '#c5eae8'
+  secondary-fixed-dim: '#a9cdcc'
+  on-secondary-fixed: '#00201f'
+  on-secondary-fixed-variant: '#2a4c4b'
+  tertiary-fixed: '#d3e8d2'
+  tertiary-fixed-dim: '#b7ccb7'
+  on-tertiary-fixed: '#0e1f12'
+  on-tertiary-fixed-variant: '#394b3b'
+  background: '#f0fcfa'
+  on-background: '#131e1d'
+  surface-variant: '#d9e5e3'
+typography:
+  display-lg:
+    fontFamily: Inter
+    fontSize: 32px
+    fontWeight: '600'
+    lineHeight: 40px
+  headline-lg:
+    fontFamily: Inter
+    fontSize: 24px
+    fontWeight: '600'
+    lineHeight: 32px
+  headline-md:
+    fontFamily: Inter
+    fontSize: 20px
+    fontWeight: '600'
+    lineHeight: 28px
+  headline-sm:
+    fontFamily: Inter
+    fontSize: 16px
+    fontWeight: '600'
+    lineHeight: 24px
+  body-lg:
+    fontFamily: Inter
+    fontSize: 16px
+    fontWeight: '400'
+    lineHeight: 24px
+  body-md:
+    fontFamily: Inter
+    fontSize: 14px
+    fontWeight: '400'
+    lineHeight: 20px
+  body-sm:
+    fontFamily: Inter
+    fontSize: 12px
+    fontWeight: '400'
+    lineHeight: 16px
+  label-lg:
+    fontFamily: Inter
+    fontSize: 14px
+    fontWeight: '500'
+    lineHeight: 20px
+  label-md:
+    fontFamily: Inter
+    fontSize: 12px
+    fontWeight: '500'
+    lineHeight: 16px
+  label-sm:
+    fontFamily: Inter
+    fontSize: 11px
+    fontWeight: '600'
+    lineHeight: 14px
+  mono-data:
+    fontFamily: JetBrains Mono
+    fontSize: 13px
+    fontWeight: '500'
+    lineHeight: 18px
+rounded:
+  sm: 0.25rem
+  DEFAULT: 0.5rem
+  md: 0.75rem
+  lg: 1rem
+  xl: 1.5rem
+  full: 9999px
+spacing:
+  gutter: 1rem
+  margin: 1.5rem
+  space-xs: 0.25rem
+  space-sm: 0.5rem
+  space-md: 1rem
+  space-lg: 1.5rem
+  space-xl: 2rem
+---
+
+## Brand & Style
+
+This design system reconciles surgical, high-density clinical rigor with the therapeutic calmness of holistic recovery spaces. Designed for healthcare practitioners, surgeons, front-desk administrators, and clinical staff operating under cognitive strain, the interface minimizes friction, prevents medical execution errors, and replaces anxiety-inducing sterile tropes with restorative, controlled atmosphere.
+
+### Aesthetic Foundation
+- **Modern Clinical Minimalist meets Organic Restorative:** Architecture is anchored by sharp, rhythmic structural grids, hairline micro-borders, and high-legibility typographic hierarchies. 
+- **Subdued Atmosphere:** Surfaces feel like architectural limestone, matte sage glass, and deep surgical teal. Depth is realized through calibrated tonal layering rather than heavy ambient drop shadows.
+- **Cognitive Hygiene:** Clutter is stripped away. High-priority clinical states (e.g., triage queues, vital anomalies, scheduled appointments) use calibrated contrast to direct focus without inducing sensory fatigue.
+
+## Colors
+
+The palette is engineered around purposeful therapeutic balance: active biological teal conveys clinical execution, deep navy-green anchors navigation and authority, and muted sage greens provide low-stress resting surfaces.
+
+### Light Mode Architecture
+- **Brand & Interaction:**
+  - `primary`: `#168C83` (Primary interactive color, focused states, primary CTAs)
+  - `primary-hover`: `#176B67` (Deep Teal for interactive hover, pressed states, high-contrast actions)
+  - `navigation-rail`: `#183B3A` (Deep Navy Green for high-density persistent navigation, structural anchors)
+- **Supportive Accents & Containers:**
+  - `accent-sage`: `#A8BDA8` (Muted indicators, subtle chart accents, borders on active sage containers)
+  - `accent-soft-sage`: `#E8F0E8` (Light badge fills, patient timeline containers, soft row selection)
+- **Surfaces & Layout:**
+  - `background`: `#F7F9F7` (Cloud White baseline canvas)
+  - `surface`: `#FFFFFF` (Pure White modular cards, dialog sheets, data panels)
+  - `border-hairline`: `#E4EAE6` (Crisp 1px boundary lines)
+- **Content Hierarchy:**
+  - `text-primary`: `#202B2A` (Charcoal; 13.5:1 contrast against pure white)
+  - `text-secondary`: `#64748B` (Clinical slate; secondary parameters, field metadata)
+
+### Dark Mode Architecture
+- **Surfaces & Canvases:**
+  - `dark-background`: `#172927` (Deep clinical obsidian green)
+  - `dark-surface`: `#213633` (Card modules and baseline containers)
+  - `dark-surface-elevated`: `#29423D` (Modals, popovers, floating clinical drawers)
+  - `dark-border`: `#36504A` (Hairline frame separation)
+- **Interaction & Content:**
+  - `dark-primary-accent`: `#75C5B4` (Calibrated luminous teal for accessible AA contrast against dark planes)
+  - `dark-text-primary`: `#F2F7F4` (High-legibility clinical white)
+  - `dark-text-secondary`: `#B3C3BD` (Low-glare clinical subtext)
+
+### Triage & Clinical Status Tokens
+- **Urgent / Critical:** Fill `#FEF2F2`, Stroke `#F87171`, Text `#991B1B` (Dark Mode: Fill `#3B1C1D`, Text `#FCA5A5`)
+- **In-Queue / Pending:** Fill `#FFFBEB`, Stroke `#FCD34D`, Text `#92400E` (Dark Mode: Fill `#382A13`, Text `#FCD34D`)
+- **Checked-in:** Fill `#E8F0E8`, Stroke `#A8BDA8`, Text `#176B67` (Dark Mode: Fill `#1D3732`, Text `#75C5B4`)
+- **Active / Operating:** Fill `#E0F2FE`, Stroke `#7DD3FC`, Text `#0369A1` (Dark Mode: Fill `#152E3D`, Text `#38BDF8`)
+- **Completed:** Fill `#F1F5F9`, Stroke `#CBD5E1`, Text `#475569` (Dark Mode: Fill `#243336`, Text `#94A3B8`)
+
+## Typography
+
+Typography prioritizes micro-legibility and error prevention when scanning patient identifiers, drug dosages, and scheduled times.
+
+### Font System & Multilingual Alignment
+- **Primary Latin Font:** **Inter** is applied universally across display headers, dense clinical forms, and interactive triggers. Variable features leverage tabular figures (`tnum`) for vitals tables, billing columns, and clinical counters.
+- **Secondary / Arabic Localization (RTL Ready):** **IBM Plex Sans Arabic** serves as the linked typographic partner. Its matching x-height and technical grotesque structure ensure zero layout shift during dynamic LTR/RTL switching.
+- **Numerical / Dosage Font:** **JetBrains Mono** is utilized for MRNs (Medical Record Numbers), NDC codes, vital ranges (e.g., blood pressure, heart rates), and lab results to eliminate misread digits (such as distinguishing 0 from O, or 1 from I).
+
+### Responsive Scaling
+Large hero titles are clamped on mobile screens. `display-lg` steps down to `26px` (line-height `32px`) below `768px` viewport widths, while operational tables prioritize horizontally scrollable cells maintaining baseline `body-md` and `body-sm` proportions.
+
+## Layout & Spacing
+
+The spatial engine enforces an unyielding **8px base grid** with a supplemental **4px sub-grid** dedicated to micro-alignments (such as icons inside buttons and badge padding).
+
+### Structural Architecture
+- **Desktop (>= 1280px):**
+  - Persistent vertical navigation rail: Fixed width of `260px` (collapsible to `72px` icon rail for intensive telemetry panels).
+  - Main operational stage: Fluid grid with a persistent top header (`64px` height). Outer canvas padding conforms to `space-lg` (`24px`).
+  - Modular Grid: 12-column system, `16px` gutter width (`gutter`).
+- **Tablet (768px – 1279px):**
+  - Navigation rail collapses into an off-canvas drawer or a compact icon rail (`72px`).
+  - 8-column layout with `16px` gutters and `16px` canvas margins.
+- **Mobile (< 768px):**
+  - 4-column layout with `12px` gutters and `16px` canvas margins.
+  - Full-screen clinical modals replace flyouts; top headers feature simplified branch selectors and hamburger navigation.
+
+### Density Tiers
+- **Standard (Reception & Scheduling):** Component heights sit at `40px` (inputs, buttons) with `space-md` gaps.
+- **Compact (Clinical Telemetry & EMR Grids):** Component heights compress to `32px`, typography shifts to `body-sm` / `label-md`, and element margins compress to `space-xs` (`4px`) and `space-sm` (`8px`) to allow high volume information processing without off-screen pagination.
+
+## Elevation & Depth
+
+To maintain visual purity and prevent visual noise on dense data screens, this design system relies on **tonal stepping** and **crisp hairline borders** over traditional dark drop shadows.
+
+### Elevation Hierarchy
+1. **Canvas Level (0dp):** Background `#F7F9F7` (Dark: `#172927`).
+2. **Surface Level (1dp - Cards, Grid Rows, Data Blocks):** Pure White `#FFFFFF` (Dark: `#213633`). Enclosed with a 1px border of `#E4EAE6` (Dark: `#36504A`). Shadow: `none` or `0 1px 2px 0 rgba(24, 59, 58, 0.04)`.
+3. **Floating Level (2dp - Dropdowns, Status Popovers, Action Menus):** Pure White `#FFFFFF` (Dark: `#29423D`). Hairline outline `#E4EAE6`. Shadow: `0 4px 16px -2px rgba(24, 59, 58, 0.08)`.
+4. **Modal & Clinical Drawer Level (3dp):** Elevated white surface framed by `#183B3A` 10% opacity border with an expansive diffused backdrop blur: `backdrop-filter: blur(8px)`, shadow: `0 20px 25px -5px rgba(24, 59, 58, 0.12), 0 8px 10px -6px rgba(24, 59, 58, 0.08)`.
+
+### Border Discipline
+All cards, inputs, and modular panels must carry a 1px solid hairline border (`#E4EAE6` in light mode, `#36504A` in dark mode). Shadows must never substitute for border containment.
+
+## Shapes
+
+Corner radii balance technical clinical competence with calm wellness ergonomics. Elements avoid both severe brutalist 0px angles and whimsical pill contours for core structural frames.
+
+### Corner Radius System
+- **Small Corners (4px / 0.25rem):** Micro-chips, clinical check tags, sub-component indicators, table row action triggers.
+- **Component Standard (8px / 0.5rem):** All interactive buttons, inputs, dropdown menus, alert banners, and small patient avatar blocks.
+- **Container / Modular Panels (12px / 0.75rem):** Metric tiles, clinical history cards, EMR modular widgets, prescription modules.
+- **Overlay Panels (16px / 1.0rem):** Floating dialogs, sliding patient intake drawers, and triage detail sheets.
+- **Circular (9999px):** Triage indicator dots, doctor profile avatars, and round icon badges.
+
+## Components
+
+### Buttons
+- **Primary Teal:** Background `#168C83`, text `#FFFFFF`, 8px border radius, font `label-lg`. Hover: `#176B67`. Active: `#135B57`. Focus ring: 2px offset with `#168C83`.
+- **Secondary Outlined:** Background `transparent`, border `1px solid #168C83`, text `#168C83`. Hover: background `#E8F0E8`. Dark mode border `#75C5B4`, text `#75C5B4`, hover `#213633`.
+- **Ghost:** Background `transparent`, border `none`, text `#183B3A`. Hover: background `#E8F0E8`.
+- **Icon Action Buttons:** Fixed `36px x 36px` (or `32px x 32px` in compact mode), hairline border `#E4EAE6`, centered SVG icon at 18px size.
+
+### Inputs & Global Search Fields
+- **Global Search:** Height `40px`, background `#FFFFFF` (Dark: `#213633`), hairline border `#E4EAE6`, leading search icon in Slate `#64748B`, trailing keyboard shortcut indicator badge (`⌘K`, font `mono-data`, background `#F7F9F7`, border `#E4EAE6`). Focus: border `#168C83`, shadow `0 0 0 3px rgba(22, 140, 131, 0.15)`.
+- **Clinical Form Fields:** Height `40px`, padding `0 12px`, labels placed top-aligned in `label-md` `#202B2A`. Helper text in `body-sm` `#64748B`. Error state uses `#991B1B` border and warning copy.
+
+### Application Shell
+- **Navigation Sidebar (Fixed Left):** Width `260px`, background `#183B3A`. Logo block features clinical emblem and bold typography in pure white. Navigation links utilize subtle rounded highlights (`8px`), text color `#A8BDA8` transitioning to pure white on hover/active, active items styled with a `3px` solid `#75C5B4` left accent indicator bar.
+- **Top Header (Fixed Top):** Height `64px`, background `#FFFFFF`, border-bottom `1px solid #E4EAE6`. 
+  - **Left Section:** Clinic Branch Switcher (e.g., "Downtown Surgical Center - Wing B") with chevron trigger.
+  - **Center Section:** Global search spanning max `480px`.
+  - **Right Section:** Practitioner Live Status selector (Green dot = "Available / In Clinic", Amber dot = "In Surgery", Gray = "Charting / Off-Duty") adjacent to Doctor Profile thumbnail and notifications trigger.
+
+### Clinical Status Badges
+Badges are compact (`22px` height), `4px` or `9999px` border radius, padding `2px 8px`, font `label-sm`:
+- **Active / Consulting:** Background `#E0F2FE`, border `#7DD3FC`, text `#0369A1`.
+- **In-Queue:** Background `#FFFBEB`, border `#FCD34D`, text `#92400E`.
+- **Checked-in:** Background `#E8F0E8`, border `#A8BDA8`, text `#176B67`.
+- **Completed:** Background `#F1F5F9`, border `#CBD5E1`, text `#475569`.
+- **Urgent / Triage 1:** Background `#FEF2F2`, border `#F87171`, text `#991B1B` (accompanied by an alert dot indicator).
+
+### Metric Tiles & Reception Boards
+- **Metric Tiles:** Pure White card with 12px corner radius, hairline border `#E4EAE6`, padding `20px`. Top: metric label in Slate `#64748B` (`label-md`) and subtle category icon. Middle: large value in `display-lg` `#202B2A` (e.g., "42", "98.4%", "12m"). Bottom: trending badge showing sage green pill for positive flow or red for backlog spikes.
+- **Reception Queue Board:** Modular table layout. Alternate rows carry `#F7F9F7` tints on hover. Columns formatted strictly:
+  1. Time / Check-in stamp (`mono-data`).
+  2. Patient Identity (Name in `label-lg`, MRN in `mono-data` Slate subtext).
+  3. Assigned Practitioner with department tag.
+  4. Status Badge.
+  5. Room / Bay assignment (`mono-data`).
+  6. Contextual Action Menu (e.g., "Begin Encounter", "Triage Vitals", "Reassign").

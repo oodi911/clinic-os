@@ -1,0 +1,813 @@
+# CLINIC OS — FINAL COMPREHENSIVE IMPLEMENTATION & PRODUCTION READINESS TASK
+
+You are working on the existing Clinic OS application. This is the final comprehensive implementation task before the available development credits expire.
+
+Your responsibility is to improve the existing application, fix the critical issues identified in the latest audit, implement the requested features, verify the entire application, and produce a complete final technical and functional report.
+
+**Do not simply generate a visual prototype. Implement functional features connected to the existing application architecture and data model.**
+
+---
+
+# PART 1 — NON-NEGOTIABLE PROJECT RULES
+
+Before making changes:
+
+1. Inspect the existing codebase, architecture, components, data models, IndexedDB stores, synchronization engine, Express backend, permissions, and current UI.
+2. Review the latest Financial Integrity & RBAC Audit findings.
+3. Preserve existing patient records and all compatible stored data.
+4. Do not reset IndexedDB or delete existing records.
+5. Do not introduce duplicate patient, invoice, payment, or treatment-session records.
+6. Preserve the approved Modern Clinical Precision visual identity.
+7. Preserve the existing typography:
+   - Arabic: IBM Plex Sans Arabic.
+   - English: IBM Plex Sans.
+8. Maintain complete Arabic RTL and English LTR support.
+9. Maintain Light Mode and Dark Mode.
+10. Keep the single-clinic architecture. Do not reintroduce branch management.
+11. Preserve treatment rooms, therapists, appointment types, treatment plans, and existing clinic workflows.
+12. Do not invent medical, pricing, refund, or financial business rules.
+13. Never display a success message or issue a receipt before the underlying operation has been successfully persisted.
+14. Do not claim that a feature is complete merely because its interface has been created.
+
+Implement in priority order. Critical financial integrity, security, and persistence issues must be addressed before optional visual enhancements.
+
+# PART 2 — FIX ALL CRITICAL AUDIT FINDINGS
+
+The previous audit returned:
+
+**FAIL — NOT PRODUCTION-READY FOR LIVE FINANCIAL OPERATIONS.**
+
+All findings must be addressed.
+
+## 2.1 Financial Refund Integrity — P0
+
+Fix the existing refund workflow.
+
+Current identified defects:
+- Refund modal hardcodes the payment method as Card.
+- Cash refunds do not reverse cash custody.
+- Refund handler lacks sufficient invoice and amount validation.
+- Partial refunds can distort outstanding balances.
+- Refunds can corrupt payment-method reporting.
+
+Implement:
+
+- Validate invoice existence.
+- Validate refund amount is greater than zero.
+- Prevent refunds exceeding the refundable amount.
+- Prevent duplicate refunds.
+- Support partial and full refunds.
+- Maintain accurate invoice balances and payment history.
+- Preserve the original payment transaction and create a separate linked refund transaction.
+- Maintain a traceable refund reference.
+
+The refund process must ask the authorized employee to select the refund channel:
+
+**Option A — Cash Refund**
+- Confirm the refund amount.
+- Record the cash refund transaction.
+- Deduct the amount from the correct employee's cash custody.
+- Update the relevant financial reports.
+- Generate an official refund receipt.
+- Provide a printable receipt containing the clinic identity, patient information, original invoice reference, refund reference, refund amount, refund date, refund channel, and authorized employee.
+- Do not mark the refund successful before all required persistence operations succeed.
+
+**Option B — InstaPay Refund**
+- Record InstaPay as the refund channel.
+- Require uploading a transfer confirmation image as proof.
+- Store the image as a securely associated refund attachment.
+- Link it to the patient, original invoice, and refund transaction.
+- Display the proof in the refund record for authorized users.
+- Provide a receipt that identifies the refund as an InstaPay transfer and references the uploaded proof.
+- Do not modify physical cash custody for an InstaPay refund.
+
+The original collection method and the actual refund channel must be stored separately.
+
+Support Arabic and English labels and validation messages.
+
+## 2.2 Cashier Double-Submission Protection — P0
+
+Fix the same-tick double-click race.
+
+Requirements:
+- Use a stable idempotency key per payment attempt.
+- Prevent multiple simultaneous submissions.
+- Lock the payment action immediately when submission starts.
+- Revalidate the invoice balance using the latest authoritative data.
+- Do not rely only on React state closures.
+- Prevent duplicate payments across retries and network reconnections.
+- Prevent overpayment, including the existing $0.01 tolerance issue.
+- Use exact currency precision. Avoid floating-point rounding errors in financial calculations.
+- Never issue two receipts for one payment.
+- Never mark a payment successful before durable persistence is confirmed.
+
+## 2.3 Atomic Financial Persistence — P0
+
+Fix the current fire-and-forget IndexedDB writes.
+
+Requirements:
+- Await all required database writes.
+- Use atomic multi-store transactions for related invoice, payment, and cash custody updates wherever supported.
+- Handle QuotaExceededError and other storage failures.
+- Roll back or prevent partially applied financial operations.
+- Do not optimistically report successful payment when persistence fails.
+- Do not issue receipts for failed operations.
+- Display clear Arabic and English error messages.
+- Ensure reload does not reveal a different financial state from the state reported to the user.
+
+## 2.4 Cash Custody Integrity — P0
+
+Fix:
+
+- Hardcoded employee attribution.
+- Always crediting the first open drawer.
+- Silently dropping cash collections when no drawer is open.
+- Incorrect handover calculations.
+- Missing recipient-side handover credit.
+- Negative expected cash balances.
+- Missing role checks for custody actions.
+
+Every cash collection must be associated with the correct authenticated employee and custody account.
+
+If no valid open custody account exists, stop the transaction or follow an explicitly approved workflow. Never silently discard the custody entry.
+
+Verify all opening balances, collections, handovers, refunds, and closing balances.
+
+## 2.5 Real Role-Based Permissions — P0
+
+The existing localStorage role switcher is not production authentication.
+
+Implement a proper authentication and authorization architecture.
+
+Requirements:
+- Authenticated user identity.
+- Secure session handling.
+- Server-side role verification.
+- Authorization checks on every protected server action.
+- Prevent privilege escalation through localStorage or browser manipulation.
+- Protect payment, refund, custody, financial reports, settings, and synchronization endpoints.
+
+Use the existing roles and permissions as the starting point:
+
+**Owner/Admin**
+- Full authorized management access.
+
+**Receptionist**
+- Reception and appointments.
+- Patient registration and relevant patient information.
+- Cashier and permitted collections.
+- Appropriate custody operations according to explicitly defined permissions.
+- No unrestricted administrative access.
+
+**Therapist**
+- Assigned patient records and clinical workflows.
+- Treatment sessions and clinical documentation.
+- No financial reports, cashier, payment, refund, custody, or administrative access.
+
+Do not rely on hiding navigation items. Enforce access in the UI, action handlers, and backend.
+
+If a secure authentication provider or deployment infrastructure is unavailable, implement only what can be completed safely and clearly document the remaining production blockers. Never simulate server-side security using a client-side role selector.
+
+## 2.6 Persistent Server Database & Synchronization — P0
+
+The current Express backend uses volatile in-memory serverState.
+
+Replace it with durable server-side storage using an appropriate database supported by the existing environment.
+
+The persistent model must cover:
+- Patients.
+- Appointments.
+- Therapists.
+- Treatment rooms.
+- Treatment plans.
+- Treatment sessions.
+- Invoices.
+- Payments.
+- Refunds.
+- Cash custody accounts.
+- Cash handovers.
+- Medical attachments and body annotations.
+- Audit logs.
+- Idempotency records.
+- Synchronization metadata.
+
+Requirements:
+- Persist data across server restarts and redeployments.
+- Persist invoice and custody records, not just payment transactions.
+- Implement push and pull synchronization.
+- Implement conflict detection and resolution.
+- Make financial operations atomic on the server.
+- Use server-enforced idempotency.
+- Do not mark records synced if they were not actually stored.
+- Ensure that a successful client sync means the server confirmed durable persistence.
+- Protect all synchronization endpoints with authentication and authorization.
+
+Do not silently replace a missing database with an in-memory implementation.
+
+If persistent database provisioning is impossible in the current environment, report this as an unresolved P0 blocker and do not claim multi-device readiness.
+
+## 2.7 Encryption & Sensitive Data
+
+Fix plaintext PHI and financial data in pending_sync_operations.
+
+Requirements:
+- Encrypt sensitive queued payloads.
+- Remove silent plaintext fallback when encryption fails.
+- Define safe key-loss and recovery behavior.
+- Ensure failed decryption does not silently display empty patient records.
+- Prevent sensitive data from appearing in technical logs.
+- Preserve offline functionality without compromising patient confidentiality.
+
+## 2.8 Receipt Uniqueness
+
+Replace the random four-digit receipt generation mechanism with a durable, collision-resistant receipt numbering strategy.
+
+Requirements:
+- Unique receipt references.
+- Unique refund references.
+- Server-side uniqueness enforcement.
+- Idempotent retry behavior.
+- No duplicate receipt issuance.
+
+# PART 3 — RESPONSIVE DESIGN ACROSS ALL DEVICES
+
+The entire Clinic OS application must be responsive, not only the header.
+
+Support and test:
+
+- Small mobile: 320px.
+- Standard mobile: 375px.
+- Mobile: 390px.
+- Large mobile: 430px.
+- Tablet portrait: 768px.
+- Tablet landscape: 1024px.
+- Laptop: 1280px.
+- Desktop: 1440px.
+- Large desktop: 1920px.
+
+Apply responsive behavior to:
+- Sidebar.
+- Header.
+- Reception board.
+- Appointment calendar.
+- Patient records.
+- Treatment sessions.
+- Cashier.
+- Cash custody.
+- Financial reports.
+- Settings.
+- Technical monitoring.
+- All modals, drawers, tables, forms, and charts.
+
+Requirements:
+- No horizontal document overflow.
+- No clipped controls.
+- No overlapping text.
+- No inaccessible action buttons.
+- No fixed desktop widths that break mobile layouts.
+- Use responsive grids and adaptive spacing.
+- Convert wide tables into suitable mobile layouts or horizontally scrollable table containers where necessary.
+- Ensure touch targets are at least 44px.
+- Ensure forms remain usable with mobile keyboards.
+- Ensure Arabic RTL and English LTR layouts work independently at every breakpoint.
+
+Do not simply shrink the desktop layout to fit mobile. Adapt the information hierarchy and interaction patterns to the available space.
+
+# PART 4 — HEADER REDESIGN AND CONSISTENCY
+
+Use the uploaded header screenshot as the visual reference.
+
+Preserve its clean, modern, minimal appearance.
+
+Header controls include:
+1. Sidebar menu button.
+2. Connectivity indicator.
+3. English / العربية language selector.
+4. Therapist or clinic status selector where applicable.
+5. Light/Dark mode.
+6. Notifications.
+7. User profile and account menu.
+
+## Language selector
+
+The language switcher must look like an integrated segmented control, not two disconnected buttons.
+
+Requirements:
+- Both language options have equal visual treatment.
+- Selected language has a clear active state.
+- Consistent height, padding, border, radius, and typography.
+- No unexpected width changes when switching between Arabic and English.
+- Arabic text must be properly aligned.
+- Preserve the same header height and visual hierarchy.
+- Switching language must not reset the active screen, selected patient, form values, or filters.
+
+## Header responsive behavior
+
+Desktop:
+- Keep the controls aligned in one clean horizontal row.
+- Avoid excessive empty spaces.
+- Keep the profile and action controls visually balanced.
+
+Tablet:
+- Adapt spacing without overlap.
+- Preserve clear access to the main controls.
+
+Mobile:
+- Keep the menu button accessible.
+- Prioritize essential controls.
+- Use compact, consistent spacing.
+- If needed, move secondary controls into an accessible overflow menu without removing their functionality.
+- Never allow the language selector or profile controls to overlap.
+
+The header must retain a consistent design in Arabic and English, Light and Dark modes.
+
+# PART 5 — PATIENT PROFILE: TODAY'S TREATMENT SESSION HISTORY
+
+Improve the Patients & EMR page.
+
+Add a dedicated section inside each patient profile:
+
+**Today's Treatment Sessions / جلسات اليوم**
+
+This section must show all treatment sessions performed for that patient on the current clinic-local date.
+
+Each session card or record should include:
+- Session date.
+- Session time.
+- Treating therapist.
+- Session status.
+- Treatment type or service.
+- Related treatment plan or package, if applicable.
+- Clinical notes.
+- Areas treated or reported as painful.
+- Relevant attachments.
+- Related invoice/payment reference when authorized.
+
+Requirements:
+- Completed sessions must automatically appear in the patient's medical record.
+- A session must appear only once.
+- Link every session to the correct patient ID.
+- Preserve the historical session record even if the appointment is later changed or cancelled.
+- Do not confuse scheduled appointments with completed treatment sessions.
+- Display the most recent session first.
+- Allow authorized clinicians to open the session details.
+- Keep financial information hidden from unauthorized clinical roles.
+
+The patient profile should provide a clear chronological treatment history, not just a list of future appointments.
+
+# PART 6 — INTERACTIVE 3D HUMAN BODY MODEL
+
+Introduce an interactive 3D human body model within the patient clinical record and treatment-session documentation.
+
+This is a clinical annotation tool, not an AI diagnostic system.
+
+## 6.1 Model Configuration
+
+The clinic must be able to choose and configure the approved body model used by its clinicians.
+
+Provide an appropriate configuration area in Settings, accessible to authorized administrators.
+
+Requirements:
+- Allow selecting the clinic's preferred 3D body model from supported available assets.
+- Keep one consistent selected model across clinical workflows.
+- Allow updating the selected model without deleting historical patient annotations.
+- Preserve compatibility with previously saved annotations if the model changes.
+- Do not display an unverified or fake 3D model and claim it is interactive.
+
+If the project requires a 3D library, inspect the existing dependencies first and use a suitable maintained library such as Three.js or React Three Fiber if compatible.
+
+## 6.2 Clinician Interaction
+
+Inside the patient profile and treatment session:
+
+- Display the interactive human body.
+- Allow rotation.
+- Allow zoom in/out.
+- Allow front and back views.
+- Allow selecting anatomical areas.
+- Allow marking one or multiple complaint areas.
+- Visually highlight selected areas.
+- Allow removing an incorrect selection.
+- Preserve left/right anatomical orientation.
+- Support mouse, touch, and tablet interaction.
+
+Provide a simple clinical annotation record associated with each session:
+- Selected body areas.
+- Body view/orientation.
+- Clinician.
+- Session reference.
+- Date and time.
+- Optional clinical note.
+
+The clinician must be able to save the selected areas into the session record and revisit them later.
+
+The annotations must be stored in structured data, not only as a temporary visual state.
+
+Important:
+- Do not automatically diagnose the patient.
+- Do not generate medical conclusions.
+- Do not invent anatomical diagnoses.
+- The clinician is responsible for selecting and documenting the affected areas.
+- The 3D model is for patient complaint localization and clinical documentation only.
+
+## 6.3 Arabic and English
+
+- All labels must be localized.
+- Controls must work in RTL and LTR.
+- Body orientation must remain anatomically correct in both languages.
+- Do not mirror the anatomical model itself when changing UI direction.
+
+# PART 7 — FINANCIALS: REFUND WORKFLOW
+
+Add the complete refund workflow described in Part 2 to the existing Financials page.
+
+The refund action must be clear and easy to locate.
+
+When the user clicks Refund:
+
+1. Display the original transaction and invoice details.
+2. Display the refundable balance.
+3. Allow the authorized user to enter the refund amount.
+4. Ask the user to choose:
+   - Cash.
+   - InstaPay.
+5. If Cash:
+   - Execute the authorized cash refund.
+   - Update cash custody correctly.
+   - Generate and print the refund receipt.
+6. If InstaPay:
+   - Require a transfer confirmation image.
+   - Validate the attachment.
+   - Store it securely.
+   - Associate it with the refund.
+   - Generate a refund record with proof reference.
+7. Display the final refund status.
+
+Requirements:
+- Partial and full refunds.
+- No duplicate refunds.
+- No refund exceeding the refundable amount.
+- Correct financial reports.
+- Correct cash custody calculations.
+- Proper audit log.
+- Secure proof attachment.
+- Arabic and English support.
+
+Do not treat uploading a screenshot as proof that an actual bank transfer occurred. The image is supporting evidence entered by the authorized employee.
+
+# PART 8 — TECHNICAL MONITORING CENTER
+
+Create a dedicated page:
+
+**Technical Monitoring / مراقبة النظام**
+
+This page is intended to monitor technical problems occurring anywhere in Clinic OS.
+
+It is an operational monitoring center, not just a contact form.
+
+Restrict access to authorized Owner/Admin users. If a user-facing issue-reporting function is added, it must not expose the monitoring dashboard or sensitive internal logs to ordinary users.
+
+## 8.1 Monitoring Dashboard
+
+Show relevant operational indicators:
+
+- Application status.
+- Backend/API availability.
+- Database connectivity.
+- Synchronization status.
+- Pending sync operations.
+- Failed sync operations.
+- Offline/online transitions.
+- IndexedDB storage errors.
+- Failed patient or appointment saves.
+- Failed payment or refund operations.
+- Service Worker and PWA status.
+- Authentication failures.
+- Permission-denied events.
+- Application runtime errors.
+
+Do not display fake real-time metrics. Show actual monitored information and clearly identify unavailable monitoring sources.
+
+## 8.2 Issue Management
+
+Every detected technical issue should generate a structured issue record containing:
+
+- Unique issue ID.
+- Date and time.
+- Category.
+- Severity: Critical, High, Medium, Low.
+- Affected module.
+- Short description.
+- Technical error code, if available.
+- Status: Open, Investigating, Resolved, Closed.
+- Assigned administrator, if applicable.
+- Resolution notes.
+- Resolution timestamp.
+
+Provide:
+- Search.
+- Filters.
+- Sorting.
+- Issue details.
+- Status updates.
+- Resolution history.
+- Issue counts by severity and status.
+
+## 8.3 Automatic Error Capture
+
+Capture relevant application failures, including:
+- Unhandled JavaScript errors.
+- Failed API requests.
+- Database persistence failures.
+- Synchronization failures.
+- Payment and refund failures.
+- Service Worker failures.
+- Authentication and permission failures.
+
+Do not log:
+- Patient medical notes.
+- Full patient records.
+- Passwords.
+- Session tokens.
+- Payment card details.
+- Sensitive financial payloads.
+- Uploaded medical or financial proof images.
+
+Store only the minimum technical context necessary for diagnosis.
+
+Do not allow a monitoring failure to crash the clinic application.
+
+# PART 9 — AUDIT TRAIL
+
+Improve the audit log.
+
+Track important operations:
+- Patient creation and updates.
+- Appointment creation, changes, and cancellation.
+- Treatment session completion.
+- Clinical annotations.
+- Invoice creation.
+- Payment collection.
+- Refund issuance.
+- Cash custody movements.
+- Handovers.
+- Permission changes.
+- Authentication events.
+- Technical issue resolution.
+
+Each audit record should contain:
+- Authenticated actor.
+- Action.
+- Entity type.
+- Entity ID.
+- Timestamp.
+- Relevant before/after values where appropriate.
+- Result: Success or Failure.
+
+Protect the audit trail against unauthorized modification.
+
+Financial audit records must be durable and server-side.
+
+# PART 10 — FINAL UI AND EXPERIENCE QUALITY
+
+Maintain the approved Clinic OS design system.
+
+Visual requirements:
+- Professional clinical environment.
+- Calm, clean, modern visual hierarchy.
+- Consistent spacing.
+- Consistent cards and surfaces.
+- Clear typography.
+- Appropriate use of the existing teal and sage palette.
+- Consistent iconography.
+- Smooth, restrained transitions.
+- No unnecessary animations.
+- No visual clutter.
+- No inconsistent button styles.
+- No unnecessary changes to existing working screens.
+
+The application should feel like one unified professional product.
+
+# PART 11 — FINAL COMPREHENSIVE VERIFICATION
+
+After implementation, conduct a complete verification.
+
+Do not rely only on unit tests or visual inspection.
+
+## A. Financial Testing
+
+Test:
+- Partial payment.
+- Full payment.
+- Multiple payments.
+- Cash collection.
+- Card collection.
+- Bank transfer.
+- Insurance payment.
+- Cash refund.
+- InstaPay refund with uploaded proof.
+- Partial refund.
+- Full refund.
+- Duplicate payment submission.
+- Duplicate refund submission.
+- Overpayment attempts.
+- Invalid refund amounts.
+- Interrupted persistence.
+- Offline payment and retry.
+- Reload after every successful transaction.
+
+Verify exact arithmetic for:
+- Invoice total.
+- Total paid.
+- Outstanding balance.
+- Net revenue.
+- Payment-method totals.
+- Refund totals.
+- Cash custody.
+- Employee balances.
+- Daily closing.
+
+## B. Permissions Testing
+
+Test all roles against:
+- Cashier.
+- Financials.
+- Refunds.
+- Cash Custody.
+- Handovers.
+- Daily closing.
+- Settings.
+- Technical Monitoring.
+- Patient clinical records.
+- Treatment sessions.
+- Synchronization endpoints.
+
+Attempt direct action-handler calls and unauthorized API requests.
+
+## C. Clinical Testing
+
+Test:
+- Patient registration.
+- Patient search.
+- Patient profile.
+- Today's treatment history.
+- New treatment session.
+- Session completion.
+- Clinical notes.
+- 3D model interaction.
+- Saving and reloading body annotations.
+- Historical annotation retrieval.
+
+## D. Responsive Testing
+
+Test all important screens at:
+
+320, 375, 390, 430, 768, 1024, 1280, 1440, and 1920 pixels.
+
+Test:
+- Arabic RTL.
+- English LTR.
+- Light Mode.
+- Dark Mode.
+- Touch interaction.
+- Sidebar behavior.
+- Header behavior.
+- Modals and drawers.
+- Tables and forms.
+
+## E. Reliability Testing
+
+Test:
+- Browser reload.
+- Server restart.
+- Network disconnection.
+- Network reconnection.
+- Failed database writes.
+- Failed synchronization.
+- Duplicate requests.
+- Session expiration.
+- Permission changes.
+
+## F. Technical Checks
+
+Run:
+- TypeScript checks.
+- Production build.
+- All existing unit tests.
+- New tests for implemented functionality.
+- Browser end-to-end tests.
+- Console error checks.
+- Failed network request checks.
+- Database persistence checks.
+
+# PART 12 — FINAL REPORT: MANDATORY DELIVERABLE
+
+When all implementation and verification work is finished, produce a comprehensive report titled:
+
+# CLINIC OS — FINAL IMPLEMENTATION & PRODUCTION READINESS REPORT
+
+The report must contain:
+
+### 1. Executive Summary
+- What was implemented.
+- What was fixed.
+- Overall completion status.
+
+### 2. Feature Implementation Matrix
+
+| Feature | Status | Evidence | Remaining Issues |
+|---|---|---|---|
+
+Include all requested features.
+
+### 3. Financial Integrity Report
+- Payment scenarios.
+- Refund scenarios.
+- Cash custody reconciliation.
+- Duplicate protection.
+- Exact arithmetic examples.
+- Failed persistence tests.
+
+### 4. Security & RBAC Report
+- Authentication.
+- Authorization.
+- Role-specific permissions.
+- API security.
+- Audit trail.
+- Remaining security limitations.
+
+### 5. Clinical Workflow Report
+- Patient profile.
+- Today's treatment sessions.
+- Session documentation.
+- 3D anatomical model.
+- Saved annotations.
+
+### 6. Responsive Design Report
+
+Provide results for every tested viewport and both languages.
+
+Include screenshots of:
+- Desktop.
+- Tablet.
+- Mobile.
+- Arabic RTL.
+- English LTR.
+- Light Mode.
+- Dark Mode.
+- New Cashier/refund workflow.
+- Patient 3D model.
+- Technical Monitoring page.
+
+### 7. Database & Synchronization Report
+Clearly distinguish:
+- Local IndexedDB.
+- Persistent server-side database.
+- Push synchronization.
+- Pull synchronization.
+- Multi-device conflict handling.
+- Offline operation.
+- Encryption.
+
+### 8. Technical Monitoring Report
+Show actual detected and resolved issues, if any.
+
+### 9. Testing Results
+
+| Test Category | Passed | Failed | Not Tested |
+|---|---:|---:|---:|
+
+Never report a test as passed if it was only visually inspected.
+
+### 10. Final Production Readiness Verdict
+
+Choose exactly one:
+
+- **PASS — PRODUCTION READY:** Critical financial, security, persistence, and operational requirements have been independently verified.
+- **CONDITIONAL PASS — LIMITED DEPLOYMENT:** Remaining limitations are clearly identified and do not invalidate the stated limited use.
+- **FAIL — NOT PRODUCTION READY:** One or more critical blockers remain.
+
+List every remaining P0 and P1 issue.
+
+### 11. Files Changed
+List all modified and added files, with a short explanation of each change.
+
+### 12. Final Recommendations
+List only the genuinely necessary next steps.
+
+---
+
+# FINAL EXECUTION INSTRUCTIONS
+
+- Execute this as one coordinated implementation task.
+- Prioritize critical audit fixes over optional features.
+- Do not spend time repeating already completed navigation, typography, and localization work.
+- Do not remove working functionality.
+- Do not fabricate database persistence, monitoring metrics, authentication, or 3D functionality.
+- Do not silently skip difficult requirements.
+- If a requirement cannot be completed because of infrastructure, dependencies, or environment limitations, explain the exact blocker.
+- Keep all changes consistent with the current Clinic OS architecture.
+- Verify the application after each major implementation stage.
+- Deliver the complete final report, not just a summary of edited files.
+
+**The objective is a reliable, responsive, bilingual physiotherapy clinic management system with accurate financial operations, secure access, complete clinical records, interactive anatomical documentation, and technical monitoring.**

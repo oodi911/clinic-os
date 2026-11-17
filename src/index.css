@@ -1,0 +1,213 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-english: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-arabic: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, Tahoma, Arial, sans-serif;
+    --font-sans: var(--font-english);
+
+    /* Official Desktop Typography Scale — English (LTR) */
+    --typo-page-title-size: 22px;
+    --typo-page-title-leading: 1.3;
+    --typo-section-title-size: 16px;
+    --typo-section-title-leading: 1.4;
+    --typo-body-size: 14px;
+    --typo-body-leading: 1.5;
+    --typo-control-size: 14px;
+    --typo-control-leading: 1.4;
+    --typo-label-size: 12px;
+    --typo-label-leading: 1.4;
+    --typo-helper-size: 12px;
+    --typo-helper-leading: 1.45;
+    --typo-kpi-size: 32px;
+    --typo-kpi-leading: 1.15;
+  }
+
+  html[dir="rtl"] {
+    --font-sans: var(--font-arabic);
+
+    /* Official Desktop Typography Scale — Arabic (RTL) */
+    --typo-page-title-size: 24px;
+    --typo-page-title-leading: 1.45;
+    --typo-section-title-size: 18px;
+    --typo-section-title-leading: 1.5;
+    --typo-body-size: 15px;
+    --typo-body-leading: 1.7;
+    --typo-control-size: 15px;
+    --typo-control-leading: 1.5;
+    --typo-label-size: 13px;
+    --typo-label-leading: 1.55;
+    --typo-helper-size: 13px;
+    --typo-helper-leading: 1.6;
+    --typo-kpi-size: 32px;
+    --typo-kpi-leading: 1.2;
+  }
+
+  @media (max-width: 767px) {
+    :root,
+    html[dir="rtl"] {
+      --typo-body-size: 16px;
+      --typo-control-size: 16px;
+      --typo-label-size: 13px;
+      --typo-helper-size: 13px;
+    }
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--typo-body-size);
+    line-height: var(--typo-body-leading);
+  }
+
+  /* Preserve Arabic ligatures/connections and prohibit italic or negative letter-spacing in RTL */
+  html[dir="rtl"],
+  html[dir="rtl"] * {
+    letter-spacing: 0 !important;
+  }
+
+  html[dir="rtl"] em,
+  html[dir="rtl"] i,
+  html[dir="rtl"] .italic {
+    font-style: normal !important;
+  }
+
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea,
+    .typo-btn {
+      min-height: 44px;
+    }
+  }
+}
+
+/* Official Typography Role Utilities */
+.typo-page-title {
+  font-size: var(--typo-page-title-size);
+  font-weight: 600;
+  line-height: var(--typo-page-title-leading);
+}
+
+.typo-section-title {
+  font-size: var(--typo-section-title-size);
+  font-weight: 600;
+  line-height: var(--typo-section-title-leading);
+}
+
+.typo-body {
+  font-size: var(--typo-body-size);
+  font-weight: 400;
+  line-height: var(--typo-body-leading);
+}
+
+.typo-control {
+  font-size: var(--typo-control-size);
+  font-weight: 500;
+  line-height: var(--typo-control-leading);
+}
+
+.typo-label {
+  font-size: var(--typo-label-size);
+  font-weight: 500;
+  line-height: var(--typo-label-leading);
+}
+
+.typo-helper {
+  font-size: var(--typo-helper-size);
+  font-weight: 400;
+  line-height: var(--typo-helper-leading);
+}
+
+.typo-kpi {
+  font-size: var(--typo-kpi-size);
+  font-weight: 700;
+  line-height: var(--typo-kpi-leading);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.font-mono-data {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: 0;
+}
+
+.ltr-isolate {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Custom subtle clinical scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #36504a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #clinic-receipt-printable,
+  #clinic-receipt-printable * {
+    visibility: visible !important;
+  }
+  #clinic-receipt-printable {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 20px !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  #clinic-receipt-printable.thermal-80mm {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    padding: 4mm !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

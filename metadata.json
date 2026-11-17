@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Clinical",
+  "description": "Clinical operations, surgical reception, triage queue, and EMR telemetry workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

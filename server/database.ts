@@ -1,0 +1,2631 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import type {
+  Appointment,
+  AuditLogEntry,
+  BodyAnnotationRecord,
+  CashCustodyAccount,
+  CashHandover,
+  ClinicSettings,
+  CurrencyCode,
+  Invoice,
+  MedicalAttachmentRecord,
+  Patient,
+  PaymentAllocation,
+  PaymentMethod,
+  PaymentMethodConfig,
+  PaymentTransaction,
+  PendingSyncOperation,
+  RefundChannel,
+  SyncConflictDetails,
+  TechnicalIssue,
+  Therapist,
+  TreatmentPlan,
+  TreatmentPlanVersion,
+  TreatmentRoomRecord,
+  TreatmentSession,
+  UserRole,
+  AuthUser,
+} from '../src/types/clinic.ts';
+import {
+  CLINIC_LOCATIONS,
+  DEFAULT_PAYMENT_METHODS,
+  INITIAL_APPOINTMENTS,
+  INITIAL_CUSTODY_ACCOUNTS,
+  INITIAL_HANDOVERS,
+  INITIAL_INVOICES,
+  INITIAL_PATIENTS,
+  INITIAL_PLANS,
+  INITIAL_SESSIONS,
+  INITIAL_THERAPISTS,
+  INITIAL_TRANSACTIONS,
+  TODAY_DATE,
+} from '../src/data/clinicSeed.ts';
+import {
+  computeCustodyDeltaFromAllocations,
+  computeInvoiceDiscount,
+} from '../src/utils/clinicLogic.ts';
+
+export interface StaffAccountRow {
+  id: string;
+  username: string;
+  password_hash: string;
+  role: UserRole;
+  display_name: string;
+  employee_id: string | null;
+  therapist_id: string | null;
+  title: string;
+  initials: string;
+  avatar_url: string | null;
+}
+
+const DB_PATH =
+  process.env.CLINIC_DB_PATH ||
+  path.resolve(process.cwd(), 'data', 'clinic-os.sqlite');
+
+function toCents(amount: number | string): number {
+  const num = typeof amount === 'number' ? amount : Number(amount);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 100);
+}
+
+function fromCents(cents: number): number {
+  return Math.round(cents) / 100;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const parts = stored.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  const actualBuf = crypto.scryptSync(password, salt, 64);
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+export function sanitizeLogString(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  let text = String(raw).slice(0, 500);
+  text = text.replace(
+    /data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]+/gi,
+    '[REDACTED_IMAGE_DATA]'
+  );
+  text = text.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED_TOKEN]');
+  text = text.replace(
+    /(password|passphrase|secret|token|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi,
+    '$1=[REDACTED]'
+  );
+  text = text.replace(/\b(?:\d[ -]*?){12,19}\b/g, '[REDACTED_CARD_OR_ACCOUNT]');
+  text = text.replace(/\+?\d[\d\s()-]{7,}\d/g, '[REDACTED_PHONE]');
+  return text;
+}
+
+const INITIAL_ROOMS: TreatmentRoomRecord[] = [
+  {
+    id: 'Room 1',
+    name: 'Room 1',
+    specialty: 'Orthopedic & Manual Bay',
+    location: CLINIC_LOCATIONS[0],
+    isActive: true,
+  },
+  {
+    id: 'Room 2',
+    name: 'Room 2',
+    specialty: 'Sports & Rehab Gym',
+    location: CLINIC_LOCATIONS[0],
+    isActive: true,
+  },
+  {
+    id: 'Home Visit',
+    name: 'Home Visit',
+    specialty: 'Mobile Home Rehabilitation',
+    location: CLINIC_LOCATIONS[0],
+    isActive: true,
+  },
+];
+
+const INITIAL_SETTINGS: ClinicSettings = {
+  id: 'clinic_default',
+  selectedBodyModelId: 'standard-neutral',
+  activeCurrency: 'EGP',
+  enableLifestyleIntake: true,
+  discountPolicy: {
+    maxFixedDiscountEgp: 500,
+    maxPercentDiscount: 25,
+    requireReason: true,
+    allowCashierDiscount: true,
+  },
+  printerConfig: {
+    model: 'Xprinter XP-D200N',
+    paperWidthMm: 80,
+    connectionMode: 'browser-print',
+    endpointUrl: 'http://localhost:9100/escpos',
+    autoOpenCashDrawer: true,
+    autoCutPaper: true,
+  },
+  updatedAt: new Date().toISOString(),
+  updatedBy: 'Dr. Clara Chen',
+};
+
+class ClinicDatabase {
+  public readonly db: DatabaseSync;
+  public readonly dbPath: string;
+
+  constructor(dbPath = DB_PATH) {
+    this.dbPath = dbPath;
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    this.db = new DatabaseSync(dbPath);
+    this.db.exec('PRAGMA journal_mode = WAL;');
+    this.db.exec('PRAGMA foreign_keys = ON;');
+    this.db.exec('PRAGMA busy_timeout = 5000;');
+    this.initSchema();
+    this.seedIfEmpty();
+    this.ensureV3Migrations();
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('owner', 'admin', 'receptionist', 'therapist')),
+        display_name TEXT NOT NULL,
+        employee_id TEXT,
+        therapist_id TEXT,
+        title TEXT NOT NULL,
+        initials TEXT NOT NULL,
+        avatar_url TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        session_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS patients (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS therapists (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS treatment_rooms (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS treatment_plans (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS treatment_sessions (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS appointments (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS invoices (
+        id TEXT PRIMARY KEY,
+        invoice_number TEXT UNIQUE NOT NULL,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS payments (
+        id TEXT PRIMARY KEY,
+        receipt_number TEXT UNIQUE NOT NULL,
+        invoice_id TEXT NOT NULL,
+        idempotency_key TEXT UNIQUE,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cash_custody_accounts (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cash_handovers (
+        id TEXT PRIMARY KEY,
+        idempotency_key TEXT UNIQUE,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS medical_attachments (
+        id TEXT PRIMARY KEY,
+        patient_id TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS body_annotations (
+        id TEXT PRIMARY KEY,
+        patient_id TEXT NOT NULL,
+        session_id TEXT,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY,
+        timestamp TEXT NOT NULL,
+        json TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS idempotency_records (
+        idempotency_key TEXT PRIMARY KEY,
+        operation_id TEXT,
+        entity_type TEXT NOT NULL,
+        response_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS technical_issues (
+        id TEXT PRIMARY KEY,
+        timestamp TEXT NOT NULL,
+        status TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        json TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS clinic_settings (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS receipt_sequences (
+        seq_key TEXT PRIMARY KEY,
+        next_val INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS treatment_plan_versions (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL,
+        patient_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS payment_methods (
+        id TEXT PRIMARY KEY,
+        code TEXT UNIQUE NOT NULL,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+
+    // Migrate legacy 3-role users table CHECK constraint safely if needed
+    const usersSchema = this.db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+      .get() as { sql?: string } | undefined;
+    if (usersSchema?.sql && !usersSchema.sql.includes("'admin'")) {
+      this.db.exec('PRAGMA foreign_keys = OFF;');
+      this.inTransaction(() => {
+        this.db.exec(`
+          CREATE TABLE users_v3 (
+            id TEXT PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('owner', 'admin', 'receptionist', 'therapist')),
+            display_name TEXT NOT NULL,
+            employee_id TEXT,
+            therapist_id TEXT,
+            title TEXT NOT NULL,
+            initials TEXT NOT NULL,
+            avatar_url TEXT
+          );
+          INSERT INTO users_v3 SELECT * FROM users;
+          DROP TABLE users;
+          ALTER TABLE users_v3 RENAME TO users;
+        `);
+      });
+      this.db.exec('PRAGMA foreign_keys = ON;');
+    }
+
+    // Migrate legacy treatment_plan_versions (treatment_plan_id/version_number/snapshot JSON) to v3 schema
+    const tpvCols = (
+      this.db.prepare('PRAGMA table_info(treatment_plan_versions)').all() as Array<{ name: string }>
+    ).map((c) => c.name);
+    if (tpvCols.includes('treatment_plan_id') || !tpvCols.includes('version')) {
+      const oldRows = this.db
+        .prepare('SELECT id, patient_id, json, created_at FROM treatment_plan_versions')
+        .all() as Array<{ id: string; patient_id: string; json: string; created_at: string }>;
+      this.inTransaction(() => {
+        this.db.exec(`
+          CREATE TABLE treatment_plan_versions_v3 (
+            id TEXT PRIMARY KEY,
+            plan_id TEXT NOT NULL,
+            patient_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          );
+        `);
+        const ins = this.db.prepare(
+          'INSERT INTO treatment_plan_versions_v3 (id, plan_id, patient_id, version, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        for (const r of oldRows) {
+          const parsed = JSON.parse(r.json) as Record<string, unknown>;
+          const snap =
+            parsed.snapshot && typeof parsed.snapshot === 'object'
+              ? (parsed.snapshot as Record<string, unknown>)
+              : parsed;
+          const planId = String(parsed.planId ?? parsed.treatmentPlanId ?? '');
+          const version = Number(parsed.version ?? parsed.versionNumber ?? 1);
+          const normalized: TreatmentPlanVersion = {
+            id: String(parsed.id ?? r.id),
+            planId,
+            patientId: String(parsed.patientId ?? r.patient_id),
+            version,
+            title: String(snap.title ?? ''),
+            diagnosis: String(snap.diagnosis ?? ''),
+            packageName: String(snap.packageName ?? ''),
+            totalSessions: Number(snap.totalSessions ?? 1),
+            frequency: String(snap.frequency ?? snap.sessionFrequency ?? '3x weekly'),
+            goals: String(snap.goals ?? ''),
+            plannedInterventions: String(
+              snap.plannedInterventions ?? 'Manual therapy & progressive therapeutic exercise'
+            ),
+            status: (snap.status as TreatmentPlan['status']) ?? 'Active',
+            changeSummary: String(parsed.changeSummary ?? 'Migrated plan version'),
+            updatedBy: String(parsed.updatedBy ?? parsed.editedByName ?? 'System Migration'),
+            updatedAt: String(parsed.updatedAt ?? parsed.editedAt ?? r.created_at),
+          };
+          ins.run(normalized.id, normalized.planId, normalized.patientId, normalized.version, JSON.stringify(normalized), r.created_at);
+        }
+        this.db.exec(`
+          DROP TABLE treatment_plan_versions;
+          ALTER TABLE treatment_plan_versions_v3 RENAME TO treatment_plan_versions;
+        `);
+      });
+    }
+
+    // Migrate legacy payment_methods (with NOT NULL sort_order / is_active columns) to v3 schema
+    const pmCols = (
+      this.db.prepare('PRAGMA table_info(payment_methods)').all() as Array<{ name: string }>
+    ).map((c) => c.name);
+    if (pmCols.includes('sort_order') || pmCols.includes('is_active')) {
+      const oldPms = this.db
+        .prepare('SELECT id, code, json, updated_at FROM payment_methods')
+        .all() as Array<{ id: string; code: string; json: string; updated_at: string }>;
+      this.inTransaction(() => {
+        this.db.exec(`
+          CREATE TABLE payment_methods_v3 (
+            id TEXT PRIMARY KEY,
+            code TEXT UNIQUE NOT NULL,
+            json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+        `);
+        const ins = this.db.prepare(
+          'INSERT INTO payment_methods_v3 (id, code, json, updated_at) VALUES (?, ?, ?, ?)'
+        );
+        for (const r of oldPms) {
+          const parsed = JSON.parse(r.json) as Record<string, unknown>;
+          const normalized = {
+            ...parsed,
+            requiresReference: Boolean(parsed.requiresReference ?? parsed.requiresProof ?? false),
+          };
+          ins.run(r.id, r.code, JSON.stringify(normalized), r.updated_at);
+        }
+        this.db.exec(`
+          DROP TABLE payment_methods;
+          ALTER TABLE payment_methods_v3 RENAME TO payment_methods;
+        `);
+      });
+    }
+  }
+
+  private seedIfEmpty(): void {
+    const seededRow = this.db
+      .prepare('SELECT value FROM schema_meta WHERE key = ?')
+      .get('seeded_v1') as { value: string } | undefined;
+
+    if (!seededRow) {
+      const now = new Date().toISOString();
+      this.inTransaction(() => {
+        const upsertUser = this.db.prepare(
+          `INSERT OR IGNORE INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        );
+        upsertUser.run(
+          'usr-owner',
+          'clara.chen',
+          hashPassword('ClinicOwner!2026'),
+          'owner',
+          'Dr. Clara Chen',
+          'emp-3',
+          'ther-1',
+          'Clinic Director & Senior PT',
+          'CC',
+          '/src/assets/images/doctor_chief_surgeon_1794648265653.jpg'
+        );
+        upsertUser.run(
+          'usr-reception',
+          'layla.hassan',
+          hashPassword('ClinicDesk!2026'),
+          'receptionist',
+          'Layla Hassan',
+          'emp-1',
+          null,
+          'Lead Receptionist',
+          'LH',
+          null
+        );
+        upsertUser.run(
+          'usr-reception-evening',
+          'omar.mansoor',
+          hashPassword('ClinicDesk!2026'),
+          'receptionist',
+          'Omar Al-Mansoor',
+          'emp-2',
+          null,
+          'Evening Front Desk',
+          'OM',
+          null
+        );
+        upsertUser.run(
+          'usr-therapist',
+          'alex.bennett',
+          hashPassword('ClinicPT!2026'),
+          'therapist',
+          'Dr. Alexander Bennett',
+          null,
+          'ther-2',
+          'Senior Sports PT',
+          'AB',
+          '/src/assets/images/doctor_attending_male_1794648265960.jpg'
+        );
+
+        const insPatient = this.db.prepare(
+          'INSERT OR IGNORE INTO patients (id, json, updated_at) VALUES (?, ?, ?)'
+        );
+        const insAttachment = this.db.prepare(
+          'INSERT OR IGNORE INTO medical_attachments (id, patient_id, json, created_at) VALUES (?, ?, ?, ?)'
+        );
+        for (const p of INITIAL_PATIENTS) {
+          insPatient.run(p.id, JSON.stringify(p), now);
+          for (const d of p.documents) {
+            const rec: MedicalAttachmentRecord = { ...d, patientId: p.id };
+            insAttachment.run(d.id, p.id, JSON.stringify(rec), now);
+          }
+        }
+
+        const insTher = this.db.prepare(
+          'INSERT OR IGNORE INTO therapists (id, json, updated_at) VALUES (?, ?, ?)'
+        );
+        for (const t of INITIAL_THERAPISTS) {
+          insTher.run(t.id, JSON.stringify(t), now);
+        }
+
+        const insRoom = this.db.prepare(
+          'INSERT OR IGNORE INTO treatment_rooms (id, json, updated_at) VALUES (?, ?, ?)'
+        );
+        for (const r of INITIAL_ROOMS) {
+          insRoom.run(r.id, JSON.stringify(r), now);
+        }
+
+        const insPlan = this.db.prepare(
+          'INSERT OR IGNORE INTO treatment_plans (id, json, updated_at) VALUES (?, ?, ?)'
+        );
+        for (const pl of INITIAL_PLANS) {
+          insPlan.run(pl.id, JSON.stringify(pl), now);
+        }
+
+        const insSess = this.db.prepare(
+          'INSERT OR IGNORE INTO treatment_sessions (id, json, updated_at) VALUES (?, ?, ?)'
+        );
+        for (const s of INITIAL_SESSIONS) {
+          insSess.run(s.id, JSON.stringify(s), now);
+        }
+
+        const insAppt = this.db.prepare(
+          'INSERT OR IGNORE INTO appointments (id, device_id, json, updated_at) VALUES (?, ?, ?, ?)'
+        );
+        for (const a of INITIAL_APPOINTMENTS) {
+          insAppt.run(a.id, 'clinic-seed', JSON.stringify(a), now);
+        }
+
+        const insInv = this.db.prepare(
+          'INSERT OR IGNORE INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)'
+        );
+        for (const inv of INITIAL_INVOICES) {
+          insInv.run(inv.id, inv.invoiceNumber, JSON.stringify(inv), now);
+        }
+
+        const insPay = this.db.prepare(
+          'INSERT OR IGNORE INTO payments (id, receipt_number, invoice_id, idempotency_key, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        for (const tx of INITIAL_TRANSACTIONS) {
+          insPay.run(
+            tx.id,
+            tx.receiptNumber,
+            tx.invoiceId,
+            `seed:${tx.id}`,
+            JSON.stringify(tx),
+            now
+          );
+        }
+
+        const insCust = this.db.prepare(
+          'INSERT OR IGNORE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)'
+        );
+        for (const c of INITIAL_CUSTODY_ACCOUNTS) {
+          insCust.run(c.id, JSON.stringify(c), now);
+        }
+
+        const insHo = this.db.prepare(
+          'INSERT OR IGNORE INTO cash_handovers (id, idempotency_key, json, created_at) VALUES (?, ?, ?, ?)'
+        );
+        for (const h of INITIAL_HANDOVERS) {
+          insHo.run(h.id, `seed:${h.id}`, JSON.stringify(h), now);
+        }
+
+        this.db
+          .prepare(
+            'INSERT OR IGNORE INTO clinic_settings (id, json, updated_at) VALUES (?, ?, ?)'
+          )
+          .run(INITIAL_SETTINGS.id, JSON.stringify(INITIAL_SETTINGS), now);
+
+        this.db
+          .prepare('INSERT OR REPLACE INTO receipt_sequences (seq_key, next_val) VALUES (?, ?)')
+          .run('RCP', 4100);
+        this.db
+          .prepare('INSERT OR REPLACE INTO receipt_sequences (seq_key, next_val) VALUES (?, ?)')
+          .run('RFD', 1100);
+        this.db
+          .prepare('INSERT OR REPLACE INTO receipt_sequences (seq_key, next_val) VALUES (?, ?)')
+          .run('INV', 1000);
+
+        this.db
+          .prepare('INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)')
+          .run('seeded_v1', 'true');
+      });
+    }
+  }
+
+  private ensureV3Migrations(): void {
+    const now = new Date().toISOString();
+    this.inTransaction(() => {
+      // Idempotently ensure Nadia Farid (Clinic Operations Admin) exists
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          'usr-admin',
+          'nadia.admin',
+          hashPassword('ClinicAdmin!2026'),
+          'admin',
+          'Nadia Farid',
+          'emp-4',
+          null,
+          'Clinic Operations Admin',
+          'NF',
+          null
+        );
+
+      // Idempotently ensure payment_methods is seeded and normalized
+      const pmRows = this.db
+        .prepare('SELECT id, code, json, updated_at FROM payment_methods')
+        .all() as Array<{ id: string; code: string; json: string; updated_at: string }>;
+      if (pmRows.length === 0) {
+        const insPm = this.db.prepare(
+          'INSERT OR IGNORE INTO payment_methods (id, code, json, updated_at) VALUES (?, ?, ?, ?)'
+        );
+        for (const pm of DEFAULT_PAYMENT_METHODS) {
+          insPm.run(pm.id, pm.code, JSON.stringify(pm), now);
+        }
+      } else {
+        const systemCodeMap: Record<string, string> = {
+          'pm-cash': 'Cash',
+          'pm-card': 'Card',
+          'pm-instapay': 'InstaPay',
+          'pm-bank': 'Bank Transfer',
+          'pm-insurance': 'Insurance',
+        };
+        const updPm = this.db.prepare(
+          'UPDATE payment_methods SET code = ?, json = ?, updated_at = ? WHERE id = ?'
+        );
+        for (const r of pmRows) {
+          const parsed = JSON.parse(r.json) as Record<string, unknown>;
+          const canonicalCode = systemCodeMap[r.id] ?? String(parsed.code ?? r.code);
+          const isCash = Boolean(
+            parsed.isCash ??
+              parsed.affectsCashCustody ??
+              (r.id === 'pm-cash' || canonicalCode.toLowerCase() === 'cash')
+          );
+          const requiresReference = Boolean(
+            parsed.requiresReference ?? parsed.requiresProof ?? false
+          );
+          if (
+            parsed.isCash !== isCash ||
+            parsed.code !== canonicalCode ||
+            r.code !== canonicalCode ||
+            parsed.requiresReference === undefined
+          ) {
+            const normalized = {
+              ...parsed,
+              id: r.id,
+              code: canonicalCode,
+              isCash,
+              requiresReference,
+              createdAt: String(parsed.createdAt ?? parsed.updatedAt ?? r.updated_at ?? now),
+              updatedAt: String(parsed.updatedAt ?? r.updated_at ?? now),
+            };
+            updPm.run(canonicalCode, JSON.stringify(normalized), r.updated_at ?? now, r.id);
+          }
+        }
+      }
+
+      // Idempotently ensure baseline treatment_plan_versions exist for every plan lacking versions
+      const plans = this.readAllJson<TreatmentPlan>('treatment_plans');
+      const hasVersionsStmt = this.db.prepare(
+        'SELECT COUNT(*) AS cnt FROM treatment_plan_versions WHERE plan_id = ?'
+      );
+      const insPv = this.db.prepare(
+        'INSERT OR IGNORE INTO treatment_plan_versions (id, plan_id, patient_id, version, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      );
+      for (const pl of plans) {
+        const cntRow = hasVersionsStmt.get(pl.id) as { cnt: number };
+        if (cntRow.cnt === 0) {
+          const ver: TreatmentPlanVersion = {
+            id: `pv-${pl.id}-v1`,
+            planId: pl.id,
+            patientId: pl.patientId,
+            version: pl.currentVersion ?? 1,
+            title: pl.title,
+            diagnosis: pl.diagnosis,
+            packageName: pl.packageName,
+            totalSessions: pl.totalSessions,
+            frequency: pl.frequency ?? '3x weekly',
+            goals: pl.goals,
+            plannedInterventions:
+              pl.plannedInterventions ??
+              'Manual therapy & progressive therapeutic exercise',
+            status: pl.status,
+            changeSummary: 'Initial treatment plan baseline',
+            updatedBy: 'Dr. Clara Chen',
+            updatedAt: `${pl.startDate}T09:00:00.000Z`,
+          };
+          insPv.run(ver.id, ver.planId, ver.patientId, ver.version, JSON.stringify(ver), now);
+        }
+      }
+
+      // Non-destructively ensure new clinic_settings keys exist
+      const settingsRow = this.db
+        .prepare('SELECT json FROM clinic_settings WHERE id = ?')
+        .get('clinic_default') as { json: string } | undefined;
+      if (settingsRow) {
+        const current = JSON.parse(settingsRow.json) as ClinicSettings;
+        const merged: ClinicSettings = {
+          ...INITIAL_SETTINGS,
+          ...current,
+          discountPolicy: {
+            ...INITIAL_SETTINGS.discountPolicy!,
+            ...(current.discountPolicy ?? {}),
+          },
+          printerConfig: {
+            ...INITIAL_SETTINGS.printerConfig!,
+            ...(current.printerConfig ?? {}),
+          },
+        };
+        this.db
+          .prepare('INSERT OR REPLACE INTO clinic_settings (id, json, updated_at) VALUES (?, ?, ?)')
+          .run(merged.id, JSON.stringify(merged), now);
+      }
+    });
+  }
+
+  public inTransaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT;');
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK;');
+      } catch {
+        // already rolled back
+      }
+      throw err;
+    }
+  }
+
+  public checkHealth(): { ok: boolean; sqliteOk: boolean; dbPath: string } {
+    try {
+      const row = this.db.prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
+      return {
+        ok: row?.ok === 1,
+        sqliteOk: row?.ok === 1,
+        dbPath: path.basename(this.dbPath),
+      };
+    } catch {
+      return { ok: false, sqliteOk: false, dbPath: path.basename(this.dbPath) };
+    }
+  }
+
+  public nextSequenceNumber(prefix: 'RCP' | 'RFD' | 'INV', dateStr = TODAY_DATE): string {
+    const existing = this.db
+      .prepare('SELECT next_val FROM receipt_sequences WHERE seq_key = ?')
+      .get(prefix) as { next_val: number } | undefined;
+    const val = (existing?.next_val ?? 1000) + 1;
+    this.db
+      .prepare('INSERT OR REPLACE INTO receipt_sequences (seq_key, next_val) VALUES (?, ?)')
+      .run(prefix, val);
+    const compactDate = dateStr.replace(/[^0-9]/g, '').slice(0, 8) || '20261114';
+    const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+    return `${prefix}-${compactDate}-${String(val).padStart(4, '0')}${rand}`;
+  }
+
+  // Auth queries
+  public getUserByUsername(username: string): StaffAccountRow | null {
+    const row = this.db
+      .prepare('SELECT * FROM users WHERE username = ?')
+      .get(username.trim().toLowerCase()) as StaffAccountRow | undefined;
+    return row ?? null;
+  }
+
+  public mapUserRow(row: StaffAccountRow): AuthUser {
+    return {
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      role: row.role,
+      employeeId: row.employee_id ?? undefined,
+      therapistId: row.therapist_id ?? undefined,
+      title: row.title,
+      initials: row.initials,
+      avatarUrl: row.avatar_url ?? undefined,
+    };
+  }
+
+  public createSession(userId: string): { sessionId: string; expiresAt: string } {
+    const sessionId = crypto.randomBytes(32).toString('hex');
+    const createdAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
+    this.db
+      .prepare(
+        'INSERT INTO sessions (session_id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+      )
+      .run(sessionId, userId, expiresAt, createdAt);
+    return { sessionId, expiresAt };
+  }
+
+  public getSessionUser(sessionId: string): { sessionId: string; expiresAt: string; user: AuthUser } | null {
+    if (!sessionId) return null;
+    const row = this.db
+      .prepare(
+        `SELECT s.session_id, s.expires_at, u.*
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.session_id = ?`
+      )
+      .get(sessionId) as (StaffAccountRow & { session_id: string; expires_at: string }) | undefined;
+    if (!row) return null;
+    if (Date.parse(row.expires_at) <= Date.now()) {
+      this.db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId);
+      return null;
+    }
+    return {
+      sessionId: row.session_id,
+      expiresAt: row.expires_at,
+      user: this.mapUserRow(row),
+    };
+  }
+
+  public deleteSession(sessionId: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId);
+  }
+
+  public listDemoAccounts(): Array<{
+    username: string;
+    role: UserRole;
+    displayName: string;
+    title: string;
+  }> {
+    const rows = this.db
+      .prepare('SELECT username, role, display_name, title FROM users ORDER BY id')
+      .all() as Array<{
+      username: string;
+      role: UserRole;
+      display_name: string;
+      title: string;
+    }>;
+    return rows.map((r) => ({
+      username: r.username,
+      role: r.role,
+      displayName: r.display_name,
+      title: r.title,
+    }));
+  }
+
+  // Entity Readers
+  private readAllJson<T>(table: string, orderBy = 'rowid DESC'): T[] {
+    const rows = this.db
+      .prepare(`SELECT json FROM ${table} ORDER BY ${orderBy}`)
+      .all() as Array<{ json: string }>;
+    return rows.map((r) => JSON.parse(r.json) as T);
+  }
+
+  public getClinicSettings(): ClinicSettings {
+    const row = this.db
+      .prepare('SELECT json FROM clinic_settings WHERE id = ?')
+      .get('clinic_default') as { json: string } | undefined;
+    if (!row) return INITIAL_SETTINGS;
+    const parsed = JSON.parse(row.json) as ClinicSettings;
+    return {
+      ...INITIAL_SETTINGS,
+      ...parsed,
+      discountPolicy: {
+        ...INITIAL_SETTINGS.discountPolicy!,
+        ...(parsed.discountPolicy ?? {}),
+      },
+      printerConfig: {
+        ...INITIAL_SETTINGS.printerConfig!,
+        ...(parsed.printerConfig ?? {}),
+      },
+    };
+  }
+
+  public saveClinicSettings(settings: ClinicSettings): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO clinic_settings (id, json, updated_at) VALUES (?, ?, ?)')
+      .run(settings.id, JSON.stringify(settings), new Date().toISOString());
+  }
+
+  public getFullState(role: UserRole) {
+    const includeFinancials =
+      role === 'owner' || role === 'admin' || role === 'receptionist';
+    const includeAudit =
+      role === 'owner' || role === 'admin' || role === 'receptionist';
+    const includeMonitoring = role === 'owner' || role === 'admin';
+
+    const appointments = this.readAllJson<Appointment>('appointments');
+    const deviceRows = this.db
+      .prepare('SELECT id, device_id FROM appointments')
+      .all() as Array<{ id: string; device_id: string }>;
+    const appointmentDeviceMap: Record<string, string> = {};
+    for (const r of deviceRows) {
+      appointmentDeviceMap[r.id] = r.device_id;
+    }
+
+    const planVersions = this.readAllJson<TreatmentPlanVersion>(
+      'treatment_plan_versions',
+      'version DESC, created_at DESC'
+    );
+    const paymentMethods = this.readAllJson<PaymentMethodConfig>('payment_methods').sort(
+      (a, b) => a.sortOrder - b.sortOrder
+    );
+
+    return {
+      patients: this.readAllJson<Patient>('patients'),
+      therapists: this.readAllJson<Therapist>('therapists'),
+      treatmentRooms: this.readAllJson<TreatmentRoomRecord>('treatment_rooms'),
+      plans: this.readAllJson<TreatmentPlan>('treatment_plans'),
+      planVersions,
+      sessions: this.readAllJson<TreatmentSession>('treatment_sessions'),
+      appointments,
+      appointmentDeviceMap,
+      attachments: this.readAllJson<MedicalAttachmentRecord>('medical_attachments').filter(
+        (att) => includeFinancials || att.category !== 'InstaPay Refund Proof'
+      ),
+      bodyAnnotations: this.readAllJson<BodyAnnotationRecord>('body_annotations'),
+      invoices: includeFinancials ? this.readAllJson<Invoice>('invoices') : [],
+      transactions: includeFinancials ? this.readAllJson<PaymentTransaction>('payments') : [],
+      paymentMethods,
+      custodyAccounts: includeFinancials
+        ? this.readAllJson<CashCustodyAccount>('cash_custody_accounts')
+        : [],
+      handovers: includeFinancials ? this.readAllJson<CashHandover>('cash_handovers') : [],
+      auditLogs: includeAudit ? this.readAllJson<AuditLogEntry>('audit_logs', 'timestamp DESC') : [],
+      technicalIssues: includeMonitoring
+        ? this.readAllJson<TechnicalIssue>('technical_issues', 'timestamp DESC')
+        : [],
+      settings: this.getClinicSettings(),
+    };
+  }
+
+  public appendAuditLog(entry: AuditLogEntry): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO audit_logs (id, timestamp, json) VALUES (?, ?, ?)')
+      .run(entry.id, entry.timestamp, JSON.stringify(entry));
+  }
+
+  public upsertTechnicalIssue(issue: TechnicalIssue): void {
+    const clean: TechnicalIssue = {
+      ...issue,
+      description: sanitizeLogString(issue.description),
+      module: sanitizeLogString(issue.module),
+      errorCode: sanitizeLogString(issue.errorCode),
+      resolutionNotes: sanitizeLogString(issue.resolutionNotes),
+    };
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO technical_issues (id, timestamp, status, severity, json) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(clean.id, clean.timestamp, clean.status, clean.severity, JSON.stringify(clean));
+  }
+
+  public listTechnicalIssues(): TechnicalIssue[] {
+    return this.readAllJson<TechnicalIssue>('technical_issues', 'timestamp DESC');
+  }
+
+  // Atomic Payment Settlement
+  public recordPaymentAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    invoiceId: string;
+    patientId: string;
+    amount: number;
+    method: PaymentMethod;
+    notes: string;
+    idempotencyKey: string;
+    clientTxId?: string;
+    date?: string;
+    timestamp?: string;
+  }): {
+    duplicate: boolean;
+    transaction: PaymentTransaction;
+    invoice: Invoice;
+    updatedCustody: CashCustodyAccount | null;
+  } {
+    return this.inTransaction(() => {
+      const existingIdem = this.db
+        .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
+        .get(params.idempotencyKey) as { response_json: string } | undefined;
+      if (existingIdem) {
+        const parsed = JSON.parse(existingIdem.response_json) as {
+          transaction: PaymentTransaction;
+          invoice: Invoice;
+          updatedCustody: CashCustodyAccount | null;
+        };
+        return { duplicate: true, ...parsed };
+      }
+
+      const invRow = this.db
+        .prepare('SELECT json FROM invoices WHERE id = ?')
+        .get(params.invoiceId) as { json: string } | undefined;
+      if (!invRow) {
+        throw new Error('ERR_INVOICE_NOT_FOUND');
+      }
+      const invoice = JSON.parse(invRow.json) as Invoice;
+      if (invoice.status === 'Refunded') {
+        throw new Error('ERR_INVOICE_REFUNDED');
+      }
+
+      const amountCents = toCents(params.amount);
+      const remainingCents = toCents(invoice.totalAmount) - toCents(invoice.paidAmount);
+      if (amountCents <= 0) {
+        throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
+      }
+      if (amountCents > remainingCents) {
+        throw new Error('ERR_OVERPAYMENT_REJECTED');
+      }
+
+      const invoiceCurrency: CurrencyCode = invoice.currency ?? 'USD';
+      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
+      let updatedCustody: CashCustodyAccount | null = null;
+      if (params.method === 'Cash') {
+        const custRows = this.db
+          .prepare('SELECT json FROM cash_custody_accounts')
+          .all() as Array<{ json: string }>;
+        const accounts = custRows.map((r) => JSON.parse(r.json) as CashCustodyAccount);
+        const drawer = accounts.find(
+          (a) =>
+            a.employeeId === collectorEmployeeId &&
+            a.status === 'Open' &&
+            (a.currency ?? 'USD') === invoiceCurrency
+        );
+        if (!drawer) {
+          throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
+        }
+        updatedCustody = {
+          ...drawer,
+          cashCollections: fromCents(toCents(drawer.cashCollections) + amountCents),
+        };
+        this.db
+          .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+          .run(updatedCustody.id, JSON.stringify(updatedCustody), new Date().toISOString());
+      }
+
+      const txDate = params.date ?? TODAY_DATE;
+      const receiptNumber = this.nextSequenceNumber('RCP', txDate);
+      const txId = params.clientTxId || `tx-${crypto.randomUUID()}`;
+      const newTx: PaymentTransaction = {
+        id: txId,
+        receiptNumber,
+        invoiceId: invoice.id,
+        patientId: params.patientId || invoice.patientId,
+        amount: fromCents(amountCents),
+        currency: invoiceCurrency,
+        method: params.method,
+        type: 'Payment',
+        date: txDate,
+        timestamp: params.timestamp ?? new Date().toTimeString().slice(0, 5),
+        collectedByEmployeeId: collectorEmployeeId,
+        authorizedByEmployeeId: params.actor.id,
+        authorizedByName: params.actor.displayName,
+        notes: sanitizeLogString(params.notes),
+        idempotencyKey: params.idempotencyKey,
+      };
+
+      const nextPaidCents = toCents(invoice.paidAmount) + amountCents;
+      const nextInvoice: Invoice = {
+        ...invoice,
+        paidAmount: fromCents(nextPaidCents),
+        status:
+          nextPaidCents >= toCents(invoice.totalAmount)
+            ? 'Paid'
+            : nextPaidCents > 0
+              ? 'Partial'
+              : 'Unpaid',
+      };
+
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          'INSERT INTO payments (id, receipt_number, invoice_id, idempotency_key, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          newTx.id,
+          newTx.receiptNumber,
+          newTx.invoiceId,
+          params.idempotencyKey,
+          JSON.stringify(newTx),
+          now
+        );
+      this.db
+        .prepare('INSERT OR REPLACE INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)')
+        .run(nextInvoice.id, nextInvoice.invoiceNumber, JSON.stringify(nextInvoice), now);
+
+      const auditEntry: AuditLogEntry = {
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'payment',
+        entityId: newTx.id,
+        action: 'payment',
+        summary: `Collected ${params.method} payment $${fromCents(amountCents).toFixed(2)} (${receiptNumber})`,
+        beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
+        afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
+        result: 'Success',
+      };
+      this.appendAuditLog(auditEntry);
+
+      const resultPayload = {
+        transaction: newTx,
+        invoice: nextInvoice,
+        updatedCustody,
+      };
+      this.db
+        .prepare(
+          'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(
+          params.idempotencyKey,
+          newTx.id,
+          'payment',
+          JSON.stringify(resultPayload),
+          now
+        );
+
+      return { duplicate: false, ...resultPayload };
+    });
+  }
+
+  // Atomic Refund Settlement (Option A: Cash Refund, Option B: InstaPay Refund)
+  public issueRefundAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    invoiceId: string;
+    patientId: string;
+    amount: number;
+    refundChannel: RefundChannel;
+    notes: string;
+    idempotencyKey: string;
+    linkedPaymentId?: string;
+    proofAttachment?: {
+      id: string;
+      fileName: string;
+      mimeType: string;
+      dataUrl: string;
+      fileSize: string;
+    };
+    date?: string;
+    timestamp?: string;
+  }): {
+    duplicate: boolean;
+    transaction: PaymentTransaction;
+    invoice: Invoice;
+    updatedCustody: CashCustodyAccount | null;
+    attachment: MedicalAttachmentRecord | null;
+  } {
+    return this.inTransaction(() => {
+      const existingIdem = this.db
+        .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
+        .get(params.idempotencyKey) as { response_json: string } | undefined;
+      if (existingIdem) {
+        const parsed = JSON.parse(existingIdem.response_json) as {
+          transaction: PaymentTransaction;
+          invoice: Invoice;
+          updatedCustody: CashCustodyAccount | null;
+          attachment: MedicalAttachmentRecord | null;
+        };
+        return { duplicate: true, ...parsed };
+      }
+
+      if (params.refundChannel !== 'Cash' && params.refundChannel !== 'InstaPay') {
+        throw new Error('ERR_INVALID_REFUND_CHANNEL');
+      }
+
+      const invRow = this.db
+        .prepare('SELECT json FROM invoices WHERE id = ?')
+        .get(params.invoiceId) as { json: string } | undefined;
+      if (!invRow) {
+        throw new Error('ERR_INVOICE_NOT_FOUND');
+      }
+      const invoice = JSON.parse(invRow.json) as Invoice;
+      const refundCents = toCents(params.amount);
+      const paidCents = toCents(invoice.paidAmount);
+
+      if (refundCents <= 0) {
+        throw new Error('ERR_INVALID_REFUND_AMOUNT');
+      }
+      if (paidCents <= 0 || refundCents > paidCents) {
+        throw new Error('ERR_OVER_REFUND_REJECTED');
+      }
+
+      if (params.refundChannel === 'InstaPay' && !params.proofAttachment?.dataUrl) {
+        throw new Error('ERR_INSTAPAY_PROOF_REQUIRED');
+      }
+
+      const originalPayments = (
+        this.db
+          .prepare('SELECT json FROM payments WHERE invoice_id = ? ORDER BY created_at DESC')
+          .all(invoice.id) as Array<{ json: string }>
+      )
+        .map((r) => JSON.parse(r.json) as PaymentTransaction)
+        .filter((t) => t.type === 'Payment');
+
+      const linkedPayment =
+        (params.linkedPaymentId
+          ? originalPayments.find((p) => p.id === params.linkedPaymentId)
+          : undefined) ?? originalPayments[0];
+
+      const invoiceCurrency: CurrencyCode = invoice.currency ?? 'USD';
+      const actorEmployeeId = params.actor.employeeId || 'emp-1';
+      let updatedCustody: CashCustodyAccount | null = null;
+
+      if (params.refundChannel === 'Cash') {
+        const custRows = this.db
+          .prepare('SELECT json FROM cash_custody_accounts')
+          .all() as Array<{ json: string }>;
+        const accounts = custRows.map((r) => JSON.parse(r.json) as CashCustodyAccount);
+        const drawer = accounts.find(
+          (a) =>
+            a.employeeId === actorEmployeeId &&
+            a.status === 'Open' &&
+            (a.currency ?? 'USD') === invoiceCurrency
+        );
+        if (!drawer) {
+          throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
+        }
+        const expectedCents =
+          toCents(drawer.openingBalance) +
+          toCents(drawer.cashCollections) +
+          toCents(drawer.cashReceivedFromHandover ?? 0) -
+          toCents(drawer.cashRefunds ?? 0) -
+          toCents(drawer.cashHandedOver);
+
+        if (refundCents > expectedCents) {
+          throw new Error('ERR_INSUFFICIENT_CUSTODY_CASH');
+        }
+        updatedCustody = {
+          ...drawer,
+          cashRefunds: fromCents(toCents(drawer.cashRefunds ?? 0) + refundCents),
+        };
+        this.db
+          .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+          .run(updatedCustody.id, JSON.stringify(updatedCustody), new Date().toISOString());
+      }
+
+      const txDate = params.date ?? TODAY_DATE;
+      const now = new Date().toISOString();
+      const refundReceipt = this.nextSequenceNumber('RFD', txDate);
+      const txId = `tx-${crypto.randomUUID()}`;
+
+      let attachment: MedicalAttachmentRecord | null = null;
+      if (params.refundChannel === 'InstaPay' && params.proofAttachment) {
+        attachment = {
+          id: params.proofAttachment.id || `att-${crypto.randomUUID()}`,
+          patientId: params.patientId || invoice.patientId,
+          title: `InstaPay Refund Proof — ${refundReceipt}`,
+          category: 'InstaPay Refund Proof',
+          uploadedAt: txDate,
+          fileSize: params.proofAttachment.fileSize,
+          notes: `Evidence uploaded by ${params.actor.displayName} for invoice ${invoice.invoiceNumber} (${fromCents(refundCents).toFixed(2)} ${invoiceCurrency})`,
+          mimeType: params.proofAttachment.mimeType,
+          dataUrl: params.proofAttachment.dataUrl,
+          invoiceId: invoice.id,
+          paymentTransactionId: txId,
+          uploadedByEmployeeId: actorEmployeeId,
+        };
+        this.db
+          .prepare(
+            'INSERT INTO medical_attachments (id, patient_id, json, created_at) VALUES (?, ?, ?, ?)'
+          )
+          .run(attachment.id, attachment.patientId, JSON.stringify(attachment), now);
+      }
+
+      const newTx: PaymentTransaction = {
+        id: txId,
+        receiptNumber: refundReceipt,
+        invoiceId: invoice.id,
+        patientId: params.patientId || invoice.patientId,
+        amount: fromCents(refundCents),
+        currency: invoiceCurrency,
+        method: params.refundChannel === 'Cash' ? 'Cash' : 'Bank Transfer',
+        type: 'Refund',
+        date: txDate,
+        timestamp: params.timestamp ?? new Date().toTimeString().slice(0, 5),
+        collectedByEmployeeId: actorEmployeeId,
+        authorizedByEmployeeId: params.actor.id,
+        authorizedByName: params.actor.displayName,
+        refundChannel: params.refundChannel,
+        originalPaymentMethod: linkedPayment?.method,
+        linkedPaymentId: linkedPayment?.id,
+        refundProofAttachmentId: attachment?.id,
+        proofFileName: params.proofAttachment?.fileName,
+        notes: sanitizeLogString(params.notes),
+        idempotencyKey: params.idempotencyKey,
+      };
+
+      const nextPaidCents = Math.max(0, paidCents - refundCents);
+      const nextInvoice: Invoice = {
+        ...invoice,
+        paidAmount: fromCents(nextPaidCents),
+        status: nextPaidCents === 0 ? 'Refunded' : 'Partial',
+      };
+
+      this.db
+        .prepare(
+          'INSERT INTO payments (id, receipt_number, invoice_id, idempotency_key, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          newTx.id,
+          newTx.receiptNumber,
+          newTx.invoiceId,
+          params.idempotencyKey,
+          JSON.stringify(newTx),
+          now
+        );
+      this.db
+        .prepare('INSERT OR REPLACE INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)')
+        .run(nextInvoice.id, nextInvoice.invoiceNumber, JSON.stringify(nextInvoice), now);
+
+      const auditEntry: AuditLogEntry = {
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'payment',
+        entityId: newTx.id,
+        action: 'refund',
+        summary: `Issued ${params.refundChannel} refund $${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}`,
+        beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
+        afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
+        result: 'Success',
+      };
+      this.appendAuditLog(auditEntry);
+
+      const resultPayload = {
+        transaction: newTx,
+        invoice: nextInvoice,
+        updatedCustody,
+        attachment,
+      };
+      this.db
+        .prepare(
+          'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(
+          params.idempotencyKey,
+          newTx.id,
+          'refund',
+          JSON.stringify(resultPayload),
+          now
+        );
+
+      return { duplicate: false, ...resultPayload };
+    });
+  }
+
+  public recordHandoverAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    handover: CashHandover;
+    idempotencyKey: string;
+  }): {
+    duplicate: boolean;
+    handover: CashHandover;
+    updatedAccounts: CashCustodyAccount[];
+  } {
+    return this.inTransaction(() => {
+      const existing = this.db
+        .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
+        .get(params.idempotencyKey) as { response_json: string } | undefined;
+      if (existing) {
+        return {
+          duplicate: true,
+          ...(JSON.parse(existing.response_json) as {
+            handover: CashHandover;
+            updatedAccounts: CashCustodyAccount[];
+          }),
+        };
+      }
+
+      const targetCurrency: CurrencyCode = params.handover.currency ?? 'USD';
+      const custRows = this.db
+        .prepare('SELECT json FROM cash_custody_accounts')
+        .all() as Array<{ json: string }>;
+      const accounts = custRows.map((r) => JSON.parse(r.json) as CashCustodyAccount);
+      const fromDrawer = accounts.find(
+        (a) =>
+          a.employeeId === params.handover.fromEmployeeId &&
+          a.status === 'Open' &&
+          (a.currency ?? 'USD') === targetCurrency
+      );
+      if (!fromDrawer) {
+        throw new Error('ERR_SOURCE_DRAWER_CLOSED_OR_MISSING');
+      }
+
+      const fromExpectedCents =
+        toCents(fromDrawer.openingBalance) +
+        toCents(fromDrawer.cashCollections) +
+        toCents(fromDrawer.cashReceivedFromHandover ?? 0) -
+        toCents(fromDrawer.cashRefunds ?? 0) -
+        toCents(fromDrawer.cashHandedOver);
+
+      const handoverCents = toCents(params.handover.actualAmount);
+      if (handoverCents <= 0 || handoverCents > fromExpectedCents) {
+        throw new Error('ERR_HANDOVER_EXCEEDS_DRAWER_CASH');
+      }
+
+      const now = new Date().toISOString();
+      const updatedFrom: CashCustodyAccount = {
+        ...fromDrawer,
+        cashHandedOver: fromCents(toCents(fromDrawer.cashHandedOver) + handoverCents),
+      };
+      this.db
+        .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+        .run(updatedFrom.id, JSON.stringify(updatedFrom), now);
+
+      const updatedAccounts: CashCustodyAccount[] = [updatedFrom];
+      const toDrawer = accounts.find(
+        (a) =>
+          a.employeeId === params.handover.toEmployeeId &&
+          a.status === 'Open' &&
+          (a.currency ?? 'USD') === targetCurrency
+      );
+      if (toDrawer) {
+        const updatedTo: CashCustodyAccount = {
+          ...toDrawer,
+          cashReceivedFromHandover: fromCents(
+            toCents(toDrawer.cashReceivedFromHandover ?? 0) + handoverCents
+          ),
+        };
+        this.db
+          .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+          .run(updatedTo.id, JSON.stringify(updatedTo), now);
+        updatedAccounts.push(updatedTo);
+      }
+
+      this.db
+        .prepare(
+          'INSERT INTO cash_handovers (id, idempotency_key, json, created_at) VALUES (?, ?, ?, ?)'
+        )
+        .run(
+          params.handover.id,
+          params.idempotencyKey,
+          JSON.stringify(params.handover),
+          now
+        );
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'cash_handover',
+        entityId: params.handover.id,
+        action: 'handover',
+        summary: `Cash handover $${params.handover.actualAmount.toFixed(2)} from ${params.handover.fromEmployeeName} to ${params.handover.toEmployeeName}`,
+        result: 'Success',
+      });
+
+      const payload = { handover: params.handover, updatedAccounts };
+      this.db
+        .prepare(
+          'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(
+          params.idempotencyKey,
+          params.handover.id,
+          'cash_handover',
+          JSON.stringify(payload),
+          now
+        );
+
+      return { duplicate: false, ...payload };
+    });
+  }
+
+  public closeCustodyAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    accountId: string;
+    actualCountedCash: number;
+  }): CashCustodyAccount {
+    return this.inTransaction(() => {
+      const row = this.db
+        .prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+        .get(params.accountId) as { json: string } | undefined;
+      if (!row) throw new Error('ERR_CUSTODY_ACCOUNT_NOT_FOUND');
+      const existing = JSON.parse(row.json) as CashCustodyAccount;
+      if (existing.status === 'Closed') {
+        throw new Error('ERR_CUSTODY_ALREADY_CLOSED');
+      }
+
+      const closedAt = new Date().toTimeString().slice(0, 5);
+      const nextAcc: CashCustodyAccount = {
+        ...existing,
+        actualCountedCash: fromCents(toCents(params.actualCountedCash)),
+        status: 'Closed',
+        closedAt,
+      };
+      const now = new Date().toISOString();
+      this.db
+        .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+        .run(nextAcc.id, JSON.stringify(nextAcc), now);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'cash_custody',
+        entityId: nextAcc.id,
+        action: 'close',
+        summary: `Closed cash custody drawer for ${nextAcc.employeeName} ($${nextAcc.actualCountedCash?.toFixed(2)})`,
+        beforeValue: 'status=Open',
+        afterValue: `status=Closed counted=${nextAcc.actualCountedCash?.toFixed(2)}`,
+        result: 'Success',
+      });
+
+      return nextAcc;
+    });
+  }
+
+  public upsertPatient(params: {
+    actor: AuthUser;
+    deviceId: string;
+    patient: Patient;
+  }): Patient {
+    const now = new Date().toISOString();
+    const existing = this.db
+      .prepare('SELECT id FROM patients WHERE id = ?')
+      .get(params.patient.id) as { id: string } | undefined;
+
+    this.db
+      .prepare('INSERT OR REPLACE INTO patients (id, json, updated_at) VALUES (?, ?, ?)')
+      .run(params.patient.id, JSON.stringify(params.patient), now);
+
+    this.appendAuditLog({
+      id: `aud-${crypto.randomUUID()}`,
+      timestamp: now,
+      actor: params.actor.displayName,
+      actorRole: params.actor.role,
+      deviceId: params.deviceId,
+      entityType: 'patient',
+      entityId: params.patient.id,
+      action: existing ? 'update' : 'create',
+      summary: existing
+        ? `Updated patient chart for ${params.patient.name} (${params.patient.patientCode})`
+        : `Registered new patient ${params.patient.name} (${params.patient.patientCode})`,
+      result: 'Success',
+    });
+
+    return params.patient;
+  }
+
+  public saveTreatmentPlanWithVersionAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    plan: Omit<TreatmentPlan, 'currentVersion'> & { currentVersion?: number };
+    changeSummary: string;
+  }): { plan: TreatmentPlan; version: TreatmentPlanVersion } {
+    return this.inTransaction(() => {
+      const now = new Date().toISOString();
+      const existingRow = this.db
+        .prepare('SELECT json FROM treatment_plans WHERE id = ?')
+        .get(params.plan.id) as { json: string } | undefined;
+
+      const existingPlan = existingRow
+        ? (JSON.parse(existingRow.json) as TreatmentPlan)
+        : null;
+
+      if (existingPlan && !params.changeSummary.trim()) {
+        throw new Error('ERR_CHANGE_SUMMARY_REQUIRED');
+      }
+
+      const existingVersions = this.db
+        .prepare('SELECT version FROM treatment_plan_versions WHERE plan_id = ? ORDER BY version DESC LIMIT 1')
+        .get(params.plan.id) as { version: number } | undefined;
+
+      const nextVersionNumber = existingPlan
+        ? Math.max(existingPlan.currentVersion ?? 1, existingVersions?.version ?? 1) + 1
+        : 1;
+
+      const nextPlan: TreatmentPlan = {
+        ...params.plan,
+        frequency: params.plan.frequency ?? '3x weekly',
+        plannedInterventions:
+          params.plan.plannedInterventions ?? 'Manual therapy & therapeutic exercise',
+        currentVersion: nextVersionNumber,
+      };
+
+      const versionRecord: TreatmentPlanVersion = {
+        id: `pv-${nextPlan.id}-v${nextVersionNumber}-${crypto.randomUUID().slice(0, 6)}`,
+        planId: nextPlan.id,
+        patientId: nextPlan.patientId,
+        version: nextVersionNumber,
+        title: nextPlan.title,
+        diagnosis: nextPlan.diagnosis,
+        packageName: nextPlan.packageName,
+        totalSessions: nextPlan.totalSessions,
+        frequency: nextPlan.frequency ?? '3x weekly',
+        goals: nextPlan.goals,
+        plannedInterventions:
+          nextPlan.plannedInterventions ?? 'Manual therapy & therapeutic exercise',
+        status: nextPlan.status,
+        changeSummary:
+          params.changeSummary.trim() || 'Initial treatment plan baseline',
+        updatedBy: params.actor.displayName,
+        updatedAt: now,
+      };
+
+      this.db
+        .prepare('INSERT OR REPLACE INTO treatment_plans (id, json, updated_at) VALUES (?, ?, ?)')
+        .run(nextPlan.id, JSON.stringify(nextPlan), now);
+
+      this.db
+        .prepare(
+          'INSERT INTO treatment_plan_versions (id, plan_id, patient_id, version, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          versionRecord.id,
+          versionRecord.planId,
+          versionRecord.patientId,
+          versionRecord.version,
+          JSON.stringify(versionRecord),
+          now
+        );
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'treatment_plan_version',
+        entityId: versionRecord.id,
+        action: existingPlan ? 'update' : 'create',
+        summary: `Saved treatment plan "${nextPlan.title}" v${nextVersionNumber}: ${sanitizeLogString(versionRecord.changeSummary)}`,
+        beforeValue: existingPlan
+          ? `v${existingPlan.currentVersion ?? 1}: ${existingPlan.title} (${existingPlan.totalSessions} sessions)`
+          : undefined,
+        afterValue: `v${nextVersionNumber}: ${nextPlan.title} (${nextPlan.totalSessions} sessions)`,
+        result: 'Success',
+      });
+
+      return { plan: nextPlan, version: versionRecord };
+    });
+  }
+
+  public listPaymentMethods(): PaymentMethodConfig[] {
+    return this.readAllJson<PaymentMethodConfig>('payment_methods').sort(
+      (a, b) => a.sortOrder - b.sortOrder
+    );
+  }
+
+  public savePaymentMethod(params: {
+    actor: AuthUser;
+    deviceId: string;
+    method: Partial<PaymentMethodConfig> & { code: string; nameEn: string; nameAr: string };
+  }): PaymentMethodConfig {
+    const now = new Date().toISOString();
+    const code = params.method.code.trim();
+    if (!code || !params.method.nameEn.trim() || !params.method.nameAr.trim()) {
+      throw new Error('ERR_INVALID_PAYMENT_METHOD');
+    }
+
+    const existing = params.method.id
+      ? (this.db
+          .prepare('SELECT json FROM payment_methods WHERE id = ?')
+          .get(params.method.id) as { json: string } | undefined)
+      : undefined;
+    const prev = existing ? (JSON.parse(existing.json) as PaymentMethodConfig) : null;
+
+    if (!prev) {
+      const codeDup = this.db
+        .prepare('SELECT id FROM payment_methods WHERE LOWER(code) = LOWER(?)')
+        .get(code) as { id: string } | undefined;
+      if (codeDup) {
+        throw new Error('ERR_PAYMENT_METHOD_DUPLICATE');
+      }
+    }
+
+    const all = this.listPaymentMethods();
+    const next: PaymentMethodConfig = {
+      id: prev?.id ?? params.method.id ?? `pm-${crypto.randomUUID().slice(0, 8)}`,
+      code: prev?.isSystem ? prev.code : code,
+      nameEn: params.method.nameEn.trim(),
+      nameAr: params.method.nameAr.trim(),
+      isCash: prev?.code === 'Cash' ? true : Boolean(params.method.isCash),
+      isActive: params.method.isActive ?? prev?.isActive ?? true,
+      isSystem: prev?.isSystem ?? false,
+      sortOrder: params.method.sortOrder ?? prev?.sortOrder ?? all.length + 1,
+      createdAt: prev?.createdAt ?? now,
+      updatedAt: now,
+    };
+
+    this.db
+      .prepare('INSERT OR REPLACE INTO payment_methods (id, code, json, updated_at) VALUES (?, ?, ?, ?)')
+      .run(next.id, next.code, JSON.stringify(next), now);
+
+    this.appendAuditLog({
+      id: `aud-${crypto.randomUUID()}`,
+      timestamp: now,
+      actor: params.actor.displayName,
+      actorRole: params.actor.role,
+      deviceId: params.deviceId,
+      entityType: 'payment_method',
+      entityId: next.id,
+      action: prev ? 'update' : 'create',
+      summary: `${prev ? 'Updated' : 'Created'} payment method "${next.nameEn}" (${next.code})`,
+      result: 'Success',
+    });
+
+    return next;
+  }
+
+  public togglePaymentMethod(params: {
+    actor: AuthUser;
+    deviceId: string;
+    id: string;
+    isActive: boolean;
+  }): PaymentMethodConfig {
+    const row = this.db
+      .prepare('SELECT json FROM payment_methods WHERE id = ?')
+      .get(params.id) as { json: string } | undefined;
+    if (!row) throw new Error('ERR_PAYMENT_METHOD_NOT_FOUND');
+    const prev = JSON.parse(row.json) as PaymentMethodConfig;
+    if (prev.code === 'Cash' && !params.isActive) {
+      throw new Error('ERR_CANNOT_DISABLE_CASH');
+    }
+    const now = new Date().toISOString();
+    const next: PaymentMethodConfig = {
+      ...prev,
+      isActive: params.isActive,
+      updatedAt: now,
+    };
+    this.db
+      .prepare('INSERT OR REPLACE INTO payment_methods (id, code, json, updated_at) VALUES (?, ?, ?, ?)')
+      .run(next.id, next.code, JSON.stringify(next), now);
+    this.appendAuditLog({
+      id: `aud-${crypto.randomUUID()}`,
+      timestamp: now,
+      actor: params.actor.displayName,
+      actorRole: params.actor.role,
+      deviceId: params.deviceId,
+      entityType: 'payment_method',
+      entityId: next.id,
+      action: 'status_change',
+      summary: `${params.isActive ? 'Enabled' : 'Disabled'} payment method "${next.nameEn}"`,
+      beforeValue: String(prev.isActive),
+      afterValue: String(next.isActive),
+      result: 'Success',
+    });
+    return next;
+  }
+
+  public deletePaymentMethod(params: {
+    actor: AuthUser;
+    deviceId: string;
+    id: string;
+  }): void {
+    const row = this.db
+      .prepare('SELECT json FROM payment_methods WHERE id = ?')
+      .get(params.id) as { json: string } | undefined;
+    if (!row) throw new Error('ERR_PAYMENT_METHOD_NOT_FOUND');
+    const existing = JSON.parse(row.json) as PaymentMethodConfig;
+    if (existing.isSystem || existing.code === 'Cash') {
+      throw new Error('ERR_CANNOT_DELETE_SYSTEM_METHOD');
+    }
+    this.db.prepare('DELETE FROM payment_methods WHERE id = ?').run(params.id);
+    this.appendAuditLog({
+      id: `aud-${crypto.randomUUID()}`,
+      timestamp: new Date().toISOString(),
+      actor: params.actor.displayName,
+      actorRole: params.actor.role,
+      deviceId: params.deviceId,
+      entityType: 'payment_method',
+      entityId: params.id,
+      action: 'delete',
+      summary: `Removed custom payment method "${existing.nameEn}" (${existing.code})`,
+      result: 'Success',
+    });
+  }
+
+  public applyInvoiceDiscountAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    invoiceId: string;
+    discountType: 'fixed' | 'percent';
+    discountValue: number;
+    reason: string;
+  }): Invoice {
+    return this.inTransaction(() => {
+      const row = this.db
+        .prepare('SELECT json FROM invoices WHERE id = ?')
+        .get(params.invoiceId) as { json: string } | undefined;
+      if (!row) throw new Error('ERR_INVOICE_NOT_FOUND');
+      const invoice = JSON.parse(row.json) as Invoice;
+      if (invoice.status === 'Refunded') {
+        throw new Error('ERR_INVOICE_REFUNDED');
+      }
+
+      const settings = this.getClinicSettings();
+      const policy = settings.discountPolicy;
+      if (policy && !policy.allowCashierDiscount && params.actor.role !== 'owner') {
+        throw new Error('ERR_FORBIDDEN_DISCOUNT_DISABLED');
+      }
+      if (policy?.requireReason && !params.reason.trim()) {
+        throw new Error('ERR_DISCOUNT_REASON_REQUIRED');
+      }
+
+      const val = Number(params.discountValue);
+      if (!Number.isFinite(val) || val < 0) {
+        throw new Error('ERR_INVALID_DISCOUNT_VALUE');
+      }
+
+      if (params.actor.role !== 'owner' && policy) {
+        if (params.discountType === 'percent' && val > policy.maxPercentDiscount) {
+          throw new Error('ERR_DISCOUNT_EXCEEDS_POLICY');
+        }
+        if (params.discountType === 'fixed' && val > policy.maxFixedDiscountEgp) {
+          throw new Error('ERR_DISCOUNT_EXCEEDS_POLICY');
+        }
+      }
+
+      const subtotal = invoice.subtotalAmount ?? invoice.totalAmount;
+      const { discountAmount, finalTotal } = computeInvoiceDiscount({
+        subtotal,
+        discountType: params.discountType,
+        discountValue: val,
+      });
+
+      if (toCents(finalTotal) < toCents(invoice.paidAmount)) {
+        throw new Error('ERR_DISCOUNT_BELOW_PAID_AMOUNT');
+      }
+
+      const now = new Date().toISOString();
+      const nextPaidCents = toCents(invoice.paidAmount);
+      const nextTotalCents = toCents(finalTotal);
+      const nextStatus: Invoice['status'] =
+        nextPaidCents >= nextTotalCents && nextTotalCents > 0
+          ? 'Paid'
+          : nextPaidCents > 0
+            ? 'Partial'
+            : 'Unpaid';
+
+      const updated: Invoice = {
+        ...invoice,
+        subtotalAmount: subtotal,
+        discountType: discountAmount > 0 ? params.discountType : undefined,
+        discountValue: discountAmount > 0 ? val : 0,
+        discountAmount,
+        discountReason: sanitizeLogString(params.reason.trim()),
+        discountAppliedBy: params.actor.displayName,
+        discountAppliedAt: now,
+        totalAmount: finalTotal,
+        status: nextStatus,
+      };
+
+      this.db
+        .prepare('INSERT OR REPLACE INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)')
+        .run(updated.id, updated.invoiceNumber, JSON.stringify(updated), now);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'invoice',
+        entityId: updated.id,
+        action: 'discount',
+        summary: `Applied ${params.discountType === 'percent' ? `${val}%` : `${discountAmount.toFixed(2)} ${updated.currency ?? 'EGP'}`} discount on ${updated.invoiceNumber}: ${sanitizeLogString(params.reason)}`,
+        beforeValue: `total=${invoice.totalAmount.toFixed(2)}`,
+        afterValue: `subtotal=${subtotal.toFixed(2)} discount=${discountAmount.toFixed(2)} total=${finalTotal.toFixed(2)}`,
+        result: 'Success',
+      });
+
+      return updated;
+    });
+  }
+
+  public recordSplitPaymentAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    invoiceId: string;
+    patientId: string;
+    allocations: PaymentAllocation[];
+    notes: string;
+    idempotencyKey: string;
+    date?: string;
+    timestamp?: string;
+  }): {
+    duplicate: boolean;
+    transaction: PaymentTransaction;
+    invoice: Invoice;
+    updatedCustody: CashCustodyAccount | null;
+  } {
+    return this.inTransaction(() => {
+      const existingIdem = this.db
+        .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
+        .get(params.idempotencyKey) as { response_json: string } | undefined;
+      if (existingIdem) {
+        const parsed = JSON.parse(existingIdem.response_json) as {
+          transaction: PaymentTransaction;
+          invoice: Invoice;
+          updatedCustody: CashCustodyAccount | null;
+        };
+        return { duplicate: true, ...parsed };
+      }
+
+      const invRow = this.db
+        .prepare('SELECT json FROM invoices WHERE id = ?')
+        .get(params.invoiceId) as { json: string } | undefined;
+      if (!invRow) throw new Error('ERR_INVOICE_NOT_FOUND');
+      const invoice = JSON.parse(invRow.json) as Invoice;
+      if (invoice.status === 'Refunded') {
+        throw new Error('ERR_INVOICE_REFUNDED');
+      }
+
+      if (!Array.isArray(params.allocations) || params.allocations.length === 0) {
+        throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
+      }
+
+      const activeMethods = this.listPaymentMethods().filter((m) => m.isActive);
+      const methodByCode = new Map(activeMethods.map((m) => [m.code, m]));
+
+      const normalizedAllocations: PaymentAllocation[] = [];
+      let totalCents = 0;
+      for (const rawAlloc of params.allocations) {
+        const cents = toCents(rawAlloc.amount);
+        if (cents <= 0) {
+          throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
+        }
+        const cfg = methodByCode.get(rawAlloc.methodCode);
+        const isCash = cfg ? cfg.isCash : Boolean(rawAlloc.isCash || rawAlloc.methodCode === 'Cash');
+        normalizedAllocations.push({
+          methodCode: cfg ? cfg.code : rawAlloc.methodCode,
+          methodNameEn: cfg ? cfg.nameEn : rawAlloc.methodNameEn || rawAlloc.methodCode,
+          methodNameAr: cfg ? cfg.nameAr : rawAlloc.methodNameAr || rawAlloc.methodCode,
+          isCash,
+          amount: fromCents(cents),
+          reference: rawAlloc.reference ? sanitizeLogString(rawAlloc.reference) : undefined,
+        });
+        totalCents += cents;
+      }
+
+      const remainingCents = toCents(invoice.totalAmount) - toCents(invoice.paidAmount);
+      if (totalCents <= 0) throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
+      if (totalCents > remainingCents) throw new Error('ERR_OVERPAYMENT_REJECTED');
+
+      const invoiceCurrency: CurrencyCode = invoice.currency ?? 'USD';
+      const cashDelta = computeCustodyDeltaFromAllocations(normalizedAllocations);
+      const cashCents = toCents(cashDelta);
+
+      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
+      let updatedCustody: CashCustodyAccount | null = null;
+      if (cashCents > 0) {
+        const custRows = this.db
+          .prepare('SELECT json FROM cash_custody_accounts')
+          .all() as Array<{ json: string }>;
+        const accounts = custRows.map((r) => JSON.parse(r.json) as CashCustodyAccount);
+        const drawer = accounts.find(
+          (a) =>
+            a.employeeId === collectorEmployeeId &&
+            a.status === 'Open' &&
+            (a.currency ?? 'USD') === invoiceCurrency
+        );
+        if (!drawer) {
+          throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
+        }
+        updatedCustody = {
+          ...drawer,
+          cashCollections: fromCents(toCents(drawer.cashCollections) + cashCents),
+        };
+        this.db
+          .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+          .run(updatedCustody.id, JSON.stringify(updatedCustody), new Date().toISOString());
+      }
+
+      const txDate = params.date ?? TODAY_DATE;
+      const receiptNumber = this.nextSequenceNumber('RCP', txDate);
+      const txId = `tx-${crypto.randomUUID()}`;
+      const displayMethod: PaymentMethod | string =
+        normalizedAllocations.length > 1
+          ? 'Split'
+          : (normalizedAllocations[0].methodCode as PaymentMethod);
+
+      const newTx: PaymentTransaction = {
+        id: txId,
+        receiptNumber,
+        invoiceId: invoice.id,
+        patientId: params.patientId || invoice.patientId,
+        amount: fromCents(totalCents),
+        currency: invoiceCurrency,
+        method: displayMethod,
+        allocations: normalizedAllocations,
+        type: 'Payment',
+        date: txDate,
+        timestamp: params.timestamp ?? new Date().toTimeString().slice(0, 5),
+        collectedByEmployeeId: collectorEmployeeId,
+        authorizedByEmployeeId: params.actor.id,
+        authorizedByName: params.actor.displayName,
+        reprintCount: 0,
+        notes: sanitizeLogString(params.notes),
+        idempotencyKey: params.idempotencyKey,
+      };
+
+      const nextPaidCents = toCents(invoice.paidAmount) + totalCents;
+      const nextInvoice: Invoice = {
+        ...invoice,
+        paidAmount: fromCents(nextPaidCents),
+        status:
+          nextPaidCents >= toCents(invoice.totalAmount)
+            ? 'Paid'
+            : nextPaidCents > 0
+              ? 'Partial'
+              : 'Unpaid',
+      };
+
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          'INSERT INTO payments (id, receipt_number, invoice_id, idempotency_key, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          newTx.id,
+          newTx.receiptNumber,
+          newTx.invoiceId,
+          params.idempotencyKey,
+          JSON.stringify(newTx),
+          now
+        );
+      this.db
+        .prepare('INSERT OR REPLACE INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)')
+        .run(nextInvoice.id, nextInvoice.invoiceNumber, JSON.stringify(nextInvoice), now);
+
+      const splitDesc = normalizedAllocations
+        .map((a) => `${a.methodNameEn} ${a.amount.toFixed(2)}`)
+        .join(' + ');
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'payment',
+        entityId: newTx.id,
+        action: 'payment',
+        summary: `Collected ${displayMethod} payment ${fromCents(totalCents).toFixed(2)} ${invoiceCurrency} (${splitDesc}) [${receiptNumber}]`,
+        beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
+        afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status} cashDelta=${cashDelta.toFixed(2)}`,
+        result: 'Success',
+      });
+
+      const resultPayload = {
+        transaction: newTx,
+        invoice: nextInvoice,
+        updatedCustody,
+      };
+      this.db
+        .prepare(
+          'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(
+          params.idempotencyKey,
+          newTx.id,
+          'payment',
+          JSON.stringify(resultPayload),
+          now
+        );
+
+      return { duplicate: false, ...resultPayload };
+    });
+  }
+
+  public recordReceiptReprintAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    txId: string;
+  }): PaymentTransaction {
+    return this.inTransaction(() => {
+      const row = this.db
+        .prepare('SELECT json FROM payments WHERE id = ?')
+        .get(params.txId) as { json: string } | undefined;
+      if (!row) throw new Error('ERR_PAYMENT_NOT_FOUND');
+      const tx = JSON.parse(row.json) as PaymentTransaction;
+      const now = new Date().toISOString();
+      const updated: PaymentTransaction = {
+        ...tx,
+        reprintCount: (tx.reprintCount ?? 0) + 1,
+        lastReprintedAt: now,
+        lastReprintedBy: params.actor.displayName,
+      };
+
+      this.db
+        .prepare('UPDATE payments SET json = ? WHERE id = ?')
+        .run(JSON.stringify(updated), updated.id);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'receipt_reprint',
+        entityId: updated.id,
+        action: 'reprint',
+        summary: `Logged thermal receipt reprint #${updated.reprintCount} for ${updated.receiptNumber}`,
+        beforeValue: `reprintCount=${tx.reprintCount ?? 0}`,
+        afterValue: `reprintCount=${updated.reprintCount}`,
+        result: 'Success',
+      });
+
+      return updated;
+    });
+  }
+
+  public generateEscPosPayload(params: {
+    actor: AuthUser;
+    deviceId: string;
+    txId?: string;
+    isTest?: boolean;
+  }): {
+    simulated: boolean;
+    printerModel: string;
+    paperWidthMm: number;
+    openCashDrawerCommand: boolean;
+    cutCommand: boolean;
+    hexPreview: string;
+    textPreview: string;
+    timestamp: string;
+    settings?: ClinicSettings;
+  } {
+    const settings = this.getClinicSettings();
+    const printer = settings.printerConfig ?? INITIAL_SETTINGS.printerConfig!;
+    const now = new Date().toISOString();
+
+    let lines: string[] = [
+      'AL-SHIFA PHYSIOTHERAPY CENTER',
+      'XPRINTER XP-D200N (80mm SIM BRIDGE)',
+      '----------------------------------------',
+    ];
+
+    if (params.txId) {
+      const row = this.db
+        .prepare('SELECT json FROM payments WHERE id = ?')
+        .get(params.txId) as { json: string } | undefined;
+      if (row) {
+        const tx = JSON.parse(row.json) as PaymentTransaction;
+        lines.push(`Receipt : ${tx.receiptNumber}`);
+        lines.push(`Date    : ${tx.date} ${tx.timestamp}`);
+        lines.push(`Method  : ${tx.method}`);
+        lines.push(`Total   : ${tx.amount.toFixed(2)} ${tx.currency ?? 'EGP'}`);
+      }
+    } else {
+      lines.push(`Bridge Self-Test : ${now.slice(0, 19).replace('T', ' ')}`);
+      lines.push(`Operator         : ${params.actor.displayName}`);
+      lines.push(`Drawer Kick Pin2 : ${printer.autoOpenCashDrawer ? 'ESC p 0 25 250' : 'Disabled'}`);
+      lines.push(`Auto Paper Cut   : ${printer.autoCutPaper ? 'GS V 66 0' : 'Disabled'}`);
+    }
+    lines.push('----------------------------------------');
+
+    const escInit = [0x1b, 0x40]; // ESC @
+    const escCenter = [0x1b, 0x61, 0x01]; // ESC a 1
+    const escLeft = [0x1b, 0x61, 0x00]; // ESC a 0
+    const bodyBytes = Array.from(Buffer.from(lines.join('\n') + '\n\n', 'utf8'));
+    const drawerBytes = printer.autoOpenCashDrawer ? [0x1b, 0x70, 0x00, 0x19, 0xfa] : [];
+    const cutBytes = printer.autoCutPaper ? [0x1d, 0x56, 0x42, 0x00] : [];
+    const allBytes = [...escInit, ...escCenter, ...escLeft, ...bodyBytes, ...drawerBytes, ...cutBytes];
+    const hexPreview = allBytes
+      .slice(0, 64)
+      .map((b) => b.toString(16).toUpperCase().padStart(2, '0'))
+      .join(' ');
+
+    let updatedSettings: ClinicSettings | undefined;
+    if (params.isTest) {
+      updatedSettings = {
+        ...settings,
+        printerConfig: {
+          ...printer,
+          lastTestedAt: now,
+        },
+        updatedAt: now,
+        updatedBy: params.actor.displayName,
+      };
+      this.saveClinicSettings(updatedSettings);
+    }
+
+    this.appendAuditLog({
+      id: `aud-${crypto.randomUUID()}`,
+      timestamp: now,
+      actor: params.actor.displayName,
+      actorRole: params.actor.role,
+      deviceId: params.deviceId,
+      entityType: 'printer',
+      entityId: params.txId ?? 'xp-d200n-test',
+      action: 'printer_test',
+      summary: params.isTest
+        ? `Executed simulated ESC/POS test payload for ${printer.model}`
+        : `Generated simulated ESC/POS payload for receipt ${params.txId}`,
+      result: 'Success',
+    });
+
+    return {
+      simulated: true,
+      printerModel: printer.model,
+      paperWidthMm: printer.paperWidthMm,
+      openCashDrawerCommand: printer.autoOpenCashDrawer,
+      cutCommand: printer.autoCutPaper,
+      hexPreview,
+      textPreview: lines.join('\n'),
+      timestamp: now,
+      settings: updatedSettings,
+    };
+  }
+
+  private checkAppointmentConflict(
+    candidate: Appointment,
+    incomingDeviceId: string
+  ): SyncConflictDetails | null {
+    if (candidate.status === 'cancelled') return null;
+    const rows = this.db
+      .prepare('SELECT id, device_id, json FROM appointments')
+      .all() as Array<{ id: string; device_id: string; json: string }>;
+    const candStart = candidate.startHour;
+    const candEnd = candStart + candidate.durationMinutes / 60;
+
+    for (const row of rows) {
+      const other = JSON.parse(row.json) as Appointment;
+      if (other.id === candidate.id) continue;
+      if (other.status === 'cancelled') continue;
+      if (other.date !== candidate.date) continue;
+
+      const exStart = other.startHour;
+      const exEnd = exStart + other.durationMinutes / 60;
+      if (!(candStart < exEnd && candEnd > exStart)) continue;
+
+      const roomClash =
+        candidate.visitType !== 'Home Visit' &&
+        other.visitType !== 'Home Visit' &&
+        candidate.room === other.room;
+      const therapistClash = candidate.therapistId === other.therapistId;
+
+      if (roomClash || therapistClash) {
+        const deviceHint =
+          row.device_id && row.device_id !== incomingDeviceId
+            ? ` (booked by device ${row.device_id.slice(0, 8)})`
+            : '';
+        return {
+          reason: roomClash
+            ? `${candidate.room} already occupied at this time${deviceHint}`
+            : `Therapist already booked at this time${deviceHint}`,
+          conflictingAppointment: other,
+          detectedAt: new Date().toISOString(),
+        };
+      }
+    }
+    return null;
+  }
+
+  public pushSyncOperations(params: {
+    actor: AuthUser;
+    deviceId: string;
+    operations: PendingSyncOperation[];
+  }): Array<{
+    operationId: string;
+    status: 'synced' | 'duplicate-ignored' | 'conflict' | 'rejected';
+    conflict?: SyncConflictDetails;
+    error?: string;
+  }> {
+    const results: Array<{
+      operationId: string;
+      status: 'synced' | 'duplicate-ignored' | 'conflict' | 'rejected';
+      conflict?: SyncConflictDetails;
+      error?: string;
+    }> = [];
+
+    const now = new Date().toISOString();
+
+    for (const op of params.operations) {
+      if (!op || !op.operationId) continue;
+
+      // RBAC check per entity type
+      const isFinancialOp =
+        op.entityType === 'invoice' ||
+        op.entityType === 'payment' ||
+        op.entityType === 'cash_custody' ||
+        op.entityType === 'cash_handover';
+      if (isFinancialOp && params.actor.role === 'therapist') {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+      if (op.entityType === 'clinic_settings' && params.actor.role !== 'owner' && params.actor.role !== 'admin') {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
+      const existingIdem = op.idempotencyKey
+        ? (this.db
+            .prepare('SELECT idempotency_key FROM idempotency_records WHERE idempotency_key = ?')
+            .get(op.idempotencyKey) as { idempotency_key: string } | undefined)
+        : undefined;
+
+      const existingOp = this.db
+        .prepare('SELECT idempotency_key FROM idempotency_records WHERE operation_id = ?')
+        .get(op.operationId) as { idempotency_key: string } | undefined;
+
+      if (existingIdem || existingOp) {
+        results.push({
+          operationId: op.operationId,
+          status: 'duplicate-ignored',
+        });
+        continue;
+      }
+
+      try {
+        if (op.entityType === 'patient') {
+          const payload = op.payload as { patient?: Patient } | Patient;
+          const patient =
+            payload && typeof payload === 'object' && 'patient' in payload && payload.patient
+              ? payload.patient
+              : (payload as Patient);
+          if (patient?.id) {
+            this.db
+              .prepare('INSERT OR REPLACE INTO patients (id, json, updated_at) VALUES (?, ?, ?)')
+              .run(patient.id, JSON.stringify(patient), now);
+          }
+        } else if (op.entityType === 'treatment_plan') {
+          const payload = op.payload as { plan?: TreatmentPlan; changeSummary?: string } | TreatmentPlan;
+          const plan =
+            payload && typeof payload === 'object' && 'plan' in payload && payload.plan
+              ? payload.plan
+              : (payload as TreatmentPlan);
+          const changeSummary =
+            payload && typeof payload === 'object' && 'changeSummary' in payload && payload.changeSummary
+              ? payload.changeSummary
+              : 'Synced treatment plan update';
+          if (plan?.id) {
+            this.saveTreatmentPlanWithVersionAtomic({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              plan,
+              changeSummary,
+            });
+          }
+        } else if (op.entityType === 'treatment_plan_version') {
+          const payload = op.payload as { version?: TreatmentPlanVersion } | TreatmentPlanVersion;
+          const ver =
+            payload &&
+            typeof payload === 'object' &&
+            'version' in payload &&
+            typeof payload.version === 'object' &&
+            payload.version !== null
+              ? payload.version
+              : (payload as TreatmentPlanVersion);
+          if (ver?.id) {
+            this.db
+              .prepare(
+                'INSERT OR IGNORE INTO treatment_plan_versions (id, plan_id, patient_id, version, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+              )
+              .run(ver.id, ver.planId, ver.patientId, ver.version, JSON.stringify(ver), now);
+          }
+        } else if (op.entityType === 'appointment') {
+          const payload = op.payload as
+            | { appointment?: Appointment; forceOverride?: boolean }
+            | Appointment;
+          const appt =
+            payload && typeof payload === 'object' && 'appointment' in payload && payload.appointment
+              ? payload.appointment
+              : (payload as Appointment);
+          const forceOverride = Boolean(
+            payload && typeof payload === 'object' && 'forceOverride' in payload && payload.forceOverride
+          );
+          if (appt?.id) {
+            const conflict = forceOverride
+              ? null
+              : this.checkAppointmentConflict(appt, params.deviceId);
+            if (conflict) {
+              results.push({
+                operationId: op.operationId,
+                status: 'conflict',
+                conflict,
+              });
+              continue;
+            }
+            this.db
+              .prepare(
+                'INSERT OR REPLACE INTO appointments (id, device_id, json, updated_at) VALUES (?, ?, ?, ?)'
+              )
+              .run(appt.id, params.deviceId, JSON.stringify(appt), now);
+          }
+        } else if (op.entityType === 'treatment_session') {
+          const payload = op.payload as
+            | { session?: TreatmentSession }
+            | TreatmentSession;
+          const sess =
+            payload && typeof payload === 'object' && 'session' in payload && payload.session
+              ? payload.session
+              : (payload as TreatmentSession);
+          if (sess?.id) {
+            this.db
+              .prepare(
+                'INSERT OR REPLACE INTO treatment_sessions (id, json, updated_at) VALUES (?, ?, ?)'
+              )
+              .run(sess.id, JSON.stringify(sess), now);
+          }
+        } else if (op.entityType === 'medical_attachment') {
+          const payload = op.payload as
+            | { attachment?: MedicalAttachmentRecord }
+            | MedicalAttachmentRecord;
+          const att =
+            payload && typeof payload === 'object' && 'attachment' in payload && payload.attachment
+              ? payload.attachment
+              : (payload as MedicalAttachmentRecord);
+          if (att?.id) {
+            this.db
+              .prepare(
+                'INSERT OR REPLACE INTO medical_attachments (id, patient_id, json, created_at) VALUES (?, ?, ?, ?)'
+              )
+              .run(att.id, att.patientId, JSON.stringify(att), now);
+          }
+        } else if (op.entityType === 'body_annotation') {
+          const payload = op.payload as
+            | { annotation?: BodyAnnotationRecord }
+            | BodyAnnotationRecord;
+          const ann =
+            payload && typeof payload === 'object' && 'annotation' in payload && payload.annotation
+              ? payload.annotation
+              : (payload as BodyAnnotationRecord);
+          if (ann?.id) {
+            this.db
+              .prepare(
+                'INSERT OR REPLACE INTO body_annotations (id, patient_id, session_id, json, created_at) VALUES (?, ?, ?, ?, ?)'
+              )
+              .run(ann.id, ann.patientId, ann.sessionId ?? null, JSON.stringify(ann), now);
+          }
+        } else if (op.entityType === 'invoice') {
+          const payload = op.payload as { invoice?: Invoice } | Invoice;
+          const inv =
+            payload && typeof payload === 'object' && 'invoice' in payload && payload.invoice
+              ? payload.invoice
+              : (payload as Invoice);
+          if (inv?.id) {
+            this.db
+              .prepare(
+                'INSERT OR IGNORE INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)'
+              )
+              .run(inv.id, inv.invoiceNumber, JSON.stringify(inv), now);
+          }
+        } else if (op.entityType === 'payment') {
+          const payload = op.payload as
+            | {
+                transaction?: PaymentTransaction;
+                proofAttachment?: {
+                  id: string;
+                  fileName: string;
+                  mimeType: string;
+                  dataUrl: string;
+                  fileSize: string;
+                };
+              }
+            | PaymentTransaction;
+          const tx =
+            payload && typeof payload === 'object' && 'transaction' in payload && payload.transaction
+              ? payload.transaction
+              : (payload as PaymentTransaction);
+          if (tx?.id) {
+            if (tx.type === 'Refund') {
+              this.issueRefundAtomic({
+                actor: params.actor,
+                deviceId: params.deviceId,
+                invoiceId: tx.invoiceId,
+                patientId: tx.patientId,
+                amount: tx.amount,
+                refundChannel: (tx.refundChannel ?? 'Cash') as RefundChannel,
+                notes: tx.notes,
+                idempotencyKey: op.idempotencyKey || tx.idempotencyKey || tx.id,
+                linkedPaymentId: tx.linkedPaymentId,
+                proofAttachment:
+                  payload && typeof payload === 'object' && 'proofAttachment' in payload
+                    ? payload.proofAttachment
+                    : undefined,
+                date: tx.date,
+                timestamp: tx.timestamp,
+              });
+            } else if (tx.allocations && tx.allocations.length > 0) {
+              this.recordSplitPaymentAtomic({
+                actor: params.actor,
+                deviceId: params.deviceId,
+                invoiceId: tx.invoiceId,
+                patientId: tx.patientId,
+                allocations: tx.allocations,
+                notes: tx.notes,
+                idempotencyKey: op.idempotencyKey || tx.idempotencyKey || tx.id,
+                date: tx.date,
+                timestamp: tx.timestamp,
+              });
+            } else {
+              this.recordPaymentAtomic({
+                actor: params.actor,
+                deviceId: params.deviceId,
+                invoiceId: tx.invoiceId,
+                patientId: tx.patientId,
+                amount: tx.amount,
+                method: tx.method as PaymentMethod,
+                notes: tx.notes,
+                idempotencyKey: op.idempotencyKey || tx.idempotencyKey || tx.id,
+                clientTxId: tx.id,
+                date: tx.date,
+                timestamp: tx.timestamp,
+              });
+            }
+          }
+        } else if (op.entityType === 'cash_handover') {
+          const payload = op.payload as { handover?: CashHandover };
+          if (payload?.handover?.id) {
+            this.recordHandoverAtomic({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              handover: payload.handover,
+              idempotencyKey: op.idempotencyKey || `handover:${payload.handover.id}`,
+            });
+          }
+        } else if (op.entityType === 'cash_custody') {
+          const payload = op.payload as { account?: CashCustodyAccount };
+          if (payload?.account?.id && payload.account.status === 'Closed' && payload.account.actualCountedCash !== null) {
+            if (params.actor.role !== 'owner' && params.actor.role !== 'admin') {
+              results.push({
+                operationId: op.operationId,
+                status: 'rejected',
+                error: 'ERR_FORBIDDEN_ROLE',
+              });
+              continue;
+            }
+            this.closeCustodyAtomic({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              accountId: payload.account.id,
+              actualCountedCash: payload.account.actualCountedCash,
+            });
+          }
+        } else if (op.entityType === 'clinic_settings') {
+          const payload = op.payload as { settings?: ClinicSettings };
+          if (payload?.settings) {
+            const current = this.getClinicSettings();
+            if (
+              params.actor.role !== 'owner' &&
+              (payload.settings.discountPolicy !== undefined ||
+                (payload.settings.activeCurrency !== undefined &&
+                  payload.settings.activeCurrency !== current.activeCurrency))
+            ) {
+              results.push({
+                operationId: op.operationId,
+                status: 'rejected',
+                error: 'ERR_FORBIDDEN_OWNER_ONLY',
+              });
+              continue;
+            }
+            this.saveClinicSettings({
+              ...current,
+              ...payload.settings,
+              id: 'clinic_default',
+            });
+          }
+        }
+
+        const key = op.idempotencyKey || op.operationId;
+        this.db
+          .prepare(
+            'INSERT OR IGNORE INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
+          )
+          .run(key, op.operationId, op.entityType, JSON.stringify({ status: 'synced' }), now);
+
+        results.push({
+          operationId: op.operationId,
+          status: 'synced',
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'ERR_SYNC_FAILED';
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: sanitizeLogString(msg),
+        });
+      }
+    }
+
+    return results;
+  }
+}
+
+export const clinicDb = new ClinicDatabase();
