@@ -19,30 +19,25 @@ import {
   TreatmentSession,
 } from '../types/clinic';
 import {
-  CLINIC_LOCATIONS,
   DEFAULT_PAYMENT_METHODS,
-  INITIAL_APPOINTMENTS,
-  INITIAL_CUSTODY_ACCOUNTS,
-  INITIAL_HANDOVERS,
-  INITIAL_INVOICES,
-  INITIAL_PATIENTS,
-  INITIAL_PLANS,
-  INITIAL_SESSIONS,
-  INITIAL_THERAPISTS,
-  INITIAL_TRANSACTIONS,
 } from '../data/clinicSeed';
 import {
   ClinicCryptoError,
+  deleteLocalMasterKey,
   decryptSensitiveJson,
   EncryptedEnvelope,
   encryptSensitiveJson,
   getOrCreateLocalMasterKey,
-  wipeKeystore,
 } from '../security/localCrypto';
 import { createEntityId } from '../utils/syncEngine';
+import {
+  getAccountDatabaseName,
+  getAccountKeyId,
+  requireActiveAccountId,
+} from './accountContext';
 
-const DB_NAME = 'clinic_os_db_v1';
-const DB_VERSION = 3;
+export const LEGACY_DB_NAME = 'clinic_os_db_v1';
+const DB_VERSION = 1;
 
 export const STORES = {
   META: 'clinic_meta',
@@ -70,13 +65,19 @@ export type StoreName = (typeof STORES)[keyof typeof STORES];
 
 export const ENCRYPTED_STORES = new Set<StoreName>([
   STORES.PATIENTS,
+  STORES.APPOINTMENTS,
+  STORES.TREATMENT_PLANS,
+  STORES.TREATMENT_PLAN_VERSIONS,
   STORES.TREATMENT_SESSIONS,
   STORES.MEDICAL_ATTACHMENTS,
+  STORES.BODY_ANNOTATIONS,
   STORES.INVOICES,
   STORES.PAYMENTS,
   STORES.CASH_CUSTODY_ACCOUNTS,
   STORES.CASH_HANDOVERS,
   STORES.PENDING_SYNC_OPERATIONS,
+  STORES.AUDIT_LOGS,
+  STORES.TECHNICAL_ISSUES,
 ]);
 
 export type PersistenceErrorCode =
@@ -124,6 +125,32 @@ export interface PersistedClinicSnapshot {
   settings: ClinicSettings;
 }
 
+export type ServerSnapshotData = Partial<Omit<PersistedClinicSnapshot, 'deviceId' | 'pendingOperations'>>;
+
+export function getSnapshotReplacementEntries(
+  serverData: ServerSnapshotData
+): Array<[StoreName, unknown[]]> {
+  return [
+    [STORES.PATIENTS, serverData.patients ?? []],
+    [STORES.THERAPISTS, serverData.therapists ?? []],
+    [STORES.TREATMENT_ROOMS, serverData.treatmentRooms ?? []],
+    [STORES.TREATMENT_PLANS, serverData.plans ?? []],
+    [STORES.TREATMENT_PLAN_VERSIONS, serverData.planVersions ?? []],
+    [STORES.TREATMENT_SESSIONS, serverData.sessions ?? []],
+    [STORES.APPOINTMENTS, serverData.appointments ?? []],
+    [STORES.MEDICAL_ATTACHMENTS, serverData.attachments ?? []],
+    [STORES.BODY_ANNOTATIONS, serverData.bodyAnnotations ?? []],
+    [STORES.INVOICES, serverData.invoices ?? []],
+    [STORES.PAYMENTS, serverData.transactions ?? []],
+    [STORES.PAYMENT_METHODS, serverData.paymentMethods ?? []],
+    [STORES.CASH_CUSTODY_ACCOUNTS, serverData.custodyAccounts ?? []],
+    [STORES.CASH_HANDOVERS, serverData.handovers ?? []],
+    [STORES.AUDIT_LOGS, serverData.auditLogs ?? []],
+    [STORES.TECHNICAL_ISSUES, serverData.technicalIssues ?? []],
+    [STORES.CLINIC_SETTINGS, serverData.settings ? [serverData.settings] : []],
+  ];
+}
+
 export const DEFAULT_CLINIC_SETTINGS: ClinicSettings = {
   id: 'clinic_default',
   selectedBodyModelId: 'standard-neutral',
@@ -149,30 +176,6 @@ export const DEFAULT_CLINIC_SETTINGS: ClinicSettings = {
 
 const DEFAULT_SETTINGS = DEFAULT_CLINIC_SETTINGS;
 
-const INITIAL_ROOMS: TreatmentRoomRecord[] = [
-  {
-    id: 'Room 1',
-    name: 'Room 1',
-    specialty: 'Orthopedic & Manual Bay',
-    location: CLINIC_LOCATIONS[0],
-    isActive: true,
-  },
-  {
-    id: 'Room 2',
-    name: 'Room 2',
-    specialty: 'Sports & Rehab Gym',
-    location: CLINIC_LOCATIONS[0],
-    isActive: true,
-  },
-  {
-    id: 'Home Visit',
-    name: 'Home Visit',
-    specialty: 'Mobile Home Rehabilitation',
-    location: CLINIC_LOCATIONS[0],
-    isActive: true,
-  },
-];
-
 function wrapIdbError(err: unknown, fallbackCode: PersistenceErrorCode): ClinicPersistenceError {
   if (err instanceof ClinicPersistenceError) return err;
   if (err instanceof ClinicCryptoError) {
@@ -194,7 +197,7 @@ function wrapIdbError(err: unknown, fallbackCode: PersistenceErrorCode): ClinicP
   );
 }
 
-function openClinicDb(): Promise<IDBDatabase> {
+function openClinicDb(accountId = requireActiveAccountId()): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(
@@ -205,7 +208,7 @@ function openClinicDb(): Promise<IDBDatabase> {
       );
       return;
     }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(getAccountDatabaseName(accountId), DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORES.META)) {
@@ -249,9 +252,9 @@ function txPromise<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-async function getRequiredCryptoKey(): Promise<CryptoKey> {
+async function getRequiredCryptoKey(accountId = requireActiveAccountId()): Promise<CryptoKey> {
   try {
-    return await getOrCreateLocalMasterKey();
+    return await getOrCreateLocalMasterKey(getAccountKeyId(accountId));
   } catch (err) {
     throw wrapIdbError(err, 'CRYPTO_UNAVAILABLE');
   }
@@ -347,7 +350,11 @@ export async function putEntityRecord<T extends { id: string }>(
   store: StoreName,
   record: T
 ): Promise<void> {
-  const [db, key] = await Promise.all([openClinicDb(), getRequiredCryptoKey()]);
+  const accountId = requireActiveAccountId();
+  const [db, key] = await Promise.all([
+    openClinicDb(accountId),
+    getRequiredCryptoKey(accountId),
+  ]);
   try {
     const encoded = await encodeRow(store, record, key);
     await new Promise<void>((resolve, reject) => {
@@ -365,7 +372,11 @@ export async function putEntityRecord<T extends { id: string }>(
 export async function putPendingOperation(
   operation: PendingSyncOperation
 ): Promise<void> {
-  const [db, key] = await Promise.all([openClinicDb(), getRequiredCryptoKey()]);
+  const accountId = requireActiveAccountId();
+  const [db, key] = await Promise.all([
+    openClinicDb(accountId),
+    getRequiredCryptoKey(accountId),
+  ]);
   try {
     const encoded = await encodeRow(STORES.PENDING_SYNC_OPERATIONS, operation, key);
     await new Promise<void>((resolve, reject) => {
@@ -384,7 +395,8 @@ export async function deleteEntityRecord(
   store: StoreName,
   keyValue: string
 ): Promise<void> {
-  const db = await openClinicDb();
+  const accountId = requireActiveAccountId();
+  const db = await openClinicDb(accountId);
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(store, 'readwrite');
@@ -411,7 +423,11 @@ export async function atomicFinancialCommit(params: {
   auditLogs?: AuditLogEntry[];
   pendingOperations?: PendingSyncOperation[];
 }): Promise<void> {
-  const [db, key] = await Promise.all([openClinicDb(), getRequiredCryptoKey()]);
+  const accountId = requireActiveAccountId();
+  const [db, key] = await Promise.all([
+    openClinicDb(accountId),
+    getRequiredCryptoKey(accountId),
+  ]);
   try {
     const entries: Array<{ store: StoreName; rows: unknown[] }> = [];
     if (params.payments?.length) {
@@ -507,51 +523,71 @@ export async function mergeServerSnapshotToIdb(serverData: {
   technicalIssues?: TechnicalIssue[];
   settings?: ClinicSettings;
 }): Promise<void> {
-  const [db, key] = await Promise.all([openClinicDb(), getRequiredCryptoKey()]);
+  const accountId = requireActiveAccountId();
+  const [db, key] = await Promise.all([
+    openClinicDb(accountId),
+    getRequiredCryptoKey(accountId),
+  ]);
   try {
-    const writes: Array<[StoreName, unknown[]]> = [];
-    if (serverData.patients?.length) writes.push([STORES.PATIENTS, serverData.patients]);
-    if (serverData.therapists?.length) writes.push([STORES.THERAPISTS, serverData.therapists]);
-    if (serverData.treatmentRooms?.length) {
-      writes.push([STORES.TREATMENT_ROOMS, serverData.treatmentRooms]);
-    }
-    if (serverData.plans?.length) writes.push([STORES.TREATMENT_PLANS, serverData.plans]);
-    if (serverData.planVersions?.length) {
-      writes.push([STORES.TREATMENT_PLAN_VERSIONS, serverData.planVersions]);
-    }
-    if (serverData.sessions?.length) writes.push([STORES.TREATMENT_SESSIONS, serverData.sessions]);
-    if (serverData.appointments?.length) writes.push([STORES.APPOINTMENTS, serverData.appointments]);
-    if (serverData.attachments?.length) {
-      writes.push([STORES.MEDICAL_ATTACHMENTS, serverData.attachments]);
-    }
-    if (serverData.bodyAnnotations?.length) {
-      writes.push([STORES.BODY_ANNOTATIONS, serverData.bodyAnnotations]);
-    }
-    if (serverData.invoices?.length) writes.push([STORES.INVOICES, serverData.invoices]);
-    if (serverData.transactions?.length) writes.push([STORES.PAYMENTS, serverData.transactions]);
-    if (serverData.paymentMethods?.length) {
-      writes.push([STORES.PAYMENT_METHODS, serverData.paymentMethods]);
-    }
-    if (serverData.custodyAccounts?.length) {
-      writes.push([STORES.CASH_CUSTODY_ACCOUNTS, serverData.custodyAccounts]);
-    }
-    if (serverData.handovers?.length) writes.push([STORES.CASH_HANDOVERS, serverData.handovers]);
-    if (serverData.auditLogs?.length) writes.push([STORES.AUDIT_LOGS, serverData.auditLogs]);
-    if (serverData.technicalIssues?.length) {
-      writes.push([STORES.TECHNICAL_ISSUES, serverData.technicalIssues]);
-    }
-    if (serverData.settings) writes.push([STORES.CLINIC_SETTINGS, [serverData.settings]]);
-
-    for (const [store, records] of writes) {
-      await writeStoreBatch(db, store, records, key);
-    }
+    const replacements = getSnapshotReplacementEntries(serverData);
+    const prepared = await Promise.all(
+      replacements.map(async ([store, records]) => ({
+        store,
+        encoded: await Promise.all(records.map((record) => encodeRow(store, record, key))),
+      }))
+    );
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(prepared.map(({ store }) => store), 'readwrite');
+      for (const { store, encoded } of prepared) {
+        const objectStore = tx.objectStore(store);
+        objectStore.clear();
+        for (const record of encoded) objectStore.put(record);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(wrapIdbError(tx.error, 'IDB_WRITE_FAILED'));
+      tx.onabort = () => reject(wrapIdbError(tx.error, 'IDB_WRITE_FAILED'));
+    });
   } finally {
     db.close();
   }
 }
 
+export async function inspectLegacyPendingOperationCount(): Promise<number> {
+  if (typeof indexedDB === 'undefined') return 0;
+  return new Promise<number>((resolve, reject) => {
+    const request = indexedDB.open(LEGACY_DB_NAME);
+    let newlyCreated = false;
+    request.onupgradeneeded = () => {
+      newlyCreated = true;
+      request.transaction?.abort();
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORES.PENDING_SYNC_OPERATIONS)) {
+        db.close();
+        resolve(0);
+        return;
+      }
+      const tx = db.transaction(STORES.PENDING_SYNC_OPERATIONS, 'readonly');
+      const countRequest = tx.objectStore(STORES.PENDING_SYNC_OPERATIONS).count();
+      countRequest.onsuccess = () => resolve(countRequest.result);
+      countRequest.onerror = () => reject(countRequest.error);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    };
+    request.onerror = () => {
+      if (newlyCreated) resolve(0);
+      else reject(request.error);
+    };
+  });
+}
+
 export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot> {
-  const [db, key] = await Promise.all([openClinicDb(), getRequiredCryptoKey()]);
+  const accountId = requireActiveAccountId();
+  const [db, key] = await Promise.all([
+    openClinicDb(accountId),
+    getRequiredCryptoKey(accountId),
+  ]);
   try {
     const metaTx = db.transaction(STORES.META, 'readonly');
     const seededMeta = (await txPromise(
@@ -572,61 +608,9 @@ export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot
       });
     }
 
-    const existingPatients = await readStoreAll<Patient>(db, STORES.PATIENTS, key);
-
-    // Seed ONLY on pristine initial database; never overwrite existing persisted user data.
-    if (!seededMeta?.value && existingPatients.length === 0) {
-      const initialAttachments: MedicalAttachmentRecord[] =
-        INITIAL_PATIENTS.flatMap((pat) =>
-          pat.documents.map((doc) => ({
-            ...doc,
-            patientId: pat.id,
-          }))
-        );
-
-      await Promise.all([
-        writeStoreBatch(db, STORES.PATIENTS, INITIAL_PATIENTS, key),
-        writeStoreBatch(db, STORES.APPOINTMENTS, INITIAL_APPOINTMENTS, key),
-        writeStoreBatch(db, STORES.THERAPISTS, INITIAL_THERAPISTS, key),
-        writeStoreBatch(db, STORES.TREATMENT_ROOMS, INITIAL_ROOMS, key),
-        writeStoreBatch(db, STORES.TREATMENT_PLANS, INITIAL_PLANS, key),
-        writeStoreBatch(
-          db,
-          STORES.TREATMENT_PLAN_VERSIONS,
-          INITIAL_PLANS.map((pl) => ({
-            id: `pv-${pl.id}-v1`,
-            planId: pl.id,
-            patientId: pl.patientId,
-            version: 1,
-            title: pl.title,
-            diagnosis: pl.diagnosis,
-            packageName: pl.packageName,
-            totalSessions: pl.totalSessions,
-            frequency: pl.frequency ?? '3x weekly',
-            goals: pl.goals,
-            plannedInterventions: pl.plannedInterventions ?? 'Manual therapy & progressive therapeutic exercise',
-            status: pl.status,
-            changeSummary: 'Initial treatment plan baseline',
-            updatedBy: 'Dr. Clara Chen',
-            updatedAt: `${pl.startDate}T09:00:00.000Z`,
-          })),
-          key
-        ),
-        writeStoreBatch(db, STORES.TREATMENT_SESSIONS, INITIAL_SESSIONS, key),
-        writeStoreBatch(db, STORES.MEDICAL_ATTACHMENTS, initialAttachments, key),
-        writeStoreBatch(db, STORES.INVOICES, INITIAL_INVOICES, key),
-        writeStoreBatch(db, STORES.PAYMENTS, INITIAL_TRANSACTIONS, key),
-        writeStoreBatch(db, STORES.PAYMENT_METHODS, DEFAULT_PAYMENT_METHODS, key),
-        writeStoreBatch(
-          db,
-          STORES.CASH_CUSTODY_ACCOUNTS,
-          INITIAL_CUSTODY_ACCOUNTS,
-          key
-        ),
-        writeStoreBatch(db, STORES.CASH_HANDOVERS, INITIAL_HANDOVERS, key),
-        writeStoreBatch(db, STORES.CLINIC_SETTINGS, [DEFAULT_SETTINGS], key),
-      ]);
-
+    if (!seededMeta?.value) {
+      await writeStoreBatch(db, STORES.PAYMENT_METHODS, DEFAULT_PAYMENT_METHODS, key);
+      await writeStoreBatch(db, STORES.CLINIC_SETTINGS, [DEFAULT_SETTINGS], key);
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORES.META, 'readwrite');
         tx.objectStore(STORES.META).put({ key: 'seeded_v1', value: true });
@@ -778,7 +762,8 @@ export async function getIndexedDbHealth(): Promise<{
   storeCount: number;
 }> {
   try {
-    const db = await openClinicDb();
+    const accountId = requireActiveAccountId();
+    const db = await openClinicDb(accountId);
     const count = db.objectStoreNames.length;
     db.close();
     return { ok: count >= 14, storeCount: count };
@@ -788,13 +773,16 @@ export async function getIndexedDbHealth(): Promise<{
 }
 
 export async function clearAllLocalClinicData(): Promise<void> {
+  const accountId = requireActiveAccountId();
+  const accountDbName = getAccountDatabaseName(accountId);
+  const accountKeyId = getAccountKeyId(accountId);
   await Promise.all([
     new Promise<void>((resolve, reject) => {
-      const req = indexedDB.deleteDatabase(DB_NAME);
+      const req = indexedDB.deleteDatabase(accountDbName);
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
       req.onblocked = () => resolve();
     }),
-    wipeKeystore(),
+    deleteLocalMasterKey(accountKeyId),
   ]);
 }

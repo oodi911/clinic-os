@@ -57,37 +57,44 @@ export function MetricTiles({ summary }: MetricTilesProps) {
   return (
     <section
       aria-label={tx('Reception summary metrics', 'مؤشرات ملخص الاستقبال')}
-      className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
+      className="grid grid-cols-2 gap-3 lg:gap-4 xl:grid-cols-4"
     >
       {tiles.map((tile) => {
         const Icon = tile.icon;
         return (
           <div
             key={tile.id}
-            className="rounded-xl border border-[#E4EAE6] bg-white p-3.5 sm:p-5 dark:border-[#36504A] dark:bg-[#213633]"
+            className="flex min-h-[148px] flex-col rounded-lg border border-[#E4EAE6] bg-white p-3.5 shadow-[0_1px_2px_rgba(24,59,58,0.04)] sm:p-4 dark:border-[#36504A] dark:bg-[#213633]"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="typo-label text-[#64748B] dark:text-[#B3C3BD] truncate">
+              <span className="typo-label min-w-0 text-start leading-tight font-medium text-[#64748B] dark:text-[#B3C3BD]">
                 {tile.label}
               </span>
-              <Icon
-                className="h-4 w-4 text-[#64748B] dark:text-[#B3C3BD] shrink-0"
-                aria-hidden="true"
-              />
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </span>
             </div>
 
-            <div className="mt-1.5 sm:mt-2 typo-kpi text-[#202B2A] dark:text-[#F2F7F4]">
+            <div className="mt-2 typo-kpi text-[#202B2A] dark:text-[#F2F7F4]">
               {tile.value}
             </div>
 
-            <div className="mt-2 sm:mt-3">
+            <div className="mt-auto flex min-h-6 items-end pt-2">
               <span
-                className={`inline-flex items-center rounded px-2 py-0.5 typo-label font-semibold ${
+                className={`inline-flex items-center gap-1.5 typo-helper font-medium ${
                   tile.trendTone === 'positive'
-                    ? 'bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                    : 'bg-[#FFFBEB] text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]'
+                    ? 'text-[#176B67] dark:text-[#75C5B4]'
+                    : 'text-[#92400E] dark:text-[#FCD34D]'
                 }`}
               >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    tile.trendTone === 'positive'
+                      ? 'bg-[#168C83]'
+                      : 'bg-[#D97706]'
+                  }`}
+                />
                 {tile.trend}
               </span>
             </div>

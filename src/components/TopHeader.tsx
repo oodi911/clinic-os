@@ -158,7 +158,7 @@ export function TopHeader({
           type="button"
           onClick={onOpenMobileNav}
           aria-label={tx('Open navigation menu', 'فتح قائمة التنقل')}
-          className="typo-btn flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#202B2A] hover:bg-[#F7F9F7] lg:hidden dark:border-[#36504A] dark:text-[#F2F7F4] dark:hover:bg-[#29423D]"
+          className="typo-btn flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#202B2A] hover:bg-[#F7F9F7] md:hidden dark:border-[#36504A] dark:text-[#F2F7F4] dark:hover:bg-[#29423D]"
         >
           <Menu className="h-[18px] w-[18px]" />
         </button>

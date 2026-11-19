@@ -435,6 +435,7 @@ export function translateSyncOpStatus(
     synced: 'تمت المزامنة',
     conflict: 'تعارض',
     error: 'خطأ',
+    blocked: 'محظور',
   };
   return map[status];
 }

@@ -44,6 +44,7 @@ import {
 } from '../utils/clinicLogic';
 import {
   formatCurrency,
+  formatCurrency as formatCurrencyAmount,
   fromCents,
   generateInvoiceNumber,
   subtractCurrency,

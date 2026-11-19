@@ -55,6 +55,32 @@ export interface ServerStateSnapshot {
   settings: ClinicSettings;
 }
 
+export function quarantineOperationsForAccount(
+  operations: PendingSyncOperation[],
+  actorUserId: string
+): { operations: PendingSyncOperation[]; newlyBlocked: string[] } {
+  const newlyBlocked: string[] = [];
+  const scoped = operations.map((operation) => {
+    if (
+      operation.status !== 'blocked' &&
+      operation.status !== 'synced' &&
+      operation.status !== 'conflict' &&
+      operation.actorUserId !== actorUserId
+    ) {
+      newlyBlocked.push(operation.operationId);
+      return {
+        ...operation,
+        status: 'blocked' as const,
+        errorDetails: operation.actorUserId
+          ? 'Quarantined: this operation belongs to a different authenticated account.'
+          : 'Quarantined: this legacy operation has no authenticated account owner.',
+      };
+    }
+    return operation;
+  });
+  return { operations: scoped, newlyBlocked };
+}
+
 export async function pullServerState(): Promise<ServerStateSnapshot | null> {
   const response = await fetch('/api/sync/state', {
     credentials: 'include',
@@ -68,17 +94,25 @@ export async function pullServerState(): Promise<ServerStateSnapshot | null> {
 
 export async function syncPendingOperations(
   deviceId: string,
+  actorUserId: string,
   allOperations: PendingSyncOperation[]
 ): Promise<SyncBatchResult> {
-  const opsToPush = allOperations
-    .filter((op) => op.status === 'pending' || op.status === 'error')
+  const { operations: originChecked, newlyBlocked } =
+    quarantineOperationsForAccount(allOperations, actorUserId);
+  for (const operation of originChecked) {
+    if (newlyBlocked.includes(operation.operationId)) {
+      await putPendingOperation(operation);
+    }
+  }
+  const opsToPush = originChecked
+    .filter((op) => op.actorUserId === actorUserId && (op.status === 'pending' || op.status === 'error'))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   if (opsToPush.length === 0) {
     return {
-      operations: allOperations,
+      operations: originChecked,
       pushedCount: 0,
-      conflictCount: allOperations.filter((op) => op.status === 'conflict').length,
+      conflictCount: originChecked.filter((op) => op.status === 'conflict').length,
       errorMessage: null,
     };
   }
@@ -128,11 +162,17 @@ export async function syncPendingOperations(
         await putPendingOperation(nextOp);
         updatedMap.set(op.operationId, nextOp);
       } else if (res.status === 'rejected') {
+        const blocked =
+          res.error?.startsWith('ERR_FORBIDDEN') === true ||
+          res.error?.startsWith('ERR_SYNC_ORIGIN_') === true ||
+          res.error?.startsWith('ERR_INVALID_') === true;
         const nextOp: PendingSyncOperation = {
           ...op,
-          status: 'error',
+          status: blocked ? 'blocked' : 'error',
           retryCount: op.retryCount + 1,
-          errorDetails: res.error ?? 'Operation rejected by server RBAC or validation.',
+          errorDetails: blocked
+            ? `Quarantined by server authorization: ${res.error}`
+            : res.error ?? 'Operation rejected by server.',
         };
         await putPendingOperation(nextOp);
         updatedMap.set(op.operationId, nextOp);
@@ -149,7 +189,7 @@ export async function syncPendingOperations(
       }
     }
 
-    const merged = allOperations.map(
+    const merged = originChecked.map(
       (op) => updatedMap.get(op.operationId) ?? op
     );
 
@@ -178,11 +218,11 @@ export async function syncPendingOperations(
     }
 
     return {
-      operations: allOperations.map(
+      operations: originChecked.map(
         (op) => updatedMap.get(op.operationId) ?? op
       ),
       pushedCount: 0,
-      conflictCount: allOperations.filter((op) => op.status === 'conflict').length,
+      conflictCount: originChecked.filter((op) => op.status === 'conflict').length,
       errorMessage: errMsg,
     };
   }

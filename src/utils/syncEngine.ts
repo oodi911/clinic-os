@@ -11,6 +11,7 @@ import {
   UserRole,
 } from '../types/clinic';
 import { detectAppointmentConflict } from './clinicLogic';
+import { getActiveAccountId } from '../db/accountContext';
 
 export function createEntityId(prefix?: string): string {
   const uuid = globalThis.crypto.randomUUID();
@@ -60,6 +61,7 @@ export function createPendingOperation(params: {
   const operationId = createEntityId('op');
   return {
     operationId,
+    actorUserId: getActiveAccountId() ?? undefined,
     idempotencyKey:
       params.idempotencyKey ?? `${params.entityType}:${params.entityId}:${operationId}`,
     entityType: params.entityType,

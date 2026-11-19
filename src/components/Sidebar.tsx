@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Activity,
   Banknote,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   CreditCard,
   Receipt,
@@ -85,6 +87,18 @@ const NAV_GROUPS: NavGroupDef[] = [
   },
 ];
 
+const SIDEBAR_PREFERENCE_KEY = 'clinic-os-sidebar-collapsed';
+
+function readSidebarCollapsedPreference(): boolean {
+  try {
+    const saved = window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY);
+    if (saved !== null) return saved === 'true';
+    return window.matchMedia('(min-width: 768px) and (max-width: 1023px)').matches;
+  } catch {
+    return false;
+  }
+}
+
 function isNavItemAllowed(role: UserRole, id: ScreenId): boolean {
   if (id === 'cashier') return canAccessCashier(role);
   if (id === 'custody') return canAccessCustody(role);
@@ -103,7 +117,16 @@ export function Sidebar({
   waitingCount,
 }: SidebarProps) {
   const { locale, tx } = useI18n();
-  const [desktopHovered, setDesktopHovered] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(readSidebarCollapsedPreference);
+  const isExpanded = mobileOpen || !isCollapsed;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_PREFERENCE_KEY, String(isCollapsed));
+    } catch {
+      // Sidebar state remains usable when storage is unavailable.
+    }
+  }, [isCollapsed]);
 
   const handleSelect = (screen: ScreenId) => {
     onSelectScreen(screen);
@@ -127,25 +150,20 @@ export function Sidebar({
 
       <aside
         data-testid="clinic-sidebar"
-        data-expanded={desktopHovered ? 'true' : 'false'}
-        onMouseEnter={() => setDesktopHovered(true)}
-        onMouseMove={() => {
-          if (!desktopHovered) setDesktopHovered(true);
-        }}
-        onMouseLeave={() => setDesktopHovered(false)}
+        data-expanded={!isCollapsed ? 'true' : 'false'}
         aria-label={tx('Clinic OS Primary Navigation', 'القائمة الرئيسية لـ Clinic OS')}
-        className={`group/sidebar fixed inset-y-0 start-0 z-50 flex flex-col bg-[#183B3A] text-white transition-[width,transform] duration-200 ease-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 start-0 z-50 flex flex-col overflow-hidden border-e border-[#29423D] bg-[#183B3A] text-white transition-[width,transform] duration-200 ease-out md:static md:translate-x-0 md:shrink-0 ${
           mobileOpen
             ? 'translate-x-0 w-[264px]'
-            : 'max-lg:hidden -translate-x-full rtl:translate-x-full lg:rtl:translate-x-0'
+            : 'max-md:hidden -translate-x-full rtl:translate-x-full md:rtl:translate-x-0'
         } ${
-          desktopHovered ? 'lg:w-[260px]' : 'lg:w-[72px]'
-        } lg:hover:w-[260px] shrink-0 border-e border-[#29423D] overflow-hidden`}
+          isCollapsed ? 'md:w-[72px]' : 'md:w-[260px]'
+        }`}
       >
         {/* Brand Block */}
-        <div className="flex h-16 items-center justify-between px-4 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#168C83] text-white">
+        <div className={`flex h-16 shrink-0 items-center border-b border-white/10 ${isExpanded ? 'justify-between px-4' : 'flex-col justify-center px-2'}`}>
+          <div className={`flex min-w-0 items-center ${isExpanded ? 'gap-3' : 'justify-center'}`}>
+            <div className={`flex shrink-0 items-center justify-center rounded-lg bg-[#168C83] text-white ${isExpanded ? 'h-9 w-9' : 'h-8 w-8'}`}>
               <svg
                 width="20"
                 height="20"
@@ -169,15 +187,7 @@ export function Sidebar({
                 />
               </svg>
             </div>
-            <div
-              className={`min-w-0 transition-opacity duration-150 ${
-                mobileOpen
-                  ? 'opacity-100'
-                  : desktopHovered
-                    ? 'lg:opacity-100'
-                    : 'lg:opacity-0 lg:w-0 lg:overflow-hidden lg:group-hover/sidebar:opacity-100 lg:group-hover/sidebar:w-auto'
-              }`}
-            >
+            <div className={`min-w-0 overflow-hidden transition-[opacity,width] duration-200 ${mobileOpen || !isCollapsed ? 'w-auto opacity-100' : 'w-0 opacity-0'}`}>
               <span className="block typo-section-title text-white whitespace-nowrap ltr-isolate text-start">
                 Clinic OS
               </span>
@@ -187,14 +197,28 @@ export function Sidebar({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onCloseMobile}
-            aria-label={tx('Close navigation menu', 'إغلاق قائمة التنقل')}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-[#A8BDA8] hover:bg-white/10 hover:text-white lg:hidden shrink-0"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className={`flex shrink-0 items-center ${isExpanded ? '' : 'justify-center'}`}>
+            <button
+              type="button"
+              onClick={() => setIsCollapsed((collapsed) => !collapsed)}
+              aria-label={isCollapsed ? tx('Expand navigation', 'توسيع القائمة') : tx('Collapse navigation', 'طي القائمة')}
+              aria-expanded={!isCollapsed}
+              title={isCollapsed ? tx('Expand navigation', 'توسيع القائمة') : tx('Collapse navigation', 'طي القائمة')}
+              className={`hidden items-center justify-center rounded-lg text-[#A8BDA8] hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#75C5B4] md:flex ${isExpanded ? 'h-10 w-10' : 'h-7 w-7'}`}
+            >
+              {locale === 'ar'
+                ? isCollapsed ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />
+                : isCollapsed ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label={tx('Close navigation menu', 'إغلاق قائمة التنقل')}
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#A8BDA8] hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#75C5B4] md:hidden"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Grouped Navigation Links */}
@@ -206,15 +230,7 @@ export function Sidebar({
                 groupIdx > 0 ? 'border-t border-white/10 pt-3' : undefined
               }
             >
-              <p
-                className={`typo-label px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A8BDA8]/80 whitespace-nowrap ${
-                  mobileOpen
-                    ? 'block'
-                    : desktopHovered
-                      ? 'lg:block'
-                      : 'lg:hidden lg:group-hover/sidebar:block'
-                }`}
-              >
+              <p className={`typo-label whitespace-nowrap px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A8BDA8]/80 ${mobileOpen || !isCollapsed ? 'block' : 'hidden'}`}>
                 {tx(group.titleEn, group.titleAr)}
               </p>
 
@@ -229,10 +245,12 @@ export function Sidebar({
                       type="button"
                       data-testid={`nav-item-${item.id}`}
                       onClick={() => handleSelect(item.id)}
-                      title={!desktopHovered && !mobileOpen ? label : undefined}
+                      title={isCollapsed && !mobileOpen ? label : undefined}
                       aria-label={label}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`typo-btn group relative flex h-11 lg:h-10 w-full items-center gap-3 rounded-lg px-3.5 typo-control transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#75C5B4] ${
+                      className={`typo-btn group relative flex h-11 w-full items-center rounded-lg typo-control transition-[color,background-color,padding] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#75C5B4] ${
+                        isCollapsed && !mobileOpen ? 'justify-center px-0 md:px-0' : 'gap-3 px-3.5'
+                      } ${
                         isActive
                           ? 'bg-white/10 text-white'
                           : 'text-[#A8BDA8] hover:bg-white/5 hover:text-white'
@@ -252,33 +270,19 @@ export function Sidebar({
                               : 'text-[#A8BDA8] group-hover:text-white'
                           }`}
                         />
-                        {!desktopHovered && !mobileOpen && item.id === 'reception' && waitingCount > 0 && (
+                        {isCollapsed && !mobileOpen && item.id === 'reception' && waitingCount > 0 && (
                           <span
                             aria-hidden="true"
-                            className="absolute -end-1 -top-1 h-2 w-2 rounded-full bg-[#FCD34D] lg:group-hover/sidebar:hidden"
+                            className="absolute -end-1 -top-1 h-2 w-2 rounded-full bg-[#FCD34D]"
                           />
                         )}
                       </span>
-                      <span
-                        className={`flex-1 text-start whitespace-nowrap truncate transition-opacity duration-150 ${
-                          mobileOpen
-                            ? 'opacity-100'
-                            : desktopHovered
-                              ? 'lg:opacity-100'
-                              : 'lg:opacity-0 lg:w-0 lg:group-hover/sidebar:opacity-100 lg:group-hover/sidebar:w-auto'
-                        }`}
-                      >
+                      <span className={`min-w-0 flex-1 truncate whitespace-nowrap text-start transition-[opacity,width] duration-200 ${mobileOpen || !isCollapsed ? 'w-auto opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>
                         {label}
                       </span>
                       {item.id === 'reception' && waitingCount > 0 && (
                         <span
-                          className={`font-mono-data ltr-isolate typo-label font-semibold text-[#FCD34D] bg-[#382A13] border border-[#FCD34D]/40 rounded px-1.5 py-0.5 tabular-nums shrink-0 ${
-                            mobileOpen
-                              ? 'inline-flex'
-                              : desktopHovered
-                                ? 'lg:inline-flex'
-                                : 'lg:hidden lg:group-hover/sidebar:inline-flex'
-                          }`}
+                          className={`font-mono-data ltr-isolate typo-label shrink-0 rounded border border-[#FCD34D]/40 bg-[#382A13] px-1.5 py-0.5 font-semibold tabular-nums text-[#FCD34D] ${mobileOpen || !isCollapsed ? 'inline-flex' : 'hidden'}`}
                         >
                           {waitingCount}
                         </span>
@@ -292,8 +296,8 @@ export function Sidebar({
         </nav>
 
         {/* Active Authenticated Staff Summary */}
-        <div className="border-t border-white/10 px-4 py-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className={`shrink-0 border-t border-white/10 py-3 ${isExpanded ? 'px-4' : 'px-2'}`}>
+          <div className={`flex min-w-0 items-center ${isExpanded ? 'gap-3' : 'justify-center'}`}>
             <span
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[11px] font-mono-data font-semibold text-[#75C5B4]"
               title={translateUserRole(currentRole, locale)}
@@ -305,15 +309,7 @@ export function Sidebar({
                     ? 'RC'
                     : 'PT')}
             </span>
-            <div
-              className={`min-w-0 transition-opacity duration-150 ${
-                mobileOpen
-                  ? 'opacity-100'
-                  : desktopHovered
-                    ? 'lg:opacity-100'
-                    : 'lg:opacity-0 lg:w-0 lg:overflow-hidden lg:group-hover/sidebar:opacity-100 lg:group-hover/sidebar:w-auto'
-              }`}
-            >
+            <div className={`min-w-0 overflow-hidden transition-[opacity,width] duration-200 ${mobileOpen || !isCollapsed ? 'w-auto opacity-100' : 'w-0 opacity-0'}`}>
               <p className="typo-label text-white whitespace-nowrap truncate">
                 {currentUser?.displayName ?? translateUserRole(currentRole, locale)}
               </p>

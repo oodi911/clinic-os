@@ -15,7 +15,12 @@ import {
   validateHandoverInput,
   ValidationErrors,
 } from '../utils/clinicLogic';
-import { formatCurrency, fromCents, toCents } from '../utils/money';
+import {
+  formatCurrency,
+  formatCurrency as formatCurrencyAmount,
+  fromCents,
+  toCents,
+} from '../utils/money';
 import { TODAY_DATE } from '../data/clinicSeed';
 import { createEntityId } from '../utils/syncEngine';
 import { useI18n } from '../i18n/I18nContext';

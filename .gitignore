@@ -6,3 +6,14 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Clinic OS local database files
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+
+# Local Clinic OS database files - never commit
+/data/*.sqlite
+/data/*.sqlite-*
+/data/*.db
+/data/*.db-*

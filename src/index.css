@@ -1,6 +1,69 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ------------------------------------------------------------------------- */
+/* Modern Clinical Precision — design tokens (additive layer)                 */
+/* Consumed by src/components/ui/*; existing arbitrary utilities are untouched */
+/* ------------------------------------------------------------------------- */
+@theme {
+  /* Brand — fixed in both themes */
+  --color-clinical-teal: #168C83;
+  --color-deep-teal: #176B67;
+  --color-navy-green: #183B3A;
+  --color-cloud-white: #F7F9F7;
+  --color-accent-mint: #75C5B4;
+  --color-tint-teal: #E8F0E8;
+  --color-tint-teal-deep: #1D3732;
+  --color-primary: #168C83;
+  --color-primary-hover: #176B67;
+  --color-sidebar: #183B3A;
+  --color-viewport: #F0F6F5;
+
+  /* Surfaces and ink — light values; dark values overridden under .dark */
+  --color-canvas: #F7F9F7;
+  --color-surface: #FFFFFF;
+  --color-surface-elevated: #FFFFFF;
+  --color-ink: #202B2A;
+  --color-ink-muted: #64748B;
+  --color-ink-faint: #94A3B8;
+  --color-line: #E4EAE6;
+  --color-line-strong: #CBD5E1;
+  --color-scrollbar: #CBD5E1;
+  --color-accent-text: #176B67;
+  --color-selected: #E8F0E8;
+  --color-selected-ink: #176B67;
+  --color-scrim: #183B3A73;
+
+  /* Semantic triples — light values */
+  --color-success: #166534;
+  --color-success-bg: #DCFCE7;
+  --color-success-line: #86EFAC;
+  --color-warning: #92400E;
+  --color-warning-bg: #FFFBEB;
+  --color-warning-line: #FCD34D;
+  --color-danger: #991B1B;
+  --color-danger-bg: #FEF2F2;
+  --color-danger-line: #FCA5A5;
+  --color-info: #0369A1;
+  --color-info-bg: #E0F2FE;
+  --color-info-line: #7DD3FC;
+  --color-critical: #E11D48;
+  --color-critical-bg: #FFE4E6;
+  --color-critical-line: #FB7185;
+
+  /* Radii */
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-section: 12px;
+  --radius-modal: 16px;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(24, 59, 58, 0.04);
+  --shadow-menu: 0 4px 16px -2px rgba(24, 59, 58, 0.08);
+  --shadow-modal: 0 20px 25px -5px rgba(24, 59, 58, 0.16);
+  --shadow-focus: 0 0 0 2px #75C5B4;
+}
+
 @layer base {
   :root {
     --font-english: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -86,7 +149,55 @@
       min-height: 44px;
     }
   }
+
+  /* Additive spacing scale (4px base) — mirrors Tailwind's default utilities */
+  :root {
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+  }
+
+  /* Dark theme token overrides. Sidebar and 3D viewport stay invariant. */
+  :root.dark {
+    --color-canvas: #172927;
+    --color-surface: #213633;
+    --color-surface-elevated: #29423D;
+    --color-ink: #F2F7F4;
+    --color-ink-muted: #B3C3BD;
+    --color-ink-faint: #A8BDA8;
+    --color-line: #36504A;
+    --color-line-strong: #4A6A62;
+    --color-scrollbar: #36504A;
+    --color-accent-text: #75C5B4;
+    --color-selected: #1D3732;
+    --color-selected-ink: #75C5B4;
+    --color-scrim: #183B3A8C;
+
+    --color-success: #86EFAC;
+    --color-success-bg: #14532D;
+    --color-success-line: #166534;
+    --color-warning: #FCD34D;
+    --color-warning-bg: #382A13;
+    --color-warning-line: #92400E;
+    --color-danger: #FCA5A5;
+    --color-danger-bg: #3B1C1D;
+    --color-danger-line: #991B1B;
+    --color-info: #7DD3FC;
+    --color-info-bg: #152E3D;
+    --color-info-line: #0369A1;
+    --color-critical: #FB7185;
+    --color-critical-bg: #4C0519;
+    --color-critical-line: #E11D48;
+  }
 }
+
+/* Responsive bands — Tailwind v4 defaults, documented for the design system:
+   sm 640px (phone → tablet), md 768px (static sidebar),
+   lg 1024px (rail sidebar), xl 1280px (multi-pane), 2xl 1536px. */
 
 /* Official Typography Role Utilities */
 .typo-page-title {
@@ -163,12 +274,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--color-scrollbar);
   border-radius: 9999px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #36504a;
+  background: var(--color-scrollbar);
 }
 
 @media (prefers-reduced-motion: reduce) {

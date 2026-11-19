@@ -536,7 +536,8 @@ export type SyncOperationStatus =
   | 'syncing'
   | 'synced'
   | 'conflict'
-  | 'error';
+  | 'error'
+  | 'blocked';
 
 export interface SyncConflictDetails {
   reason: string;
@@ -546,6 +547,7 @@ export interface SyncConflictDetails {
 
 export interface PendingSyncOperation {
   operationId: string;
+  actorUserId?: string;
   idempotencyKey: string;
   entityType: SyncEntityType;
   entityId: string;

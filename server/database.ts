@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -47,6 +48,28 @@ import {
   computeCustodyDeltaFromAllocations,
   computeInvoiceDiscount,
 } from '../src/utils/clinicLogic.ts';
+import {
+  getDemoAccountConfig,
+  isDemoAccountIdentity,
+  listDemoAccountPublicInfo,
+  provisionDemoAccounts,
+} from './demoAccounts.ts';
+import {
+  canAccessAttachment,
+  canAccessBodyAnnotation,
+  canAccessPatientId,
+  canAccessPlan,
+  canAccessPlanVersion,
+  canAccessSession,
+  canEditPatientAssignment,
+  canReadPatient,
+  canReadClinicalRecord,
+  isClinicWideRole,
+  mergePatientUpdateForRole,
+  projectAppointmentForRole,
+  projectPatientForRole,
+  projectSessionForRole,
+} from './authorization.ts';
 
 export interface StaffAccountRow {
   id: string;
@@ -155,11 +178,14 @@ const INITIAL_SETTINGS: ClinicSettings = {
   updatedBy: 'Dr. Clara Chen',
 };
 
-class ClinicDatabase {
+export class ClinicDatabase {
   public readonly db: DatabaseSync;
   public readonly dbPath: string;
+  public readonly demoAccountsEnabled: boolean;
+  private readonly demoAccountConfig = getDemoAccountConfig();
 
-  constructor(dbPath = DB_PATH) {
+  constructor(dbPath = DB_PATH, seedInitialData = true) {
+    this.demoAccountsEnabled = this.demoAccountConfig.enabled;
     this.dbPath = dbPath;
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
@@ -167,7 +193,7 @@ class ClinicDatabase {
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec('PRAGMA busy_timeout = 5000;');
     this.initSchema();
-    this.seedIfEmpty();
+    if (seedInitialData) this.seedIfEmpty();
     this.ensureV3Migrations();
   }
 
@@ -460,57 +486,11 @@ class ClinicDatabase {
     if (!seededRow) {
       const now = new Date().toISOString();
       this.inTransaction(() => {
-        const upsertUser = this.db.prepare(
-          `INSERT OR IGNORE INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        );
-        upsertUser.run(
-          'usr-owner',
-          'clara.chen',
-          hashPassword('ClinicOwner!2026'),
-          'owner',
-          'Dr. Clara Chen',
-          'emp-3',
-          'ther-1',
-          'Clinic Director & Senior PT',
-          'CC',
-          '/src/assets/images/doctor_chief_surgeon_1794648265653.jpg'
-        );
-        upsertUser.run(
-          'usr-reception',
-          'layla.hassan',
-          hashPassword('ClinicDesk!2026'),
-          'receptionist',
-          'Layla Hassan',
-          'emp-1',
-          null,
-          'Lead Receptionist',
-          'LH',
-          null
-        );
-        upsertUser.run(
-          'usr-reception-evening',
-          'omar.mansoor',
-          hashPassword('ClinicDesk!2026'),
-          'receptionist',
-          'Omar Al-Mansoor',
-          'emp-2',
-          null,
-          'Evening Front Desk',
-          'OM',
-          null
-        );
-        upsertUser.run(
-          'usr-therapist',
-          'alex.bennett',
-          hashPassword('ClinicPT!2026'),
-          'therapist',
-          'Dr. Alexander Bennett',
-          null,
-          'ther-2',
-          'Senior Sports PT',
-          'AB',
-          '/src/assets/images/doctor_attending_male_1794648265960.jpg'
+        provisionDemoAccounts(
+          this.db,
+          this.demoAccountConfig,
+          hashPassword,
+          verifyPassword
         );
 
         const insPatient = this.db.prepare(
@@ -623,23 +603,11 @@ class ClinicDatabase {
   private ensureV3Migrations(): void {
     const now = new Date().toISOString();
     this.inTransaction(() => {
-      // Idempotently ensure Nadia Farid (Clinic Operations Admin) exists
-      this.db
-        .prepare(
-          `INSERT OR IGNORE INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          'usr-admin',
-          'nadia.admin',
-          hashPassword('ClinicAdmin!2026'),
-          'admin',
-          'Nadia Farid',
-          'emp-4',
-          null,
-          'Clinic Operations Admin',
-          'NF',
-          null
+      provisionDemoAccounts(
+        this.db,
+        this.demoAccountConfig,
+        hashPassword,
+        verifyPassword
         );
 
       // Idempotently ensure payment_methods is seeded and normalized
@@ -862,20 +830,11 @@ class ClinicDatabase {
     displayName: string;
     title: string;
   }> {
-    const rows = this.db
-      .prepare('SELECT username, role, display_name, title FROM users ORDER BY id')
-      .all() as Array<{
-      username: string;
-      role: UserRole;
-      display_name: string;
-      title: string;
-    }>;
-    return rows.map((r) => ({
-      username: r.username,
-      role: r.role,
-      displayName: r.display_name,
-      title: r.title,
-    }));
+    return listDemoAccountPublicInfo(this.demoAccountConfig);
+  }
+
+  public isDemoAccount(user: { id: string; username: string }): boolean {
+    return isDemoAccountIdentity(user);
   }
 
   // Entity Readers
@@ -884,6 +843,29 @@ class ClinicDatabase {
       .prepare(`SELECT json FROM ${table} ORDER BY ${orderBy}`)
       .all() as Array<{ json: string }>;
     return rows.map((r) => JSON.parse(r.json) as T);
+  }
+
+  private readJsonById<T>(table: string, id: string): T | null {
+    const row = this.db
+      .prepare(`SELECT json FROM ${table} WHERE id = ?`)
+      .get(id) as { json: string } | undefined;
+    return row ? (JSON.parse(row.json) as T) : null;
+  }
+
+  public getPatientById(id: string): Patient | null {
+    return this.readJsonById<Patient>('patients', id);
+  }
+
+  public canActorAccessPatient(
+    actor: AuthUser,
+    patientId: string,
+    clinical = true
+  ): boolean {
+    const patient = this.getPatientById(patientId);
+    if (!patient) return false;
+    return clinical
+      ? canReadClinicalRecord(patient, actor)
+      : canAccessPatientId(patientId, new Map([[patientId, patient]]), actor);
   }
 
   public getClinicSettings(): ClinicSettings {
@@ -912,14 +894,26 @@ class ClinicDatabase {
       .run(settings.id, JSON.stringify(settings), new Date().toISOString());
   }
 
-  public getFullState(role: UserRole) {
-    const includeFinancials =
-      role === 'owner' || role === 'admin' || role === 'receptionist';
-    const includeAudit =
-      role === 'owner' || role === 'admin' || role === 'receptionist';
+  public getFullState(actor: AuthUser) {
+    const role = actor.role;
+        const includeFinancials = role === 'owner' || role === 'admin' || role === 'receptionist';
+        const includeAudit = isClinicWideRole(role);
     const includeMonitoring = role === 'owner' || role === 'admin';
 
-    const appointments = this.readAllJson<Appointment>('appointments');
+    const allPatients = this.readAllJson<Patient>('patients');
+    const allPatientsById = new Map(allPatients.map((patient) => [patient.id, patient]));
+    const patients = allPatients
+      .map((patient) => projectPatientForRole(patient, actor))
+      .filter((patient): patient is Patient => patient !== null);
+    const appointments = this.readAllJson<Appointment>('appointments')
+      .map((appointment) =>
+        projectAppointmentForRole(
+          appointment,
+          actor,
+          allPatientsById.get(appointment.patientId)
+        )
+      )
+      .filter((appointment): appointment is Appointment => appointment !== null);
     const deviceRows = this.db
       .prepare('SELECT id, device_id FROM appointments')
       .all() as Array<{ id: string; device_id: string }>;
@@ -928,27 +922,61 @@ class ClinicDatabase {
       appointmentDeviceMap[r.id] = r.device_id;
     }
 
-    const planVersions = this.readAllJson<TreatmentPlanVersion>(
+    const allPlans = this.readAllJson<TreatmentPlan>('treatment_plans');
+    const plans = isClinicWideRole(role)
+      ? allPlans
+      : role === 'therapist'
+        ? allPlans.filter((plan) => canAccessPlan(plan, allPatientsById, actor))
+        : [];
+    const plansById = new Map(plans.map((plan) => [plan.id, plan]));
+    const allPlanVersions = this.readAllJson<TreatmentPlanVersion>(
       'treatment_plan_versions',
       'version DESC, created_at DESC'
     );
+    const planVersions = isClinicWideRole(role)
+      ? allPlanVersions
+      : role === 'therapist'
+        ? allPlanVersions.filter((version) =>
+            canAccessPlanVersion(version, plansById, allPatientsById, actor)
+          )
+        : [];
+    const allSessions = this.readAllJson<TreatmentSession>('treatment_sessions');
+    const sessions = allSessions
+      .map((session) =>
+        projectSessionForRole(
+          session,
+          actor,
+          allPatientsById.get(session.patientId)
+        )
+      )
+      .filter((session): session is TreatmentSession => session !== null);
     const paymentMethods = this.readAllJson<PaymentMethodConfig>('payment_methods').sort(
       (a, b) => a.sortOrder - b.sortOrder
     );
 
     return {
-      patients: this.readAllJson<Patient>('patients'),
+      patients,
       therapists: this.readAllJson<Therapist>('therapists'),
       treatmentRooms: this.readAllJson<TreatmentRoomRecord>('treatment_rooms'),
-      plans: this.readAllJson<TreatmentPlan>('treatment_plans'),
+      plans,
       planVersions,
-      sessions: this.readAllJson<TreatmentSession>('treatment_sessions'),
+      sessions,
       appointments,
       appointmentDeviceMap,
-      attachments: this.readAllJson<MedicalAttachmentRecord>('medical_attachments').filter(
-        (att) => includeFinancials || att.category !== 'InstaPay Refund Proof'
-      ),
-      bodyAnnotations: this.readAllJson<BodyAnnotationRecord>('body_annotations'),
+      attachments: isClinicWideRole(role)
+        ? this.readAllJson<MedicalAttachmentRecord>('medical_attachments')
+        : role === 'therapist'
+          ? this.readAllJson<MedicalAttachmentRecord>('medical_attachments').filter(
+              (att) => canAccessAttachment(att, allPatientsById, actor)
+            )
+          : [],
+      bodyAnnotations: isClinicWideRole(role)
+        ? this.readAllJson<BodyAnnotationRecord>('body_annotations')
+        : role === 'therapist'
+          ? this.readAllJson<BodyAnnotationRecord>('body_annotations').filter(
+              (annotation) => canAccessBodyAnnotation(annotation, allPatientsById, actor)
+            )
+          : [],
       invoices: includeFinancials ? this.readAllJson<Invoice>('invoices') : [],
       transactions: includeFinancials ? this.readAllJson<PaymentTransaction>('payments') : [],
       paymentMethods,
@@ -1555,14 +1583,35 @@ class ClinicDatabase {
     deviceId: string;
     patient: Patient;
   }): Patient {
+    const current = this.getPatientById(params.patient.id) ?? undefined;
+    const merged = mergePatientUpdateForRole(
+      current,
+      params.patient,
+      params.actor
+    );
+    if (!merged) throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+
+    if (
+      merged.treatingTherapistId &&
+      !this.readJsonById<Therapist>('therapists', merged.treatingTherapistId)
+    ) {
+      throw new Error('ERR_INVALID_THERAPIST_ASSIGNMENT');
+    }
+
+    if (
+      current &&
+      current.treatingTherapistId !== merged.treatingTherapistId &&
+      !canEditPatientAssignment(params.actor.role)
+    ) {
+      throw new Error('ERR_FORBIDDEN_PATIENT_ASSIGNMENT');
+    }
+
     const now = new Date().toISOString();
-    const existing = this.db
-      .prepare('SELECT id FROM patients WHERE id = ?')
-      .get(params.patient.id) as { id: string } | undefined;
+    const existing = current !== undefined;
 
     this.db
       .prepare('INSERT OR REPLACE INTO patients (id, json, updated_at) VALUES (?, ?, ?)')
-      .run(params.patient.id, JSON.stringify(params.patient), now);
+      .run(merged.id, JSON.stringify(merged), now);
 
     this.appendAuditLog({
       id: `aud-${crypto.randomUUID()}`,
@@ -1571,15 +1620,15 @@ class ClinicDatabase {
       actorRole: params.actor.role,
       deviceId: params.deviceId,
       entityType: 'patient',
-      entityId: params.patient.id,
+      entityId: merged.id,
       action: existing ? 'update' : 'create',
       summary: existing
-        ? `Updated patient chart for ${params.patient.name} (${params.patient.patientCode})`
-        : `Registered new patient ${params.patient.name} (${params.patient.patientCode})`,
+        ? `Updated patient chart for ${merged.name} (${merged.patientCode})`
+        : `Registered new patient ${merged.name} (${merged.patientCode})`,
       result: 'Success',
     });
 
-    return params.patient;
+    return merged;
   }
 
   public saveTreatmentPlanWithVersionAtomic(params: {
@@ -1597,6 +1646,29 @@ class ClinicDatabase {
       const existingPlan = existingRow
         ? (JSON.parse(existingRow.json) as TreatmentPlan)
         : null;
+
+      if (params.actor.role === 'receptionist') {
+        throw new Error('ERR_FORBIDDEN_CLINICAL_WRITE');
+      }
+      if (
+        existingPlan &&
+        existingPlan.patientId !== params.plan.patientId
+      ) {
+        throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+      }
+      const targetPatient = this.getPatientById(params.plan.patientId);
+      if (!targetPatient || !canReadClinicalRecord(targetPatient, params.actor)) {
+        throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+      }
+      if (
+        params.actor.role === 'therapist' &&
+        params.plan.therapistId !== params.actor.therapistId
+      ) {
+        throw new Error('ERR_FORBIDDEN_THERAPIST_ASSIGNMENT');
+      }
+      if (!this.readJsonById<Therapist>('therapists', params.plan.therapistId)) {
+        throw new Error('ERR_INVALID_THERAPIST_ASSIGNMENT');
+      }
 
       if (existingPlan && !params.changeSummary.trim()) {
         throw new Error('ERR_CHANGE_SUMMARY_REQUIRED');
@@ -2311,6 +2383,17 @@ class ClinicDatabase {
     for (const op of params.operations) {
       if (!op || !op.operationId) continue;
 
+      if (!op.actorUserId || op.actorUserId !== params.actor.id) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: op.actorUserId
+            ? 'ERR_SYNC_ORIGIN_MISMATCH'
+            : 'ERR_SYNC_ORIGIN_MISSING',
+        });
+        continue;
+      }
+
       // RBAC check per entity type
       const isFinancialOp =
         op.entityType === 'invoice' ||
@@ -2330,6 +2413,227 @@ class ClinicDatabase {
           operationId: op.operationId,
           status: 'rejected',
           error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
+      const payload = op.payload as Record<string, unknown> | null;
+      const payloadRecord = payload && typeof payload === 'object' ? payload : {};
+      const patients = this.readAllJson<Patient>('patients');
+      const patientsById = new Map(patients.map((patient) => [patient.id, patient]));
+      const plans = this.readAllJson<TreatmentPlan>('treatment_plans');
+      const plansById = new Map(plans.map((plan) => [plan.id, plan]));
+      let authorizationError: string | null = null;
+
+      if (op.entityType === 'patient') {
+        const patient = (payloadRecord.patient ?? payload) as Patient | undefined;
+        if (!patient?.id || patient.id !== op.entityId) {
+          authorizationError = 'ERR_INVALID_PATIENT';
+        } else {
+          const existing = patientsById.get(patient.id);
+          if (existing && !canReadPatient(existing, params.actor)) {
+            authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+          } else if (
+            !existing &&
+            params.actor.role === 'therapist' &&
+            patient.treatingTherapistId !== params.actor.therapistId
+          ) {
+            authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+          }
+        }
+      } else if (op.entityType === 'appointment') {
+        const appointment = (payloadRecord.appointment ?? payload) as Appointment | undefined;
+        const overrideValue = payloadRecord.forceOverride;
+        const patient = appointment?.patientId
+          ? patientsById.get(appointment.patientId)
+          : undefined;
+        const existing = appointment?.id
+          ? this.readJsonById<Appointment>('appointments', appointment.id)
+          : null;
+        if (!appointment?.id || appointment.id !== op.entityId || !patient) {
+          authorizationError = 'ERR_INVALID_APPOINTMENT';
+        } else if (!canReadPatient(patient, params.actor)) {
+          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+        } else if (
+          existing &&
+          existing.patientId !== appointment.patientId &&
+          !isClinicWideRole(params.actor.role)
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+        } else if (
+          params.actor.role === 'therapist' &&
+          appointment.therapistId !== params.actor.therapistId
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_THERAPIST_ASSIGNMENT';
+        } else if (
+          !this.readJsonById<Therapist>('therapists', appointment.therapistId)
+        ) {
+          authorizationError = 'ERR_INVALID_APPOINTMENT_THERAPIST';
+        } else if (appointment.treatmentPlanId) {
+          const linkedPlan = this.readJsonById<TreatmentPlan>(
+            'treatment_plans',
+            appointment.treatmentPlanId
+          );
+          if (!linkedPlan || linkedPlan.patientId !== appointment.patientId) {
+            authorizationError = 'ERR_INVALID_APPOINTMENT_PLAN';
+          }
+        }
+        if (!authorizationError && appointment?.sessionId) {
+          const linkedSession = this.readJsonById<TreatmentSession>(
+            'treatment_sessions',
+            appointment.sessionId
+          );
+          if (
+            linkedSession &&
+            (linkedSession.appointmentId !== appointment.id ||
+              linkedSession.patientId !== appointment.patientId)
+          ) {
+            authorizationError = 'ERR_INVALID_APPOINTMENT_SESSION';
+          }
+        }
+        if (
+          !authorizationError &&
+          overrideValue !== undefined &&
+          typeof overrideValue !== 'boolean'
+        ) {
+          authorizationError = 'ERR_INVALID_CONFLICT_OVERRIDE';
+        } else if (
+          !authorizationError &&
+          overrideValue === true &&
+          !isClinicWideRole(params.actor.role)
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_CONFLICT_OVERRIDE';
+        }
+      } else if (op.entityType === 'treatment_plan') {
+        const plan = (payloadRecord.plan ?? payload) as TreatmentPlan | undefined;
+        const existing = plan?.id
+          ? this.readJsonById<TreatmentPlan>('treatment_plans', plan.id)
+          : null;
+        if (!plan?.id || plan.id !== op.entityId) {
+          authorizationError = 'ERR_INVALID_PLAN';
+        } else if (
+          existing && existing.patientId !== plan.patientId
+        ) {
+          authorizationError = 'ERR_INVALID_PLAN_PATIENT';
+        } else if (
+          !plan.patientId ||
+          !canAccessPatientId(plan.patientId, patientsById, params.actor) ||
+          params.actor.role === 'receptionist'
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+        } else if (
+          params.actor.role === 'therapist' &&
+          plan.therapistId !== params.actor.therapistId
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_THERAPIST_ASSIGNMENT';
+        }
+      } else if (op.entityType === 'treatment_plan_version') {
+        const version = (payloadRecord.version ?? payload) as TreatmentPlanVersion | undefined;
+        const plan = version ? plansById.get(version.planId) : undefined;
+        if (!version?.id || version.id !== op.entityId || !plan || plan.patientId !== version.patientId) {
+          authorizationError = 'ERR_INVALID_PLAN_VERSION';
+        } else if (
+          !canAccessPlanVersion(version, plansById, patientsById, params.actor) ||
+          params.actor.role === 'receptionist'
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+        }
+      } else if (op.entityType === 'treatment_session') {
+        const session = (payloadRecord.session ?? payload) as TreatmentSession | undefined;
+        const patient = session?.patientId ? patientsById.get(session.patientId) : undefined;
+        const appointment = session?.appointmentId
+          ? this.readJsonById<Appointment>('appointments', session.appointmentId)
+          : null;
+        const existing = session?.id
+          ? this.readJsonById<TreatmentSession>('treatment_sessions', session.id)
+          : null;
+        if (
+          !session?.id ||
+          session.id !== op.entityId ||
+          !patient ||
+          !appointment ||
+          appointment.patientId !== session.patientId ||
+          appointment.therapistId !== session.therapistId
+        ) {
+          authorizationError = 'ERR_INVALID_SESSION_RELATIONSHIP';
+        } else if (!canReadPatient(patient, params.actor)) {
+          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+        } else if (
+          params.actor.role === 'therapist' &&
+          session.therapistId !== params.actor.therapistId
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_THERAPIST_ASSIGNMENT';
+        } else if (params.actor.role === 'receptionist' && existing) {
+          const operationalOnly =
+            session.treatmentDetails === existing.treatmentDetails &&
+            session.therapistNotes === existing.therapistNotes &&
+            session.patientProgress === existing.patientProgress &&
+            session.progressStatus === existing.progressStatus &&
+            session.progressNote === existing.progressNote &&
+            session.followUpRecommendation === existing.followUpRecommendation &&
+            session.painScoreBefore === existing.painScoreBefore &&
+            session.painScoreAfter === existing.painScoreAfter;
+          if (!operationalOnly) authorizationError = 'ERR_FORBIDDEN_CLINICAL_WRITE';
+        } else if (
+          params.actor.role === 'receptionist' &&
+          !existing &&
+          op.operationType !== 'create'
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_CLINICAL_WRITE';
+        }
+      } else if (op.entityType === 'medical_attachment') {
+        const attachment = (payloadRecord.attachment ?? payload) as MedicalAttachmentRecord | undefined;
+        if (!attachment?.id || attachment.id !== op.entityId) {
+          authorizationError = 'ERR_INVALID_ATTACHMENT';
+        } else if (
+          !canAccessAttachment(attachment, patientsById, params.actor) ||
+          params.actor.role === 'receptionist'
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+        } else if (attachment.invoiceId) {
+          const invoice = this.readJsonById<Invoice>('invoices', attachment.invoiceId);
+          if (!invoice || invoice.patientId !== attachment.patientId) {
+            authorizationError = 'ERR_INVALID_ATTACHMENT_PARENT';
+          }
+        } else if (attachment.paymentTransactionId) {
+          const transaction = this.readJsonById<PaymentTransaction>(
+            'payments',
+            attachment.paymentTransactionId
+          );
+          if (!transaction || transaction.patientId !== attachment.patientId) {
+            authorizationError = 'ERR_INVALID_ATTACHMENT_PARENT';
+          }
+        }
+      } else if (op.entityType === 'body_annotation') {
+        const annotation = (payloadRecord.annotation ?? payload) as BodyAnnotationRecord | undefined;
+        if (!annotation?.id || annotation.id !== op.entityId) {
+          authorizationError = 'ERR_INVALID_ANNOTATION';
+        } else if (
+          !canAccessBodyAnnotation(annotation, patientsById, params.actor) ||
+          params.actor.role === 'receptionist'
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
+        } else if (
+          params.actor.role === 'therapist' &&
+          annotation.clinicianId !== params.actor.id
+        ) {
+          authorizationError = 'ERR_FORBIDDEN_CLINICIAN_ID';
+        } else if (annotation.sessionId) {
+          const session = this.readJsonById<TreatmentSession>(
+            'treatment_sessions',
+            annotation.sessionId
+          );
+          if (!session || session.patientId !== annotation.patientId) {
+            authorizationError = 'ERR_INVALID_ANNOTATION_PARENT';
+          }
+        }
+      }
+
+      if (authorizationError) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: authorizationError,
         });
         continue;
       }
@@ -2360,9 +2664,11 @@ class ClinicDatabase {
               ? payload.patient
               : (payload as Patient);
           if (patient?.id) {
-            this.db
-              .prepare('INSERT OR REPLACE INTO patients (id, json, updated_at) VALUES (?, ?, ?)')
-              .run(patient.id, JSON.stringify(patient), now);
+            this.upsertPatient({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              patient,
+            });
           }
         } else if (op.entityType === 'treatment_plan') {
           const payload = op.payload as { plan?: TreatmentPlan; changeSummary?: string } | TreatmentPlan;
@@ -2407,9 +2713,10 @@ class ClinicDatabase {
             payload && typeof payload === 'object' && 'appointment' in payload && payload.appointment
               ? payload.appointment
               : (payload as Appointment);
-          const forceOverride = Boolean(
-            payload && typeof payload === 'object' && 'forceOverride' in payload && payload.forceOverride
-          );
+          const forceOverride =
+            payload && typeof payload === 'object' && 'forceOverride' in payload
+              ? payload.forceOverride === true
+              : false;
           if (appt?.id) {
             const conflict = forceOverride
               ? null
@@ -2437,11 +2744,26 @@ class ClinicDatabase {
               ? payload.session
               : (payload as TreatmentSession);
           if (sess?.id) {
+            const sessionToStore: TreatmentSession =
+              params.actor.role === 'receptionist'
+                ? {
+                    ...sess,
+                    painScoreBefore: 0,
+                    painScoreAfter: undefined,
+                    treatmentDetails: '',
+                    therapistNotes: '',
+                    patientProgress: '',
+                    progressStatus: undefined,
+                    progressNote: undefined,
+                    followUpRecommendation: '',
+                    bodyAnnotations: undefined,
+                  }
+                : sess;
             this.db
               .prepare(
                 'INSERT OR REPLACE INTO treatment_sessions (id, json, updated_at) VALUES (?, ?, ?)'
               )
-              .run(sess.id, JSON.stringify(sess), now);
+              .run(sessionToStore.id, JSON.stringify(sessionToStore), now);
           }
         } else if (op.entityType === 'medical_attachment') {
           const payload = op.payload as
@@ -2628,4 +2950,9 @@ class ClinicDatabase {
   }
 }
 
-export const clinicDb = new ClinicDatabase();
+let clinicDbInstance: ClinicDatabase | undefined;
+
+export function getClinicDatabase(): ClinicDatabase {
+  if (!clinicDbInstance) clinicDbInstance = new ClinicDatabase();
+  return clinicDbInstance;
+}

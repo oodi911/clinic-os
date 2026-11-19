@@ -1,7 +1,7 @@
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type {
   AuthUser,
   CashHandover,
@@ -19,10 +19,13 @@ import type {
   UserRole,
 } from './src/types/clinic.ts';
 import {
-  clinicDb,
+  ClinicDatabase,
+  getClinicDatabase,
   sanitizeLogString,
   verifyPassword,
 } from './server/database.ts';
+import { isDemoAccountIdentity } from './server/demoAccounts.ts';
+import { projectPatientForRole } from './server/authorization.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -81,7 +84,7 @@ function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function recordServerMonitoringIssue(params: {
+function recordServerMonitoringIssue(database: ClinicDatabase, params: {
   category: TechnicalIssue['category'];
   severity: TechnicalIssue['severity'];
   module: string;
@@ -90,7 +93,7 @@ function recordServerMonitoringIssue(params: {
   deviceId?: string;
 }): void {
   try {
-    clinicDb.upsertTechnicalIssue({
+    database.upsertTechnicalIssue({
       id: createId('iss'),
       timestamp: new Date().toISOString(),
       category: params.category,
@@ -108,11 +111,12 @@ function recordServerMonitoringIssue(params: {
   }
 }
 
-function requireAuth(
-  req: AuthenticatedRequest,
-  res: express.Response,
-  next: express.NextFunction
-): void {
+function requireAuth(database: ClinicDatabase) {
+  return (
+    req: AuthenticatedRequest,
+    res: express.Response,
+    next: express.NextFunction
+  ): void => {
   const token = extractSessionToken(req);
   if (!token) {
     res.status(401).json({
@@ -122,7 +126,7 @@ function requireAuth(
     });
     return;
   }
-  const session = clinicDb.getSessionUser(token);
+  const session = database.getSessionUser(token);
   if (!session) {
     clearSessionCookie(res);
     res.status(401).json({
@@ -135,9 +139,10 @@ function requireAuth(
   req.clinicUser = session.user;
   req.clinicSessionId = session.sessionId;
   next();
+  };
 }
 
-function requireRole(...allowedRoles: UserRole[]) {
+function requireRole(database: ClinicDatabase, ...allowedRoles: UserRole[]) {
   return (
     req: AuthenticatedRequest,
     res: express.Response,
@@ -157,7 +162,7 @@ function requireRole(...allowedRoles: UserRole[]) {
         typeof req.headers['x-device-id'] === 'string'
           ? req.headers['x-device-id']
           : 'server-api';
-      clinicDb.appendAuditLog({
+      database.appendAuditLog({
         id: createId('aud'),
         timestamp: new Date().toISOString(),
         actor: user.displayName,
@@ -170,7 +175,7 @@ function requireRole(...allowedRoles: UserRole[]) {
         result: 'Failure',
         errorCode: 'ERR_FORBIDDEN_ROLE',
       });
-      recordServerMonitoringIssue({
+      recordServerMonitoringIssue(database, {
         category: 'Auth',
         severity: 'High',
         module: `RBAC:${req.path}`,
@@ -207,7 +212,8 @@ function mapDomainErrorStatus(code: string): number {
   return 500;
 }
 
-async function startServer() {
+export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) {
+  const clinicDb = database;
   const app = express();
   app.use(express.json({ limit: '8mb' }));
 
@@ -224,6 +230,10 @@ async function startServer() {
 
   // Public staff list for quick-fill convenience (usernames/roles only, NO passwords)
   app.get('/api/auth/demo-accounts', (_req, res) => {
+    if (!clinicDb.demoAccountsEnabled) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_DEMO_MODE_DISABLED' });
+      return;
+    }
     res.json({
       ok: true,
       accounts: clinicDb.listDemoAccounts(),
@@ -250,7 +260,11 @@ async function startServer() {
     }
 
     const row = clinicDb.getUserByUsername(username);
-    if (!row || !verifyPassword(password, row.password_hash)) {
+    const isDisabledDemoAccount =
+      row !== null &&
+      !clinicDb.demoAccountsEnabled &&
+      isDemoAccountIdentity(row);
+    if (!row || isDisabledDemoAccount || !verifyPassword(password, row.password_hash)) {
       clinicDb.appendAuditLog({
         id: createId('aud'),
         timestamp: new Date().toISOString(),
@@ -264,7 +278,7 @@ async function startServer() {
         result: 'Failure',
         errorCode: 'ERR_INVALID_CREDENTIALS',
       });
-      recordServerMonitoringIssue({
+      recordServerMonitoringIssue(clinicDb, {
         category: 'Auth',
         severity: 'Medium',
         module: 'POST /api/auth/login',
@@ -356,10 +370,10 @@ async function startServer() {
   // Role-Filtered Authoritative Clinic Snapshot
   app.get(
     '/api/sync/state',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
-      const state = clinicDb.getFullState(user.role);
+      const state = clinicDb.getFullState(user);
       res.json({
         ok: true,
         ...state,
@@ -370,7 +384,7 @@ async function startServer() {
   // Bidirectional Offline Sync Push
   app.post(
     '/api/sync/push',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -397,7 +411,7 @@ async function startServer() {
   // Patient Update / Registration
   app.put(
     '/api/patients/:id',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as { patient?: Patient; deviceId?: string } | Patient;
@@ -413,16 +427,24 @@ async function startServer() {
         res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_PATIENT' });
         return;
       }
-      const saved = clinicDb.upsertPatient({ actor: user, deviceId, patient });
-      res.json({ ok: true, patient: saved });
+      try {
+        const saved = clinicDb.upsertPatient({ actor: user, deviceId, patient });
+        res.json({
+          ok: true,
+          patient: projectPatientForRole(saved, user),
+        });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_PATIENT_UPDATE_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+      }
     }
   );
 
   // Versioned Treatment Plans
   app.post(
     '/api/plans',
-    requireAuth,
-    requireRole('owner', 'admin', 'therapist', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'therapist', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -451,8 +473,8 @@ async function startServer() {
 
   app.put(
     '/api/plans/:id',
-    requireAuth,
-    requireRole('owner', 'admin', 'therapist', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'therapist', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -480,13 +502,13 @@ async function startServer() {
   );
 
   // Configurable Payment Methods (Read: all auth, Write: STRICTLY Super Admin / Owner Only)
-  app.get('/api/payment-methods', requireAuth, (_req, res) => {
+  app.get('/api/payment-methods', requireAuth(clinicDb), (_req, res) => {
     res.json({ ok: true, paymentMethods: clinicDb.listPaymentMethods() });
   });
 
   app.post(
     '/api/payment-methods',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       if (user.role !== 'owner') {
@@ -521,7 +543,7 @@ async function startServer() {
 
   app.put(
     '/api/payment-methods/:id',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       if (user.role !== 'owner') {
@@ -556,7 +578,7 @@ async function startServer() {
 
   app.patch(
     '/api/payment-methods/:id/toggle',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       if (user.role !== 'owner') {
@@ -585,7 +607,7 @@ async function startServer() {
 
   app.delete(
     '/api/payment-methods/:id',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       if (user.role !== 'owner') {
@@ -616,8 +638,8 @@ async function startServer() {
   // Invoice Manual Discount
   app.post(
     '/api/invoices/:id/discount',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -646,8 +668,8 @@ async function startServer() {
   // Atomic Split Payment Settlement
   app.post(
     '/api/payments/split',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -672,7 +694,7 @@ async function startServer() {
         res.json({ ok: true, ...result });
       } catch (err) {
         const code = err instanceof Error ? err.message : 'ERR_PAYMENT_FAILED';
-        recordServerMonitoringIssue({
+        recordServerMonitoringIssue(clinicDb, {
           category: 'Financial',
           severity: 'High',
           module: 'POST /api/payments/split',
@@ -688,8 +710,8 @@ async function startServer() {
   // Receipt Reprint Logging & ESC/POS Bridge
   app.post(
     '/api/receipts/:txId/reprint',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as { deviceId?: string };
@@ -709,8 +731,8 @@ async function startServer() {
 
   app.post(
     '/api/printer/escpos',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -731,8 +753,8 @@ async function startServer() {
   // Atomic Payment Collection (Owner, Clinic Admin & Receptionist Only)
   app.post(
     '/api/payments',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -762,7 +784,7 @@ async function startServer() {
         res.json({ ok: true, ...result });
       } catch (err) {
         const code = err instanceof Error ? err.message : 'ERR_PAYMENT_FAILED';
-        recordServerMonitoringIssue({
+        recordServerMonitoringIssue(clinicDb, {
           category: 'Financial',
           severity: 'High',
           module: 'POST /api/payments',
@@ -782,8 +804,8 @@ async function startServer() {
   // Atomic Refund Settlement: Option A (Cash -> Drawer Deduction) | Option B (InstaPay -> Mandatory Proof)
   app.post(
     '/api/refunds',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -821,7 +843,7 @@ async function startServer() {
         res.json({ ok: true, ...result });
       } catch (err) {
         const code = err instanceof Error ? err.message : 'ERR_REFUND_FAILED';
-        recordServerMonitoringIssue({
+        recordServerMonitoringIssue(clinicDb, {
           category: 'Financial',
           severity: 'High',
           module: 'POST /api/refunds',
@@ -841,8 +863,8 @@ async function startServer() {
   // Open Shift Cash Drawer for Authenticated Owner/Admin/Receptionist
   app.post(
     '/api/custody/open',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -860,7 +882,7 @@ async function startServer() {
 
       try {
         const account = clinicDb.inTransaction(() => {
-          const state = clinicDb.getFullState('owner');
+          const state = clinicDb.getFullState(user);
           const existing = state.custodyAccounts.find(
             (a) =>
               a.employeeId === employeeId &&
@@ -919,8 +941,8 @@ async function startServer() {
   // Atomic Cash Custody Handover
   app.post(
     '/api/custody/handover',
-    requireAuth,
-    requireRole('owner', 'admin', 'receptionist'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -959,8 +981,8 @@ async function startServer() {
   // Close Employee Cash Custody Drawer (Owner & Clinic Admin)
   app.post(
     '/api/custody/close',
-    requireAuth,
-    requireRole('owner', 'admin'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -990,8 +1012,8 @@ async function startServer() {
   // Clinic Settings (Owner: full control; Admin: clinic operations & printer, blocked from discountPolicy & activeCurrency)
   app.put(
     '/api/settings',
-    requireAuth,
-    requireRole('owner', 'admin'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as Partial<ClinicSettings> & { deviceId?: string };
@@ -1057,8 +1079,8 @@ async function startServer() {
   // Technical Monitoring Endpoints
   app.get(
     '/api/monitoring/issues',
-    requireAuth,
-    requireRole('owner', 'admin'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin'),
     (_req, res) => {
       res.json({
         ok: true,
@@ -1069,7 +1091,7 @@ async function startServer() {
 
   app.post(
     '/api/monitoring/issues',
-    requireAuth,
+    requireAuth(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const raw = req.body as { issue?: TechnicalIssue } | TechnicalIssue;
       const candidate =
@@ -1094,8 +1116,8 @@ async function startServer() {
 
   app.patch(
     '/api/monitoring/issues/:id',
-    requireAuth,
-    requireRole('owner', 'admin'),
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const issueId = req.params.id;
@@ -1147,6 +1169,12 @@ async function startServer() {
     }
   );
 
+  return app;
+}
+
+export async function startServer() {
+  const clinicDb = getClinicDatabase();
+  const app = createClinicApp(clinicDb);
   const httpServer = http.createServer(app);
 
   if (!IS_PROD) {
@@ -1174,7 +1202,12 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start Clinic OS server:', err);
-  process.exit(1);
-});
+const invokedPath = process.argv[1]
+  ? pathToFileURL(path.resolve(process.argv[1])).href
+  : '';
+if (invokedPath && import.meta.url === invokedPath) {
+  void startServer().catch((err) => {
+    console.error('Failed to start Clinic OS server:', err);
+    process.exit(1);
+  });
+}

@@ -19,6 +19,7 @@ import {
 } from '../types/clinic';
 import { useI18n } from '../i18n/I18nContext';
 import { getIndexedDbHealth } from '../db/indexedDb';
+import { getActiveAccountId, getAccountKeyId } from '../db/accountContext';
 import { getWebCryptoHealthStatus } from '../security/localCrypto';
 
 interface TechnicalMonitoringViewProps {
@@ -82,7 +83,9 @@ export function TechnicalMonitoringView({
     try {
       const [idb, cryptoStatus] = await Promise.all([
         getIndexedDbHealth(),
-        getWebCryptoHealthStatus(),
+        getWebCryptoHealthStatus(
+          getAccountKeyId(getActiveAccountId() ?? '')
+        ),
       ]);
       let apiOk = false;
       let sqliteOk = false;

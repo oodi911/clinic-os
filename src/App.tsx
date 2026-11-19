@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CalendarDays, ShieldAlert } from 'lucide-react';
 import {
   Appointment,
   AppointmentStatus,
@@ -90,7 +90,9 @@ import {
   putPendingOperation,
   putTechnicalIssue,
   STORES,
+  inspectLegacyPendingOperationCount,
 } from './db/indexedDb';
+import { setActiveAccountId } from './db/accountContext';
 import { fetchCurrentSession, logoutSession } from './services/authService';
 import {
   pullServerState,
@@ -192,6 +194,8 @@ export default function App() {
   const [pendingOperations, setPendingOperations] = useState<
     PendingSyncOperation[]
   >([]);
+  const [quarantinedLegacyOperationCount, setQuarantinedLegacyOperationCount] =
+    useState(0);
   const [technicalIssues, setTechnicalIssues] = useState<TechnicalIssue[]>([]);
   const [clinicSettings, setClinicSettings] = useState<ClinicSettings>(
     DEFAULT_CLINIC_SETTINGS
@@ -359,7 +363,11 @@ export default function App() {
       setIsSyncing(true);
       try {
         const targetOps = opsOverride ?? pendingOpsRef.current;
-        const result = await syncPendingOperations(deviceIdRef.current, targetOps);
+        const result = await syncPendingOperations(
+          deviceIdRef.current,
+          authSession.user.id,
+          targetOps
+        );
         pendingOpsRef.current = result.operations;
         setPendingOperations(result.operations);
         if (result.errorMessage) {
@@ -387,10 +395,39 @@ export default function App() {
 
     const boot = async () => {
       try {
-        const [snapshot, session] = await Promise.all([
-          bootstrapClinicDatabase(),
-          fetchCurrentSession().catch(() => null),
-        ]);
+        const session = await fetchCurrentSession().catch(() => null);
+        if (!active) return;
+
+        const legacyPendingCount = await inspectLegacyPendingOperationCount().catch(() => 0);
+        if (!active) return;
+        setQuarantinedLegacyOperationCount(legacyPendingCount);
+
+        if (!session) {
+          setActiveAccountId(null);
+          const anonymousDeviceId = createEntityId('dev');
+          setDeviceId(anonymousDeviceId);
+          deviceIdRef.current = anonymousDeviceId;
+          setPatients([]);
+          setTherapists([]);
+          setPlans([]);
+          setPlanVersions([]);
+          setSessions([]);
+          setAppointments([]);
+          setAttachments([]);
+          setBodyAnnotations([]);
+          setPendingOperations([]);
+          pendingOpsRef.current = [];
+          setAuditLogs([]);
+          setInvoices([]);
+          setTransactions([]);
+          setCustodyAccounts([]);
+          setHandovers([]);
+          setTechnicalIssues([]);
+          return;
+        }
+
+        setActiveAccountId(session.user.id);
+        const snapshot = await bootstrapClinicDatabase();
         if (!active) return;
 
         setDeviceId(snapshot.deviceId);
@@ -433,31 +470,22 @@ export default function App() {
           setSelectedCashierSessionId(preferredCashierSession.id);
         }
 
-        if (session) {
-          const allowFinancial = canAccessFinancials(session.user.role);
-          setAuthSession(session);
-          setInvoices(allowFinancial ? snapshot.invoices : []);
-          setTransactions(allowFinancial ? snapshot.transactions : []);
-          setCustodyAccounts(allowFinancial ? snapshot.custodyAccounts : []);
-          setHandovers(allowFinancial ? snapshot.handovers : []);
-          setTechnicalIssues(
-            canAccessTechnicalMonitoring(session.user.role)
-              ? snapshot.technicalIssues
-              : []
-          );
-          if (!canAccessScreen(session.user.role, activeScreen)) {
-            setActiveScreen('reception');
-          }
-          if (typeof navigator === 'undefined' || navigator.onLine) {
-            await applyServerSnapshot(session.user.role);
-          }
-        } else {
-          // Strip financial arrays when unauthenticated
-          setInvoices([]);
-          setTransactions([]);
-          setCustodyAccounts([]);
-          setHandovers([]);
-          setTechnicalIssues([]);
+        const allowFinancial = canAccessFinancials(session.user.role);
+        setAuthSession(session);
+        setInvoices(allowFinancial ? snapshot.invoices : []);
+        setTransactions(allowFinancial ? snapshot.transactions : []);
+        setCustodyAccounts(allowFinancial ? snapshot.custodyAccounts : []);
+        setHandovers(allowFinancial ? snapshot.handovers : []);
+        setTechnicalIssues(
+          canAccessTechnicalMonitoring(session.user.role)
+            ? snapshot.technicalIssues
+            : []
+        );
+        if (!canAccessScreen(session.user.role, activeScreen)) {
+          setActiveScreen('reception');
+        }
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          await applyServerSnapshot(session.user.role);
         }
       } catch (err) {
         if (err instanceof ClinicPersistenceError) {
@@ -531,6 +559,32 @@ export default function App() {
   }, [authSession, activeScreen]);
 
   const handleAuthenticated = async (session: AuthSession) => {
+    setActiveAccountId(session.user.id);
+    const snapshot = await bootstrapClinicDatabase();
+    const allowFinancial = canAccessFinancials(session.user.role);
+    setDeviceId(snapshot.deviceId);
+    deviceIdRef.current = snapshot.deviceId;
+    setPatients(snapshot.patients);
+    setTherapists(snapshot.therapists);
+    setPlans(snapshot.plans);
+    setPlanVersions(snapshot.planVersions);
+    setSessions(snapshot.sessions);
+    setAppointments(snapshot.appointments);
+    setAttachments(snapshot.attachments);
+    setBodyAnnotations(snapshot.bodyAnnotations);
+    setPendingOperations(snapshot.pendingOperations);
+    pendingOpsRef.current = snapshot.pendingOperations;
+    setAuditLogs(snapshot.auditLogs);
+    setClinicSettings(snapshot.settings);
+    setInvoices(allowFinancial ? snapshot.invoices : []);
+    setTransactions(allowFinancial ? snapshot.transactions : []);
+    setCustodyAccounts(allowFinancial ? snapshot.custodyAccounts : []);
+    setHandovers(allowFinancial ? snapshot.handovers : []);
+    setTechnicalIssues(
+      canAccessTechnicalMonitoring(session.user.role)
+        ? snapshot.technicalIssues
+        : []
+    );
     setAuthSession(session);
     if (!canAccessScreen(session.user.role, activeScreen)) {
       setActiveScreen('reception');
@@ -549,7 +603,19 @@ export default function App() {
   const handleLogout = async () => {
     await logoutSession(deviceIdRef.current);
     setAuthSession(null);
+    setActiveAccountId(null);
     setActiveScreen('reception');
+    setPatients([]);
+    setTherapists([]);
+    setPlans([]);
+    setPlanVersions([]);
+    setSessions([]);
+    setAppointments([]);
+    setAttachments([]);
+    setBodyAnnotations([]);
+    setPendingOperations([]);
+    pendingOpsRef.current = [];
+    setAuditLogs([]);
     setInvoices([]);
     setTransactions([]);
     setCustodyAccounts([]);
@@ -3409,7 +3475,7 @@ export default function App() {
             onOpenSyncDrawer={() => setSyncDrawerOpen(true)}
           />
 
-          <main className="flex-1 p-4 lg:p-6 space-y-6 min-w-0">
+          <main className={`flex-1 min-w-0 p-4 lg:p-6 ${activeScreen === 'reception' ? 'space-y-5' : 'space-y-6'}`}>
             {/* Multi-device Conflict Banner */}
             {conflictCount > 0 && (
               <div
@@ -3456,7 +3522,7 @@ export default function App() {
             </div>
 
             {/* Page Header */}
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+            <div className={`flex flex-col sm:flex-row sm:items-end sm:justify-between ${activeScreen === 'reception' ? 'gap-2 border-b border-[#E4EAE6] pb-4 dark:border-[#36504A]' : 'gap-1'}`}>
               <div>
                 <h1 className="typo-page-title text-[#202B2A] dark:text-[#F2F7F4]">
                   {screenHeader.title}
@@ -3465,14 +3531,17 @@ export default function App() {
                   {screenHeader.subtitle}
                 </p>
               </div>
-              <div className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <div className={`typo-helper text-[#64748B] dark:text-[#B3C3BD] ${activeScreen === 'reception' ? 'inline-flex w-fit items-center gap-2 rounded-md border border-[#E4EAE6] bg-white px-3 py-2 dark:border-[#36504A] dark:bg-[#213633]' : ''}`}>
+                {activeScreen === 'reception' && (
+                  <CalendarDays className="h-4 w-4 shrink-0 text-[#168C83] dark:text-[#75C5B4]" aria-hidden="true" />
+                )}
                 <span className="font-mono-data ltr-isolate">{TODAY_DATE}</span>
               </div>
             </div>
 
             {/* Module Views */}
             {activeScreen === 'reception' && (
-              <div className="space-y-6">
+              <div className="space-y-5">
                 <MetricTiles summary={summary} />
                 <ReceptionBoard
                   appointments={todaysFilteredAppointments}
@@ -3708,6 +3777,7 @@ export default function App() {
           isOnline={isOnline}
           isSyncing={isSyncing}
           deviceId={deviceId}
+          quarantinedLegacyOperationCount={quarantinedLegacyOperationCount}
           pendingOperations={pendingOperations}
           auditLogs={auditLogs}
           onManualSync={() => {

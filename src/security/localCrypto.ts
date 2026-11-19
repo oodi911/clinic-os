@@ -11,7 +11,7 @@
 
 const KEYSTORE_DB = 'clinic_os_keystore_v1';
 const KEYSTORE_STORE = 'keys';
-const MASTER_KEY_ID = 'clinic_os_local_master_aes_gcm';
+const LEGACY_MASTER_KEY_ID = 'clinic_os_local_master_aes_gcm';
 
 export type CryptoErrorCode =
   | 'CRYPTO_UNAVAILABLE'
@@ -73,7 +73,9 @@ function openKeystoreDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function getOrCreateLocalMasterKey(): Promise<CryptoKey> {
+export async function getOrCreateLocalMasterKey(
+  accountKeyId = LEGACY_MASTER_KEY_ID
+): Promise<CryptoKey> {
   if (typeof indexedDB === 'undefined' || !globalThis.crypto?.subtle) {
     throw new ClinicCryptoError(
       'CRYPTO_UNAVAILABLE',
@@ -86,7 +88,7 @@ export async function getOrCreateLocalMasterKey(): Promise<CryptoKey> {
     const existing = await new Promise<CryptoKey | undefined>(
       (resolve, reject) => {
         const tx = db.transaction(KEYSTORE_STORE, 'readonly');
-        const req = tx.objectStore(KEYSTORE_STORE).get(MASTER_KEY_ID);
+        const req = tx.objectStore(KEYSTORE_STORE).get(accountKeyId);
         req.onsuccess = () => resolve(req.result as CryptoKey | undefined);
         req.onerror = () =>
           reject(
@@ -110,7 +112,7 @@ export async function getOrCreateLocalMasterKey(): Promise<CryptoKey> {
 
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(KEYSTORE_STORE, 'readwrite');
-      tx.objectStore(KEYSTORE_STORE).put(generated, MASTER_KEY_ID);
+      tx.objectStore(KEYSTORE_STORE).put(generated, accountKeyId);
       tx.oncomplete = () => resolve();
       tx.onerror = () =>
         reject(
@@ -176,7 +178,9 @@ export async function decryptSensitiveJson<T>(
   }
 }
 
-export async function getWebCryptoHealthStatus(): Promise<{
+export async function getWebCryptoHealthStatus(
+  accountKeyId = LEGACY_MASTER_KEY_ID
+): Promise<{
   available: boolean;
   keyReady: boolean;
 }> {
@@ -184,7 +188,7 @@ export async function getWebCryptoHealthStatus(): Promise<{
     return { available: false, keyReady: false };
   }
   try {
-    await getOrCreateLocalMasterKey();
+    await getOrCreateLocalMasterKey(accountKeyId);
     return { available: true, keyReady: true };
   } catch {
     return { available: true, keyReady: false };
@@ -199,4 +203,20 @@ export async function wipeKeystore(): Promise<void> {
     req.onerror = () => reject(req.error);
     req.onblocked = () => resolve();
   });
+}
+
+export async function deleteLocalMasterKey(accountKeyId: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openKeystoreDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(KEYSTORE_STORE, 'readwrite');
+      tx.objectStore(KEYSTORE_STORE).delete(accountKeyId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
 }

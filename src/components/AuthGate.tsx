@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   Activity,
   Globe,
@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { AppLocale } from '../i18n/translations';
 import { AuthSession } from '../types/clinic';
-import { loginWithCredentials } from '../services/authService';
+import {
+  DemoStaffAccount,
+  fetchDemoAccounts,
+  loginWithCredentials,
+} from '../services/authService';
 
 interface AuthGateProps {
   locale: AppLocale;
@@ -23,49 +27,6 @@ interface AuthGateProps {
   onAuthFailureReport?: (message: string, code: string) => void;
 }
 
-const DEMO_CREDENTIALS = [
-  {
-    roleLabelEn: 'Super Admin / Owner & Director PT',
-    roleLabelAr: 'المدير الأعلى / مالك العيادة',
-    nameEn: 'Dr. Clara Chen',
-    nameAr: 'د. كلارا تشين',
-    username: 'clara.chen',
-    password: 'ClinicOwner!2026',
-    scopeEn: 'Full access, discount policy, payment methods CRUD & monitoring',
-    scopeAr: 'صلاحية كاملة، سياسة الخصم، إدارة طرق الدفع والمراقبة',
-  },
-  {
-    roleLabelEn: 'Clinic Operations Admin',
-    roleLabelAr: 'مدير تشغيل العيادة',
-    nameEn: 'Nadia Farid',
-    nameAr: 'نادية فريد',
-    username: 'nadia.admin',
-    password: 'ClinicAdmin!2026',
-    scopeEn: 'Clinic operations, custody close, printer & intake settings (policy locked)',
-    scopeAr: 'تشغيل العيادة، إغلاق العهدة، إعدادات الطابعة والتسجيل',
-  },
-  {
-    roleLabelEn: 'Front Desk & Cashier',
-    roleLabelAr: 'الاستقبال وأمين الصندوق',
-    nameEn: 'Layla Hassan',
-    nameAr: 'ليلى حسن',
-    username: 'layla.hassan',
-    password: 'ClinicDesk!2026',
-    scopeEn: 'Reception, appointments, cashier, refunds & handovers',
-    scopeAr: 'الاستقبال، المواعيد، الكاشير، الاسترداد وتسليم العهدة',
-  },
-  {
-    roleLabelEn: 'Physiotherapist',
-    roleLabelAr: 'أخصائي العلاج الطبيعي',
-    nameEn: 'Dr. Alexander Bennett',
-    nameAr: 'د. ألكسندر بينيت',
-    username: 'alex.bennett',
-    password: 'ClinicPT!2026',
-    scopeEn: 'Clinical EMR, treatment sessions & 3D body annotations',
-    scopeAr: 'الملف الطبي، جلسات العلاج، وتوثيق الجسم ثلاثي الأبعاد',
-  },
-];
-
 export function AuthGate({
   locale,
   onChangeLocale,
@@ -76,10 +37,25 @@ export function AuthGate({
   onAuthFailureReport,
 }: AuthGateProps) {
   const isAr = locale === 'ar';
-  const [username, setUsername] = useState('clara.chen');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [demoAccounts, setDemoAccounts] = useState<DemoStaffAccount[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchDemoAccounts()
+      .then((accounts) => {
+        if (active) setDemoAccounts(accounts);
+      })
+      .catch(() => {
+        if (active) setDemoAccounts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const performLogin = async (u: string, p: string) => {
     if (submitting) return;
@@ -265,7 +241,8 @@ export function AuthGate({
           </form>
         </div>
 
-        {/* Role Quick-Fill Staff Directory */}
+        {/* Development-only Demo Staff Directory */}
+        {demoAccounts.length > 0 && (
         <div className="rounded-2xl border border-[#E4EAE6] bg-white p-6 shadow-xs lg:col-span-6 dark:border-[#36504A] dark:bg-[#213633]">
           <div className="mb-4 flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-[#168C83]" />
@@ -274,13 +251,13 @@ export function AuthGate({
             </h2>
           </div>
           <p className="mb-4 typo-helper text-[#64748B] dark:text-[#B3C3BD]">
-            {isAr
-              ? 'اختر حساباً لتعبئة بيانات الدخول أو تسجيل الدخول المباشر عبر خادم المصادقة الحقيقي.'
-              : 'Select a verified clinic staff account to pre-fill credentials or sign in via the authenticated server endpoint.'}
+              {isAr
+                ? 'وضع التطوير مفعّل. اختر اسماً لملء اسم المستخدم، ثم أدخل كلمة المرور المحلية.'
+                : 'Development demo mode is enabled. Choose an account to fill its username, then enter your local demo password.'}
           </p>
 
           <div className="space-y-3">
-            {DEMO_CREDENTIALS.map((acc) => (
+            {demoAccounts.map((acc) => (
               <div
                 key={acc.username}
                 className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 dark:border-[#36504A] dark:bg-[#172927]"
@@ -288,10 +265,10 @@ export function AuthGate({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="typo-control font-semibold">
-                      {isAr ? acc.nameAr : acc.nameEn}
+                      {acc.displayName}
                     </p>
                     <p className="typo-label text-[#168C83]">
-                      {isAr ? acc.roleLabelAr : acc.roleLabelEn}
+                      {acc.title}
                     </p>
                   </div>
                   <button
@@ -299,25 +276,22 @@ export function AuthGate({
                     disabled={submitting}
                     onClick={() => {
                       setUsername(acc.username);
-                      setPassword(acc.password);
-                      void performLogin(acc.username, acc.password);
+                      setPassword('');
                     }}
                     className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#168C83] bg-white px-3 typo-label text-[#168C83] hover:bg-[#E6F4F2] dark:bg-[#213633] dark:hover:bg-[#168C83]/20"
                   >
                     <UserCheck className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'دخول بهذا الدور' : 'Sign In as Role'}</span>
+                    <span>{isAr ? 'استخدام اسم المستخدم' : 'Use Username'}</span>
                   </button>
                 </div>
-                <p className="mt-1.5 typo-helper text-[#64748B] dark:text-[#B3C3BD]">
-                  {isAr ? acc.scopeAr : acc.scopeEn}
-                </p>
                 <p className="mt-1 font-mono-data ltr-isolate typo-helper text-[#64748B] dark:text-[#94A3B8]">
-                  {acc.username} / {acc.password}
+                  {acc.username}
                 </p>
               </div>
             ))}
           </div>
         </div>
+        )}
       </div>
 
       <p className="text-center typo-helper text-[#64748B] dark:text-[#B3C3BD]">

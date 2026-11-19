@@ -32,6 +32,7 @@ interface SyncStatusDrawerProps {
   isOnline: boolean;
   isSyncing: boolean;
   deviceId: string;
+  quarantinedLegacyOperationCount: number;
   pendingOperations: PendingSyncOperation[];
   auditLogs: AuditLogEntry[];
   onManualSync: () => void;
@@ -48,6 +49,7 @@ export function SyncStatusDrawer({
   isOnline,
   isSyncing,
   deviceId,
+  quarantinedLegacyOperationCount,
   pendingOperations,
   auditLogs,
   onManualSync,
@@ -62,6 +64,7 @@ export function SyncStatusDrawer({
   const pendingOrErrorOps = pendingOperations.filter(
     (op) => op.status === 'pending' || op.status === 'error'
   );
+  const blockedOps = pendingOperations.filter((op) => op.status === 'blocked');
   const recentOps = pendingOperations.slice(0, 12);
 
   return (
@@ -102,6 +105,30 @@ export function SyncStatusDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {(quarantinedLegacyOperationCount > 0 || blockedOps.length > 0) && (
+            <div
+              role="status"
+              className="rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-4 py-3 typo-helper text-[#92400E] dark:border-[#FCD34D]/50 dark:bg-[#382A13] dark:text-[#FCD34D]"
+            >
+              {quarantinedLegacyOperationCount > 0 && (
+                <p>
+                  {tx(
+                    `${quarantinedLegacyOperationCount} operation(s) from the previous shared-device outbox are preserved and quarantined. They were not assigned to this account or replayed.`,
+                    `تم الاحتفاظ بـ ${quarantinedLegacyOperationCount} عملية من صندوق الجهاز السابق وعزلها. لم تُنسب إلى هذا الحساب ولم تتم إعادة إرسالها.`
+                  )}
+                </p>
+              )}
+              {blockedOps.length > 0 && (
+                <p>
+                  {tx(
+                    `${blockedOps.length} operation(s) are blocked because their authenticated origin does not match this account. They remain preserved and will not be retried.`,
+                    `تم حظر ${blockedOps.length} عملية لأن الحساب الأصلي لا يطابق هذا الحساب. ستظل محفوظة ولن يعاد إرسالها.`
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Status + Local Encryption Summary */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 dark:border-[#36504A] dark:bg-[#213633]">
