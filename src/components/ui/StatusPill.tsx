@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { APPOINTMENT_TONE_CLASSES, type AppointmentTone } from '../../utils/appointmentStatus';
 
 /**
  * Generic status pill. Replaces the repeated
@@ -12,7 +13,8 @@ export type StatusTone =
   | 'warning'
   | 'danger'
   | 'info'
-  | 'critical';
+  | 'critical'
+  | AppointmentTone;
 
 const TONE_CLASSES: Record<StatusTone, string> = {
   neutral: 'border-line bg-canvas text-ink-muted',
@@ -21,6 +23,7 @@ const TONE_CLASSES: Record<StatusTone, string> = {
   danger: 'border-danger-line bg-danger-bg text-danger',
   info: 'border-info-line bg-info-bg text-info',
   critical: 'border-critical-line bg-critical-bg text-critical',
+  ...APPOINTMENT_TONE_CLASSES,
 };
 
 export interface StatusPillProps {

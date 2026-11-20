@@ -51,6 +51,29 @@
   --color-critical-bg: #FFE4E6;
   --color-critical-line: #FB7185;
 
+  /* Appointment status palette — fixed meaning in both themes.
+     blue: awaiting reception confirmation; green: confirmed; yellow: arriving
+     late; red: start time passed without arrival; gray: cancelled; teal:
+     arrived / in treatment / completed (clinical workflow states). */
+  --color-appt-blue: #1E40AF;
+  --color-appt-blue-bg: #EFF6FF;
+  --color-appt-blue-line: #93C5FD;
+  --color-appt-green: #166534;
+  --color-appt-green-bg: #DCFCE7;
+  --color-appt-green-line: #86EFAC;
+  --color-appt-yellow: #854D0E;
+  --color-appt-yellow-bg: #FEF9C3;
+  --color-appt-yellow-line: #FDE68A;
+  --color-appt-red: #991B1B;
+  --color-appt-red-bg: #FEF2F2;
+  --color-appt-red-line: #FCA5A5;
+  --color-appt-gray: #334155;
+  --color-appt-gray-bg: #F1F5F9;
+  --color-appt-gray-line: #94A3B8;
+  --color-appt-teal: #0F766E;
+  --color-appt-teal-bg: #CCFBF1;
+  --color-appt-teal-line: #5EEAD4;
+
   /* Radii */
   --radius-control: 6px;
   --radius-card: 8px;
@@ -192,6 +215,25 @@
     --color-critical: #FB7185;
     --color-critical-bg: #4C0519;
     --color-critical-line: #E11D48;
+
+    --color-appt-blue: #BFDBFE;
+    --color-appt-blue-bg: #172A46;
+    --color-appt-blue-line: #1D4ED8;
+    --color-appt-green: #86EFAC;
+    --color-appt-green-bg: #14532D;
+    --color-appt-green-line: #166534;
+    --color-appt-yellow: #FDE68A;
+    --color-appt-yellow-bg: #3B2F12;
+    --color-appt-yellow-line: #92400E;
+    --color-appt-red: #FCA5A5;
+    --color-appt-red-bg: #3B1C1D;
+    --color-appt-red-line: #991B1B;
+    --color-appt-gray: #CBD5E1;
+    --color-appt-gray-bg: #1E293B;
+    --color-appt-gray-line: #475569;
+    --color-appt-teal: #99F6E4;
+    --color-appt-teal-bg: #134E4A;
+    --color-appt-teal-line: #0F766E;
   }
 }
 

@@ -28,11 +28,19 @@ interface PushResponseItem {
   error?: string;
 }
 
+export interface SyncOperationOutcome {
+  operationId: string;
+  status: 'synced' | 'duplicate-ignored' | 'conflict' | 'rejected' | 'error';
+  error?: string;
+}
+
 export interface SyncBatchResult {
   operations: PendingSyncOperation[];
   pushedCount: number;
   conflictCount: number;
   errorMessage: string | null;
+  /** Additive per-operation view used for explicit UI feedback only. */
+  operationOutcomes: SyncOperationOutcome[];
 }
 
 export interface ServerStateSnapshot {
@@ -114,6 +122,7 @@ export async function syncPendingOperations(
       pushedCount: 0,
       conflictCount: originChecked.filter((op) => op.status === 'conflict').length,
       errorMessage: null,
+      operationOutcomes: [],
     };
   }
 
@@ -141,6 +150,7 @@ export async function syncPendingOperations(
     );
 
     const updatedMap = new Map<string, PendingSyncOperation>();
+    const operationOutcomes: SyncOperationOutcome[] = [];
     let pushedCount = 0;
     let conflictCount = 0;
 
@@ -161,6 +171,11 @@ export async function syncPendingOperations(
         };
         await putPendingOperation(nextOp);
         updatedMap.set(op.operationId, nextOp);
+        operationOutcomes.push({
+          operationId: op.operationId,
+          status: 'conflict',
+          error: nextOp.errorDetails,
+        });
       } else if (res.status === 'rejected') {
         const blocked =
           res.error?.startsWith('ERR_FORBIDDEN') === true ||
@@ -176,6 +191,11 @@ export async function syncPendingOperations(
         };
         await putPendingOperation(nextOp);
         updatedMap.set(op.operationId, nextOp);
+        operationOutcomes.push({
+          operationId: op.operationId,
+          status: nextOp.status === 'blocked' ? 'rejected' : 'error',
+          error: nextOp.errorDetails,
+        });
       } else {
         pushedCount += 1;
         const nextOp: PendingSyncOperation = {
@@ -186,6 +206,10 @@ export async function syncPendingOperations(
         };
         await putPendingOperation(nextOp);
         updatedMap.set(op.operationId, nextOp);
+        operationOutcomes.push({
+          operationId: op.operationId,
+          status: res.status === 'duplicate-ignored' ? 'duplicate-ignored' : 'synced',
+        });
       }
     }
 
@@ -198,6 +222,7 @@ export async function syncPendingOperations(
       pushedCount,
       conflictCount: merged.filter((op) => op.status === 'conflict').length,
       errorMessage: null,
+      operationOutcomes,
     };
   } catch (err) {
     const errMsg =
@@ -205,6 +230,7 @@ export async function syncPendingOperations(
         ? err.message
         : 'Unable to reach clinic sync server.';
     const updatedMap = new Map<string, PendingSyncOperation>();
+    const operationOutcomes: SyncOperationOutcome[] = [];
 
     for (const op of opsToPush) {
       const nextOp: PendingSyncOperation = {
@@ -215,6 +241,11 @@ export async function syncPendingOperations(
       };
       await putPendingOperation(nextOp);
       updatedMap.set(op.operationId, nextOp);
+      operationOutcomes.push({
+        operationId: op.operationId,
+        status: 'error',
+        error: errMsg,
+      });
     }
 
     return {
@@ -224,6 +255,7 @@ export async function syncPendingOperations(
       pushedCount: 0,
       conflictCount: originChecked.filter((op) => op.status === 'conflict').length,
       errorMessage: errMsg,
+      operationOutcomes,
     };
   }
 }

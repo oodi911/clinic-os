@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ClipboardList,
   CreditCard,
+  LayoutDashboard,
   Receipt,
   Settings,
   Terminal,
@@ -48,6 +49,14 @@ interface NavGroupDef {
 }
 
 const NAV_GROUPS: NavGroupDef[] = [
+  {
+    id: 'overview',
+    titleEn: 'Home',
+    titleAr: 'الرئيسية',
+    items: [
+      { id: 'overview', labelEn: 'Overview', labelAr: 'نظرة عامة', icon: LayoutDashboard },
+    ],
+  },
   {
     id: 'operations',
     titleEn: 'Operations',

@@ -41,3 +41,26 @@ export {
 export { Money, type MoneyProps } from './Money';
 
 export { Modal, type ModalProps, type ModalSize } from './Modal';
+
+export {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+  MetricCard,
+  type CardProps,
+  type MetricCardProps,
+  type MetricTone,
+} from './Card';
+
+export {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+  TableEmpty,
+} from './Table';

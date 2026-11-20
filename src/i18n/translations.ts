@@ -25,6 +25,10 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
   Record<ScreenId, { title: string; subtitle: string }>
 > = {
   en: {
+    overview: {
+      title: 'Overview',
+      subtitle: 'A role-aware snapshot of today’s clinic operations',
+    },
     reception: {
       title: 'Physiotherapy Reception & Queue',
       subtitle:
@@ -72,6 +76,10 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
     },
   },
   ar: {
+    overview: {
+      title: 'نظرة عامة',
+      subtitle: 'لمحة مخصصة حسب الدور عن عمليات العيادة اليومية',
+    },
     reception: {
       title: 'استقبال العلاج الطبيعي وقائمة الانتظار',
       subtitle:
@@ -162,7 +170,9 @@ export function translateAppointmentStatus(
       waiting: 'Waiting Queue',
       'checked-in': 'Checked-in',
       'in-session': 'In Session',
-      scheduled: 'Scheduled',
+      scheduled: 'Scheduled — Awaiting Confirmation',
+      confirmed: 'Confirmed',
+      late: 'Running Late — Coming',
       completed: 'Completed',
       cancelled: 'Cancelled',
     };
@@ -172,7 +182,9 @@ export function translateAppointmentStatus(
     waiting: 'قائمة الانتظار',
     'checked-in': 'تم تسجيل الحضور',
     'in-session': 'في الجلسة',
-    scheduled: 'مجدول',
+    scheduled: 'مجدول — بانتظار التأكيد',
+    confirmed: 'مؤكد',
+    late: 'متأخر — قادم',
     completed: 'مكتمل',
     cancelled: 'ملغي',
   };

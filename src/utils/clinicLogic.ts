@@ -45,6 +45,9 @@ export interface ValidationErrors {
 
 // Strict RBAC Matrix (Owner = Super Admin, Admin = Clinic Operations Admin, Receptionist, Therapist)
 export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
+  // The read-only Overview dashboard is available to every authenticated role.
+  // This is an additive screen allowance; all existing screen rules below are unchanged.
+  if (screen === 'overview') return true;
   if (role === 'owner' || role === 'admin') return true;
   if (role === 'receptionist') {
     return (
@@ -263,12 +266,14 @@ export function computeReceptionSummary(
 }
 
 const APPOINTMENT_PRIORITY: Record<AppointmentStatus, number> = {
-  waiting: 0,
-  'checked-in': 1,
-  'in-session': 2,
-  scheduled: 3,
-  completed: 4,
-  cancelled: 5,
+  late: 0,
+  waiting: 1,
+  'checked-in': 2,
+  'in-session': 3,
+  scheduled: 4,
+  confirmed: 5,
+  completed: 6,
+  cancelled: 7,
 };
 
 export function filterAppointments(

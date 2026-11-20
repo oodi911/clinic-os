@@ -1,5 +1,15 @@
+/**
+ * Operational appointment lifecycle.
+ *
+ * `confirmed` and `late` are explicit reception decisions; they are never
+ * inferred from a colour. Time-based presentation (e.g. an unconfirmed or
+ * confirmed appointment whose start time has passed) is derived by
+ * `utils/appointmentStatus.ts` without rewriting stored records.
+ */
 export type AppointmentStatus =
   | 'scheduled'
+  | 'confirmed'
+  | 'late'
   | 'checked-in'
   | 'waiting'
   | 'in-session'
@@ -30,6 +40,7 @@ export type UserRole = 'owner' | 'admin' | 'receptionist' | 'therapist';
 export type CurrencyCode = 'EGP' | 'USD';
 
 export type ScreenId =
+  | 'overview'
   | 'reception'
   | 'appointments'
   | 'patients'

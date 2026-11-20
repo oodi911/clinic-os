@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" role="img" aria-label="Abstract physiotherapy rehabilitation room">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F4FAF8"/>
+      <stop offset="0.55" stop-color="#E6F4F2"/>
+      <stop offset="1" stop-color="#DCEBE8"/>
+    </linearGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#168C83" stop-opacity="0.08"/>
+      <stop offset="0.5" stop-color="#168C83" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#168C83" stop-opacity="0.08"/>
+    </linearGradient>
+    <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
+      <path d="M64 0H0V64" fill="none" stroke="#168C83" stroke-opacity="0.055" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1600" height="1000" fill="url(#bg)"/>
+  <rect width="1600" height="1000" fill="url(#grid)"/>
+
+  <!-- Wall panels -->
+  <g fill="none" stroke="url(#line)" stroke-width="2">
+    <rect x="90" y="110" width="380" height="250" rx="24"/>
+    <rect x="500" y="110" width="380" height="250" rx="24"/>
+    <rect x="910" y="110" width="380" height="250" rx="24"/>
+    <path d="M90 210h380M500 210h380M910 210h380"/>
+    <path d="M170 310c40-42 80-42 120 0s80 42 120 0"/>
+    <path d="M580 310c40-42 80-42 120 0s80 42 120 0"/>
+    <path d="M990 310c40-42 80-42 120 0s80 42 120 0"/>
+  </g>
+
+  <!-- Subtle anatomical spine motif -->
+  <g fill="none" stroke="#168C83" stroke-opacity="0.16" stroke-width="3" stroke-linecap="round">
+    <path d="M1290 140c-26 28-26 56 0 84s26 56 0 84-26 56 0 84"/>
+    <path d="M1268 162h44M1268 206h44M1268 250h44M1268 294h44M1268 338h44"/>
+    <circle cx="1290" cy="184" r="8" fill="#FFFFFF" fill-opacity="0.7"/>
+    <circle cx="1290" cy="228" r="8" fill="#FFFFFF" fill-opacity="0.7"/>
+    <circle cx="1290" cy="272" r="8" fill="#FFFFFF" fill-opacity="0.7"/>
+    <circle cx="1290" cy="316" r="8" fill="#FFFFFF" fill-opacity="0.7"/>
+  </g>
+
+  <!-- Treatment table -->
+  <g stroke="url(#line)" stroke-width="3" fill="none">
+    <rect x="220" y="540" width="520" height="92" rx="28" fill="#FFFFFF" fill-opacity="0.46"/>
+    <path d="M260 632v102M700 632v102"/>
+    <path d="M250 734h460"/>
+    <circle cx="260" cy="748" r="14" fill="#FFFFFF" fill-opacity="0.7"/>
+    <circle cx="700" cy="748" r="14" fill="#FFFFFF" fill-opacity="0.7"/>
+    <path d="M330 586h300"/>
+  </g>
+
+  <!-- Parallel bars -->
+  <g stroke="#168C83" stroke-opacity="0.22" stroke-width="4" stroke-linecap="round" fill="none">
+    <path d="M180 830h620"/>
+    <path d="M180 830v-180M800 830v-180"/>
+    <path d="M180 650h620"/>
+    <path d="M250 830v-180M730 830v-180" stroke-opacity="0.12"/>
+  </g>
+
+  <!-- Exercise ball -->
+  <g>
+    <circle cx="1010" cy="690" r="118" fill="#FFFFFF" fill-opacity="0.48" stroke="#168C83" stroke-opacity="0.22" stroke-width="3"/>
+    <path d="M906 648c56 34 154 34 208 0M916 742c52-40 136-40 188 0M1010 572v236" fill="none" stroke="#168C83" stroke-opacity="0.12" stroke-width="2"/>
+  </g>
+
+  <!-- Rehab stepper / equipment -->
+  <g fill="none" stroke="url(#line)" stroke-width="3">
+    <rect x="1160" y="620" width="260" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.42"/>
+    <rect x="1200" y="690" width="220" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.32"/>
+    <path d="M1190 654v36M1390 654v36M1230 724v46M1370 724v46"/>
+    <path d="M1160 770h260"/>
+  </g>
+
+  <!-- Plant / calm detail -->
+  <g fill="none" stroke="#168C83" stroke-opacity="0.16" stroke-width="3">
+    <path d="M1450 830v-120M1450 770c-38-8-58-32-62-70 38 4 58 28 62 70ZM1450 740c36-8 56-30 60-66-36 4-56 26-60 66Z"/>
+    <path d="M1410 830h80l-10 70h-60z" fill="#FFFFFF" fill-opacity="0.4"/>
+  </g>
+
+  <!-- Floor horizon -->
+  <path d="M0 836h1600" stroke="#168C83" stroke-opacity="0.10" stroke-width="2"/>
+</svg>

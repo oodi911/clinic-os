@@ -150,7 +150,7 @@ export function TopHeader({
   return (
     <header
       data-testid="clinic-top-header"
-      className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 sm:gap-3 border-b border-[#E4EAE6] bg-white px-2.5 sm:px-4 lg:px-6 dark:border-[#36504A] dark:bg-[#213633]"
+      className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 sm:gap-3 border-b border-line bg-surface px-2.5 sm:px-4 lg:px-6 shadow-card"
     >
       {/* Start: Mobile Drawer Trigger + Brand Compact + Global Patient Search */}
       <div className="flex flex-1 items-center gap-2 min-w-0">
@@ -184,7 +184,7 @@ export function TopHeader({
               'Search patient, ID, or diagnosis...',
               'ابحث عن مريض، رقم ملف، أو تشخيص...'
             )}
-            className="typo-control h-9 w-full rounded-lg border border-[#E4EAE6] bg-white ps-9 pe-14 text-[#202B2A] placeholder:text-[#64748B] transition-shadow focus:border-[#168C83] focus:outline-none focus:shadow-[0_0_0_3px_rgba(22,140,131,0.15)] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4] dark:placeholder:text-[#B3C3BD] dark:focus:border-[#75C5B4]"
+            className="typo-control h-9 w-full rounded-control border border-line bg-surface ps-9 pe-14 text-ink placeholder:text-ink-muted transition-shadow focus:border-primary focus:outline-none focus:shadow-[0_0_0_3px_rgba(22,140,131,0.15)] dark:focus:border-accent-text"
           />
           {searchQuery ? (
             <button

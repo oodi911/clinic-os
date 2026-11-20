@@ -77,6 +77,8 @@ import {
   createPendingOperation,
   deriveConnectivityStatus,
 } from './utils/syncEngine';
+import type { MoveFeedback } from './utils/appointmentCalendar';
+import { canManageAppointmentFlow } from './utils/appointmentStatus';
 import {
   atomicFinancialCommit,
   bootstrapClinicDatabase,
@@ -107,6 +109,7 @@ import { AppLocale, SCREEN_TITLES_BY_LOCALE } from './i18n/translations';
 import { AuthGate } from './components/AuthGate';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
+import { OverviewView } from './components/OverviewView';
 import { MetricTiles } from './components/MetricTiles';
 import { ReceptionBoard } from './components/ReceptionBoard';
 import {
@@ -160,7 +163,11 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
 
-  const [activeScreen, setActiveScreen] = useState<ScreenId>('reception');
+  const [activeScreen, setActiveScreen] = useState<ScreenId>('overview');
+  /** Appointment to open in the calendar detail view after an Overview deep link. */
+  const [focusedAppointmentId, setFocusedAppointmentId] = useState<string | null>(
+    null
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'all'>(
     'all'
@@ -356,11 +363,12 @@ export default function App() {
   const runSync = useCallback(
     async (opsOverride?: PendingSyncOperation[]) => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return;
+        return null;
       }
-      if (!authSession || syncInFlightRef.current) return;
+      if (!authSession || syncInFlightRef.current) return null;
       syncInFlightRef.current = true;
       setIsSyncing(true);
+      let syncResult: Awaited<ReturnType<typeof syncPendingOperations>> | null = null;
       try {
         const targetOps = opsOverride ?? pendingOpsRef.current;
         const result = await syncPendingOperations(
@@ -368,6 +376,7 @@ export default function App() {
           authSession.user.id,
           targetOps
         );
+        syncResult = result;
         pendingOpsRef.current = result.operations;
         setPendingOperations(result.operations);
         if (result.errorMessage) {
@@ -385,6 +394,7 @@ export default function App() {
         syncInFlightRef.current = false;
         setIsSyncing(false);
       }
+      return syncResult;
     },
     [applyServerSnapshot, authSession, captureTechnicalIssue]
   );
@@ -482,7 +492,7 @@ export default function App() {
             : []
         );
         if (!canAccessScreen(session.user.role, activeScreen)) {
-          setActiveScreen('reception');
+          setActiveScreen('overview');
         }
         if (typeof navigator === 'undefined' || navigator.onLine) {
           await applyServerSnapshot(session.user.role);
@@ -554,7 +564,7 @@ export default function App() {
 
   useEffect(() => {
     if (authSession && !canAccessScreen(authSession.user.role, activeScreen)) {
-      setActiveScreen('reception');
+      setActiveScreen('overview');
     }
   }, [authSession, activeScreen]);
 
@@ -587,7 +597,7 @@ export default function App() {
     );
     setAuthSession(session);
     if (!canAccessScreen(session.user.role, activeScreen)) {
-      setActiveScreen('reception');
+      setActiveScreen('overview');
     }
     await applyServerSnapshot(session.user.role);
     if (
@@ -604,7 +614,7 @@ export default function App() {
     await logoutSession(deviceIdRef.current);
     setAuthSession(null);
     setActiveAccountId(null);
-    setActiveScreen('reception');
+    setActiveScreen('overview');
     setPatients([]);
     setTherapists([]);
     setPlans([]);
@@ -663,9 +673,19 @@ export default function App() {
         await putPendingOperation(op).catch(() => {});
       }
 
-      if (syncNow && (typeof navigator === 'undefined' || navigator.onLine)) {
-        await runSync(nextOps);
-      }
+      const syncResult =
+        syncNow && (typeof navigator === 'undefined' || navigator.onLine)
+          ? await runSync(nextOps)
+          : null;
+      const createdIds = new Set(createdOps.map((op) => op.operationId));
+      return syncResult
+        ? syncResult.operationOutcomes
+            .filter((outcome) => createdIds.has(outcome.operationId))
+            .map((outcome) => ({
+              status: outcome.status,
+              error: outcome.error,
+            }))
+        : createdOps.map(() => ({ status: 'queued' as const }));
     },
     [currentUser?.role, runSync]
   );
@@ -947,71 +967,92 @@ export default function App() {
     );
   };
 
-  const handleRescheduleAppointment = (
+  const handleRescheduleAppointment = async (
     apptId: string,
     updates: {
       date: string;
       startHour: number;
+      durationMinutes?: number;
       therapistId: string;
       room: TreatmentRoom;
       visitType: VisitType;
     }
-  ) => {
+  ): Promise<MoveFeedback> => {
     const existingAppt = appointments.find((a) => a.id === apptId);
-    const updatedAppt = existingAppt ? { ...existingAppt, ...updates } : null;
+    if (!existingAppt) return { status: 'error', error: 'Appointment not found.' };
+    const originalSessions = sessions.filter((s) => s.appointmentId === apptId);
+    const updatedAppt = { ...existingAppt, ...updates };
 
+    const updatedSessions: TreatmentSession[] = originalSessions.map((s) => ({
+      ...s,
+      date: updates.date,
+      startTime: formatHourTime(updates.startHour),
+      therapistId: updates.therapistId,
+      room: updates.room,
+      visitType: updates.visitType,
+    }));
+
+    // Optimistic update; the authoritative result is the server push outcome.
     setAppointments((prev) =>
       prev.map((a) => (a.id === apptId ? { ...a, ...updates } : a))
     );
-    if (updatedAppt) {
-      void putEntityRecord(STORES.APPOINTMENTS, updatedAppt);
+    void putEntityRecord(STORES.APPOINTMENTS, updatedAppt);
+    setSessions((prev) =>
+      prev.map((s) => updatedSessions.find((next) => next.id === s.id) ?? s)
+    );
+    for (const session of updatedSessions) {
+      void putEntityRecord(STORES.TREATMENT_SESSIONS, session);
     }
 
-    const updatedSessions: TreatmentSession[] = [];
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.appointmentId !== apptId) return s;
-        const nextSess: TreatmentSession = {
-          ...s,
-          date: updates.date,
-          startTime: formatHourTime(updates.startHour),
-          therapistId: updates.therapistId,
-          room: updates.room,
-          visitType: updates.visitType,
-        };
-        updatedSessions.push(nextSess);
-        void putEntityRecord(STORES.TREATMENT_SESSIONS, nextSess);
-        return nextSess;
-      })
-    );
-
-    if (updatedAppt) {
-      void recordAuditAndOutbox(
+    const outcomes = await recordAuditAndOutbox(
+      {
+        actor: currentUser?.displayName ?? 'Reception Desk',
+        entityType: 'appointment',
+        entityId: apptId,
+        action: 'update',
+        summary: `Rescheduled appointment ${apptId.slice(0, 12)} to ${
+          updates.date
+        } ${formatHourTime(updates.startHour)} (${updates.room})`,
+      },
+      [
         {
-          actor: currentUser?.displayName ?? 'Reception Desk',
           entityType: 'appointment',
           entityId: apptId,
-          action: 'update',
-          summary: `Rescheduled appointment ${apptId.slice(0, 12)} to ${
-            updates.date
-          } ${formatHourTime(updates.startHour)} (${updates.room})`,
+          operationType: 'update',
+          payload: { appointment: updatedAppt },
         },
-        [
-          {
-            entityType: 'appointment',
-            entityId: apptId,
-            operationType: 'update',
-            payload: { appointment: updatedAppt },
-          },
-          ...updatedSessions.map((s) => ({
-            entityType: 'treatment_session' as const,
-            entityId: s.id,
-            operationType: 'update' as const,
-            payload: { session: s },
-          })),
-        ]
+        ...updatedSessions.map((s) => ({
+          entityType: 'treatment_session' as const,
+          entityId: s.id,
+          operationType: 'update' as const,
+          payload: { session: s },
+        })),
+      ]
+    );
+
+    const outcome = outcomes[0] ?? { status: 'queued' as const };
+    const rejected =
+      outcome.status === 'conflict' ||
+      outcome.status === 'rejected' ||
+      outcome.status === 'error';
+
+    // The server did not accept the move. Restore the original appointment and
+    // linked sessions locally so the UI never shows an unconfirmed change.
+    // The conflicting operation stays in the outbox for explicit resolution.
+    if (rejected) {
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === apptId ? existingAppt : a))
       );
+      void putEntityRecord(STORES.APPOINTMENTS, existingAppt);
+      setSessions((prev) =>
+        prev.map((s) => originalSessions.find((original) => original.id === s.id) ?? s)
+      );
+      for (const original of originalSessions) {
+        void putEntityRecord(STORES.TREATMENT_SESSIONS, original);
+      }
     }
+
+    return outcome;
   };
 
   const handleUpdateAppointmentStatus = (
@@ -1063,8 +1104,14 @@ export default function App() {
       return;
     }
 
+    // Reception confirmation/lateness are operational states; the clinical
+    // session remains scheduled until the patient is actually checked in.
     const mappedSessionStatus: TreatmentSession['status'] =
-      status === 'waiting' ? 'checked-in' : status;
+      status === 'waiting'
+        ? 'checked-in'
+        : status === 'confirmed' || status === 'late'
+          ? 'scheduled'
+          : status;
 
     const nowTime = new Date().toTimeString().slice(0, 5);
     const updatedSessions: TreatmentSession[] = [];
@@ -1221,10 +1268,26 @@ export default function App() {
         description: `Blocked unauthorized navigation to '${screen}' by role '${currentRole}'`,
         errorCode: 'ERR_RBAC_NAVIGATION',
       });
-      setActiveScreen('reception');
+      setActiveScreen('overview');
       return;
     }
+    setFocusedAppointmentId(null);
     setActiveScreen(screen);
+  };
+
+  const handleOpenAppointment = (appointmentId: string) => {
+    if (!canAccessScreen(currentRole, 'appointments')) {
+      captureTechnicalIssue({
+        category: 'Auth',
+        severity: 'Medium',
+        module: 'Overview.onOpenAppointment',
+        description: `Blocked unauthorized appointment access by role '${currentRole}'`,
+        errorCode: 'ERR_RBAC_NAVIGATION',
+      });
+      return;
+    }
+    setFocusedAppointmentId(appointmentId);
+    setActiveScreen('appointments');
   };
 
   const handleOpenSessionWorkspace = (sessionId?: string) => {
@@ -3437,7 +3500,7 @@ export default function App() {
 
   return (
     <I18nProvider locale={locale} setLocale={setLocale}>
-      <div className="flex min-h-screen bg-[#F7F9F7] text-[#202B2A] dark:bg-[#172927] dark:text-[#F2F7F4]">
+      <div className="flex min-h-screen bg-canvas text-ink">
         <Sidebar
           activeScreen={activeScreen}
           onSelectScreen={handleSelectScreen}
@@ -3475,12 +3538,13 @@ export default function App() {
             onOpenSyncDrawer={() => setSyncDrawerOpen(true)}
           />
 
-          <main className={`flex-1 min-w-0 p-4 lg:p-6 ${activeScreen === 'reception' ? 'space-y-5' : 'space-y-6'}`}>
+          <main className="min-w-0 flex-1 p-4 lg:p-6">
+            <div className="mx-auto w-full max-w-[1600px] space-y-5">
             {/* Multi-device Conflict Banner */}
             {conflictCount > 0 && (
               <div
                 role="alert"
-                className="flex flex-col gap-2 rounded-xl border border-[#F87171] bg-[#FEF2F2] px-4 py-3 typo-label text-[#991B1B] sm:flex-row sm:items-center sm:justify-between dark:border-[#F87171]/40 dark:bg-[#3B1C1D] dark:text-[#FCA5A5]"
+                className="flex flex-col gap-2 rounded-card border border-danger-line bg-danger-bg px-4 py-3 typo-label text-danger sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex items-center gap-2 font-medium">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -3493,7 +3557,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSyncDrawerOpen(true)}
-                  className="typo-btn typo-control h-8 rounded-lg bg-[#991B1B] px-3 text-white hover:bg-[#7F1D1D] self-start sm:self-auto"
+                  className="typo-btn typo-control h-8 rounded-control bg-danger px-3 text-white hover:bg-danger/90 self-start sm:self-auto dark:bg-[#991B1B]"
                 >
                   {locale === 'ar' ? 'حل التعارض' : 'Resolve Conflict'}
                 </button>
@@ -3517,29 +3581,66 @@ export default function App() {
                     ? 'ابحث عن مريض، رقم ملف، أو تشخيص...'
                     : 'Search patient, ID, or diagnosis...'
                 }
-                className="h-11 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 typo-control font-normal text-[#202B2A] placeholder:text-[#64748B] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4] dark:placeholder:text-[#B3C3BD]"
+                className="h-11 w-full rounded-control border border-line bg-surface px-3 typo-control font-normal text-ink placeholder:text-ink-muted"
               />
             </div>
 
             {/* Page Header */}
-            <div className={`flex flex-col sm:flex-row sm:items-end sm:justify-between ${activeScreen === 'reception' ? 'gap-2 border-b border-[#E4EAE6] pb-4 dark:border-[#36504A]' : 'gap-1'}`}>
+            <div className={`flex flex-col sm:flex-row sm:items-end sm:justify-between ${activeScreen === 'reception' ? 'gap-2 border-b border-line pb-4' : 'gap-1'}`}>
               <div>
-                <h1 className="typo-page-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h1 className="typo-page-title text-ink">
                   {screenHeader.title}
                 </h1>
-                <p className="typo-body text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-body text-ink-muted">
                   {screenHeader.subtitle}
                 </p>
               </div>
-              <div className={`typo-helper text-[#64748B] dark:text-[#B3C3BD] ${activeScreen === 'reception' ? 'inline-flex w-fit items-center gap-2 rounded-md border border-[#E4EAE6] bg-white px-3 py-2 dark:border-[#36504A] dark:bg-[#213633]' : ''}`}>
+              <div className={`typo-helper text-ink-muted ${activeScreen === 'reception' ? 'inline-flex w-fit items-center gap-2 rounded-control border border-line bg-surface px-3 py-2' : ''}`}>
                 {activeScreen === 'reception' && (
-                  <CalendarDays className="h-4 w-4 shrink-0 text-[#168C83] dark:text-[#75C5B4]" aria-hidden="true" />
+                  <CalendarDays className="h-4 w-4 shrink-0 text-accent-text" aria-hidden="true" />
                 )}
                 <span className="font-mono-data ltr-isolate">{TODAY_DATE}</span>
               </div>
             </div>
 
             {/* Module Views */}
+            {activeScreen === 'overview' && (
+              <OverviewView
+                role={currentRole}
+                currentUser={currentUser}
+                patients={patients}
+                therapists={therapists}
+                plans={plans}
+                sessions={sessions}
+                appointments={appointments}
+                invoices={invoices}
+                transactions={transactions}
+                custodyAccounts={custodyAccounts}
+                handovers={handovers}
+                auditLogs={auditLogs}
+                technicalIssues={technicalIssues}
+                summary={summary}
+                connectivityStatus={connectivityStatus}
+                pendingSyncCount={pendingSyncCount}
+                conflictCount={conflictCount}
+                liveStatus={liveStatus}
+                onNavigate={handleSelectScreen}
+                onQuickRegister={() =>
+                  setRegisterModal({ open: true, mode: 'quick' })
+                }
+                onWalkIn={() =>
+                  setRegisterModal({ open: true, mode: 'walk-in' })
+                }
+                onOpenSession={handleOpenSessionWorkspace}
+                onJumpToPatient={handleJumpToPatient}
+                onChangeLiveStatus={handleChangeLiveStatus}
+                onOpenAppointment={handleOpenAppointment}
+                onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
+                canOpenCashier={canAccessCashier(currentRole)}
+                onOpenCashier={handleOpenCashier}
+              />
+            )}
+
             {activeScreen === 'reception' && (
               <div className="space-y-5">
                 <MetricTiles summary={summary} />
@@ -3563,6 +3664,7 @@ export default function App() {
                   onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
                   onOpenPatientEmr={handleJumpToPatient}
                   onOpenSessionWorkspace={handleOpenSessionWorkspace}
+                  canManageFlow={canManageAppointmentFlow(currentRole)}
                   canOpenCashier={canAccessCashier(currentRole)}
                   onOpenCashier={handleOpenCashier}
                   onUpdateTherapistStatus={handleUpdateTherapistStatus}
@@ -3579,13 +3681,17 @@ export default function App() {
 
             {activeScreen === 'appointments' && (
               <AppointmentsView
+                role={currentRole}
+                currentUser={currentUser}
                 appointments={appointments}
                 patients={patients}
                 therapists={therapists}
                 plans={plans}
+                isOnline={isOnline}
                 onBookAppointment={handleBookAppointment}
                 onRescheduleAppointment={handleRescheduleAppointment}
                 onUpdateStatus={handleUpdateAppointmentStatus}
+                focusedAppointmentId={focusedAppointmentId}
               />
             )}
 
@@ -3741,6 +3847,7 @@ export default function App() {
                   onUpdateIssue={handleUpdateTechnicalIssue}
                 />
               )}
+            </div>
           </main>
         </div>
 

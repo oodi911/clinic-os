@@ -1,132 +1,724 @@
-import React, { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   AlertTriangle,
+  CalendarDays,
   CalendarPlus,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
-  Home,
-  RefreshCw,
+  Info,
+  MoveRight,
   X,
 } from 'lucide-react';
-import {
+import type {
   Appointment,
   AppointmentStatus,
+  AuthUser,
   Patient,
   Therapist,
   TreatmentPlan,
   TreatmentRoom,
+  UserRole,
   VisitType,
 } from '../types/clinic';
-import { WEEK_DAYS } from '../data/clinicSeed';
-import { detectAppointmentConflict, formatHourTime } from '../utils/clinicLogic';
+import { TODAY_DATE, WEEK_DAYS } from '../data/clinicSeed';
+import {
+  detectAppointmentConflict,
+  formatHourTime,
+} from '../utils/clinicLogic';
 import { createEntityId } from '../utils/syncEngine';
-import { StatusBadge } from './StatusBadge';
+import {
+  CLINIC_DAY_END_HOUR,
+  CLINIC_DAY_START_HOUR,
+  CALENDAR_HOUR_HEIGHT,
+  CALENDAR_SLOT_MINUTES,
+  durationToHeight,
+  formatCalendarRangeLabel,
+  getCalendarDates,
+  hourToMinutes,
+  hourToOffset,
+  parseIsoDate,
+  shiftCalendarDate,
+  type CalendarView,
+} from '../utils/calendar';
+import {
+  readCalendarPreference,
+  writeCalendarPreference,
+} from '../utils/calendarPreferences';
+import {
+  ALLOWED_RESCHEDULE_DURATIONS,
+  appointmentMoveUpdates,
+  summarizeMoveFeedback,
+  validateAppointmentMove,
+  type AppointmentMoveTarget,
+  type MoveFeedback,
+  type MoveFeedbackMessage,
+} from '../utils/appointmentCalendar';
+import {
+  APPOINTMENT_TONE_CLASSES,
+  canManageAppointmentFlow,
+  getAppointmentTone,
+  getOperationalNow,
+  isAppointmentMovable,
+} from '../utils/appointmentStatus';
 import { useI18n } from '../i18n/I18nContext';
 import {
-  getTherapistStatusHelper,
+  translateAppointmentStatus,
   translatePackageName,
   translateRoom,
   translateTherapistLiveStatus,
+  translateVisitType,
   translateWeekDay,
 } from '../i18n/translations';
+import {
+  Button,
+  Card,
+  CONTROL_CLASSES,
+  EmptyState,
+  Field,
+  IconButton,
+  Modal,
+  SelectField,
+  StatusPill,
+  TabButton,
+} from './ui';
+import { StatusBadge } from './StatusBadge';
 
 interface AppointmentsViewProps {
+  role: UserRole;
+  currentUser: AuthUser | null;
   appointments: Appointment[];
   patients: Patient[];
   therapists: Therapist[];
   plans: TreatmentPlan[];
+  isOnline: boolean;
   onBookAppointment: (appt: Appointment) => void;
   onRescheduleAppointment: (
     apptId: string,
     updates: {
       date: string;
       startHour: number;
+      durationMinutes?: number;
       therapistId: string;
       room: TreatmentRoom;
       visitType: VisitType;
     }
-  ) => void;
+  ) => Promise<MoveFeedback>;
   onUpdateStatus: (apptId: string, status: AppointmentStatus) => void;
+  /** Optional deep link from the role Overview into the detail view. */
+  focusedAppointmentId?: string | null;
 }
 
-const TIME_SLOTS = [8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 13, 13.5, 14, 14.5, 15, 16];
-const ROOM_COLUMNS: TreatmentRoom[] = ['Room 1', 'Room 2', 'Home Visit'];
+type StatusFilter = AppointmentStatus | 'all';
+type RoomFilter = TreatmentRoom | 'all';
+type VisitFilter = VisitType | 'all';
+
+interface DragState {
+  appointmentId: string;
+  originStartHour: number;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  started: boolean;
+  preview: { date: string; startHour: number } | null;
+}
+
+const TIME_SLOTS = Array.from(
+  { length: (CLINIC_DAY_END_HOUR - CLINIC_DAY_START_HOUR) * 2 },
+  (_, index) => CLINIC_DAY_START_HOUR + index / 2
+);
+const ROOM_OPTIONS: TreatmentRoom[] = ['Room 1', 'Room 2'];
+
+const STATUS_OPTIONS: AppointmentStatus[] = [
+  'scheduled',
+  'confirmed',
+  'late',
+  'checked-in',
+  'waiting',
+  'in-session',
+  'completed',
+  'cancelled',
+];
+
+function compose(...parts: Array<string | false | null | undefined>): string {
+  return parts.filter(Boolean).join(' ');
+}
+
+/** Simple lane allocation so overlapping blocks never cover each other. */
+function layoutAppointments(items: Appointment[]) {
+  const laneEnds: number[] = [];
+  return items
+    .slice()
+    .sort((a, b) => a.startHour - b.startHour)
+    .map((appointment) => {
+      const start = appointment.startHour;
+      let lane = laneEnds.findIndex((end) => end <= start);
+      if (lane === -1) {
+        lane = laneEnds.length;
+        laneEnds.push(0);
+      }
+      laneEnds[lane] = start + appointment.durationMinutes / 60;
+      return { appointment, lane };
+    });
+}
+
+function toolbarSelectClass(): string {
+  return compose(CONTROL_CLASSES, 'h-9 w-auto px-2.5');
+}
 
 export function AppointmentsView({
+  role,
+  currentUser,
   appointments,
   patients,
   therapists,
   plans,
+  isOnline,
   onBookAppointment,
   onRescheduleAppointment,
   onUpdateStatus,
+  focusedAppointmentId,
 }: AppointmentsViewProps) {
   const { locale, tx } = useI18n();
-  const [calendarMode, setCalendarMode] = useState<'daily' | 'weekly'>('daily');
-  const [selectedDate, setSelectedDate] = useState(WEEK_DAYS[0].date);
-  const [therapistFilter, setTherapistFilter] = useState<string>('all');
+  const clinicNow = useMemo(() => getOperationalNow(TODAY_DATE), []);
+  const [savedCalendarPreference] = useState(() => readCalendarPreference());
+  const [view, setView] = useState<CalendarView>(savedCalendarPreference.view);
+  const [anchorDate, setAnchorDate] = useState(savedCalendarPreference.anchorDate);
+  const [therapistFilter, setTherapistFilter] = useState('all');
+  const [roomFilter, setRoomFilter] = useState<RoomFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [visitFilter, setVisitFilter] = useState<VisitFilter>('all');
 
-  const [bookModalOpen, setBookModalOpen] = useState(false);
-  const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(
-    null
-  );
-
-  const [form, setForm] = useState({
+  const [bookOpen, setBookOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [feedback, setFeedback] = useState<MoveFeedbackMessage | null>(null);
+  const [bookError, setBookError] = useState<string | null>(null);
+  const [bookForm, setBookForm] = useState({
     patientId: patients[0]?.id ?? '',
     therapistId: therapists[0]?.id ?? '',
     treatmentPlanId: '',
-    date: WEEK_DAYS[0].date,
-    startHour: '13',
+    date: TODAY_DATE,
+    startHour: '9',
     durationMinutes: '45',
     visitType: 'In-Clinic' as VisitType,
     room: 'Room 1' as TreatmentRoom,
     reason: '',
   });
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const [rescheduleForm, setRescheduleForm] = useState({
-    date: WEEK_DAYS[0].date,
-    startHour: '14',
+  const [editForm, setEditForm] = useState({
+    date: TODAY_DATE,
+    startHour: '9',
+    durationMinutes: '45',
     therapistId: therapists[0]?.id ?? '',
-    visitType: 'In-Clinic' as VisitType,
     room: 'Room 1' as TreatmentRoom,
+    visitType: 'In-Clinic' as VisitType,
   });
-  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const suppressClickRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const patientsById = Object.fromEntries(patients.map((p) => [p.id, p]));
-  const therapistsById = Object.fromEntries(therapists.map((t) => [t.id, t]));
+  useEffect(() => {
+    if (focusedAppointmentId) setSelectedId(focusedAppointmentId);
+  }, [focusedAppointmentId]);
 
-  const visibleAppointments = appointments.filter((a) => {
-    if (a.status === 'cancelled') return false;
-    if (therapistFilter !== 'all' && a.therapistId !== therapistFilter)
-      return false;
-    if (calendarMode === 'daily' && a.date !== selectedDate) return false;
-    return true;
-  });
+  // UI-only preference: never touches appointment records or sync operations.
+  useEffect(() => {
+    writeCalendarPreference({ view, anchorDate });
+  }, [view, anchorDate]);
 
+  const patientsById = useMemo(
+    () => Object.fromEntries(patients.map((patient) => [patient.id, patient])),
+    [patients]
+  );
+  const therapistsById = useMemo(
+    () => Object.fromEntries(therapists.map((therapist) => [therapist.id, therapist])),
+    [therapists]
+  );
+
+  const scopedAppointments = useMemo(() => {
+    if (role !== 'therapist') return appointments;
+    const therapistId = currentUser?.therapistId;
+    if (!therapistId) return [];
+    return appointments.filter((a) => a.therapistId === therapistId);
+  }, [appointments, currentUser?.therapistId, role]);
+
+  const visibleAppointments = useMemo(
+    () =>
+      scopedAppointments.filter((appointment) => {
+        if (therapistFilter !== 'all' && appointment.therapistId !== therapistFilter)
+          return false;
+        if (roomFilter !== 'all' && appointment.room !== roomFilter) return false;
+        if (statusFilter !== 'all' && appointment.status !== statusFilter)
+          return false;
+        if (visitFilter !== 'all' && appointment.visitType !== visitFilter)
+          return false;
+        return true;
+      }),
+    [scopedAppointments, therapistFilter, roomFilter, statusFilter, visitFilter]
+  );
+
+  const days = useMemo(
+    () => getCalendarDates(view, anchorDate),
+    [view, anchorDate]
+  );
+  const selectedAppointment =
+    scopedAppointments.find((appointment) => appointment.id === selectedId) ?? null;
+
+  const canMoveAppointment = useCallback(
+    (appointment: Appointment) =>
+      isAppointmentMovable(appointment.status) &&
+      (role !== 'therapist' ||
+        (Boolean(currentUser?.therapistId) &&
+          appointment.therapistId === currentUser?.therapistId)),
+    [currentUser?.therapistId, role]
+  );
+
+  const submitMove = useCallback(
+    async (appointment: Appointment, preview: { date: string; startHour: number }) => {
+      const target: AppointmentMoveTarget = {
+        date: preview.date,
+        startHour: preview.startHour,
+        durationMinutes: appointment.durationMinutes,
+        therapistId: appointment.therapistId,
+        room: appointment.room,
+        visitType: appointment.visitType,
+      };
+      const validation = validateAppointmentMove({
+        appointmentId: appointment.id,
+        role,
+        currentUser,
+        appointments: scopedAppointments,
+        therapists,
+        target,
+        locale,
+      });
+      if (!validation.ok || !validation.target) {
+        setFeedback({
+          ok: false,
+          status: validation.reason === 'CONFLICT' ? 'conflict' : 'rejected',
+          message: validation.message ?? tx('Invalid move.', 'نقل غير صالح.'),
+        });
+        return;
+      }
+
+      setSubmitting(true);
+      setFeedback({
+        ok: true,
+        status: 'queued',
+        message: tx('Checking with the clinic server…', 'جارٍ التحقق مع خادم العيادة…'),
+      });
+      try {
+        const outcome = await onRescheduleAppointment(
+          appointment.id,
+          appointmentMoveUpdates(validation.target)
+        );
+        setFeedback(summarizeMoveFeedback([outcome], locale));
+      } catch {
+        setFeedback({
+          ok: false,
+          status: 'error',
+          message: tx('Move could not be submitted.', 'تعذر إرسال النقل.'),
+        });
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [currentUser, locale, onRescheduleAppointment, role, scopedAppointments, therapists, tx]
+  );
+
+  const updateDrag = (next: DragState | null) => {
+    dragRef.current = next;
+    setDrag(next);
+  };
+
+  useEffect(() => {
+    if (!drag) return undefined;
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      const distance = Math.hypot(
+        event.clientX - current.startX,
+        event.clientY - current.startY
+      );
+      if (!current.started && distance < 6) return;
+
+      // Appointment cards are siblings of the drop cells in the time grid, so
+      // the topmost element can be a card. Inspect the whole stack to find the
+      // underlying drop cell, including when dropping onto an occupied slot.
+      const cell = document
+        .elementsFromPoint(event.clientX, event.clientY)
+        .find((element): element is HTMLElement =>
+          element instanceof HTMLElement && Boolean(element.dataset.dropDate)
+        );
+      if (!cell?.dataset.dropDate) return;
+      const date = cell.dataset.dropDate;
+      const hour = cell.dataset.dropHour;
+      const startHour = hour !== undefined ? Number(hour) : current.originStartHour;
+      if (!Number.isFinite(startHour)) return;
+      updateDrag({
+        ...current,
+        started: true,
+        preview: { date, startHour },
+      });
+    };
+
+    const handlePointerEnd = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      const appointment = scopedAppointments.find(
+        (item) => item.id === current.appointmentId
+      );
+      updateDrag(null);
+      if (!appointment) return;
+      if (current.started && current.preview) {
+        suppressClickRef.current = true;
+        void submitMove(appointment, current.preview);
+      } else {
+        setSelectedId(appointment.id);
+      }
+    };
+
+    // A cancelled touch/pointer gesture must not commit a pending move.
+    const handlePointerCancel = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      updateDrag(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+    };
+  }, [Boolean(drag), scopedAppointments, submitMove]);
+
+  const onBlockPointerDown = (
+    event: ReactPointerEvent<HTMLElement>,
+    appointment: Appointment
+  ) => {
+    if (event.button !== 0) return;
+    if (!canMoveAppointment(appointment)) {
+      setSelectedId(appointment.id);
+      return;
+    }
+    event.preventDefault();
+    updateDrag({
+      appointmentId: appointment.id,
+      originStartHour: appointment.startHour,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      started: false,
+      preview: null,
+    });
+  };
+
+  const renderBlock = (
+    appointment: Appointment,
+    lane: number,
+    laneCount: number
+  ) => {
+    const patient = patientsById[appointment.patientId];
+    const therapist = therapistsById[appointment.therapistId];
+    const moving = drag?.appointmentId === appointment.id && drag.started;
+    const height = Math.max(
+      durationToHeight(appointment.durationMinutes, CALENDAR_HOUR_HEIGHT),
+      36
+    );
+    const width = `calc(${100 / laneCount}% - 4px)`;
+    const left = `calc(${lane * (100 / laneCount)}% + 2px)`;
+    const tone = APPOINTMENT_TONE_CLASSES[getAppointmentTone(appointment, clinicNow)];
+    const patientName = patient?.name ?? tx('Patient', 'مريض');
+    const roomLabel = translateRoom(appointment.room, locale);
+    const therapistName = therapist?.name ?? '—';
+
+    return (
+      <button
+        key={appointment.id}
+        type="button"
+        onPointerDown={(event) => onBlockPointerDown(event, appointment)}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          setSelectedId(appointment.id);
+        }}
+        aria-label={`${patientName}, ${roomLabel}, ${therapistName}, ${formatHourTime(
+          appointment.startHour
+        )}`}
+        className={compose(
+          'absolute z-10 overflow-hidden rounded-control border px-1.5 py-0.5 text-start',
+          'text-[10px] leading-[12px] shadow-card transition-opacity touch-none',
+          tone,
+          moving ? 'pointer-events-none opacity-40' : 'cursor-grab active:cursor-grabbing',
+          drag && !moving ? 'pointer-events-none opacity-70' : ''
+        )}
+        style={{ top: hourToOffset(appointment.startHour), height, left, width }}
+      >
+        <span className="block truncate font-semibold">{patientName}</span>
+        <span className="block truncate opacity-90">{roomLabel}</span>
+        <span className="block truncate opacity-80">{therapistName}</span>
+      </button>
+    );
+  };
+
+  const renderTimeGrid = () => {
+    const laneLayout = days.map((day) =>
+      layoutAppointments(
+        visibleAppointments.filter((appointment) => appointment.date === day)
+      )
+    );
+    const laneCounts = laneLayout.map((items) =>
+      Math.max(items.reduce((max, item) => Math.max(max, item.lane + 1), 0), 1)
+    );
+    const gridHeight =
+      (CLINIC_DAY_END_HOUR - CLINIC_DAY_START_HOUR) * CALENDAR_HOUR_HEIGHT;
+
+    return (
+      <Card className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <div
+            className="min-w-[720px]"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `64px repeat(${days.length}, minmax(170px, 1fr))`,
+            }}
+          >
+            <div className="sticky top-0 z-20 border-b border-line bg-canvas" />
+            {days.map((day) => (
+              <div
+                key={day}
+                className="border-b border-s border-line bg-surface px-2 py-2 text-center"
+              >
+                <p className="typo-label font-mono-data ltr-isolate text-ink">
+                  {day}
+                </p>
+                <p className="typo-helper text-ink-muted">
+                  {day === TODAY_DATE
+                    ? tx('Today', 'اليوم')
+                    : translateWeekDay(
+                        { date: day, label: day, shortDay: day },
+                        locale
+                      ).shortDay}
+                </p>
+              </div>
+            ))}
+
+            <div className="relative" style={{ height: gridHeight }}>
+              {TIME_SLOTS.map((hour) => (
+                <span
+                  key={hour}
+                  className="absolute inset-x-0 text-end typo-helper font-mono-data ltr-isolate text-ink-muted"
+                  style={{ top: hourToOffset(hour) - 8 }}
+                >
+                  {formatHourTime(hour)}
+                </span>
+              ))}
+            </div>
+
+            {days.map((day, dayIndex) => (
+              <div
+                key={day}
+                className="relative border-s border-line bg-surface"
+                style={{ height: gridHeight }}
+              >
+                {TIME_SLOTS.map((hour) => (
+                  <div
+                    key={hour}
+                    data-drop-date={day}
+                    data-drop-hour={hour}
+                    className="absolute inset-x-0 border-b border-line/70"
+                    style={{
+                      top: hourToOffset(hour),
+                      height: CALENDAR_SLOT_MINUTES * (CALENDAR_HOUR_HEIGHT / 60),
+                    }}
+                  />
+                ))}
+                {laneLayout[dayIndex].map(({ appointment, lane }) =>
+                  renderBlock(appointment, lane, laneCounts[dayIndex])
+                )}
+                {drag?.started && drag.preview?.date === day ? (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-1 z-20 rounded-control border-2 border-dashed border-primary bg-primary/10 typo-helper text-accent-text"
+                    style={{
+                      top: hourToOffset(drag.preview.startHour),
+                      height: Math.max(
+                        durationToHeight(
+                          scopedAppointments.find((a) => a.id === drag.appointmentId)
+                            ?.durationMinutes ?? 30,
+                          CALENDAR_HOUR_HEIGHT
+                        ),
+                        36
+                      ),
+                    }}
+                  >
+                    <span className="font-mono-data ltr-isolate">
+                      {formatHourTime(drag.preview.startHour)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      </Card>
+    );
+  };
+
+  const renderMonthGrid = () => {
+    const firstWeekday = parseIsoDate(days[0]).getUTCDay();
+    const leadingBlanks = (firstWeekday - 6 + 7) % 7;
+    const weekdayNames = Array.from({ length: 7 }, (_, index) => {
+      const date = parseIsoDate(days[0]);
+      date.setUTCDate(date.getUTCDate() - leadingBlanks + index);
+      return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', {
+        weekday: 'short',
+        timeZone: 'UTC',
+      }).format(date);
+    });
+
+    return (
+      <Card className="overflow-hidden">
+        <div className="grid grid-cols-7 border-b border-line bg-canvas">
+          {weekdayNames.map((name, index) => (
+            <div key={`${name}-${index}`} className="p-2 text-center typo-label text-ink-muted">
+              {name}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-px bg-line">
+          {Array.from({ length: leadingBlanks }, (_, index) => (
+            <div key={`blank-${index}`} className="min-h-24 bg-canvas" />
+          ))}
+          {days.map((day) => {
+            const dayAppointments = visibleAppointments.filter(
+              (appointment) => appointment.date === day
+            );
+            return (
+              <div
+                key={day}
+                data-drop-date={day}
+                className="min-h-24 bg-surface p-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="typo-helper font-mono-data ltr-isolate text-ink">
+                    {day.slice(-2)}
+                  </span>
+                  {day === TODAY_DATE ? (
+                    <span className="typo-helper text-accent-text">
+                      {tx('Today', 'اليوم')}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="mt-1 space-y-1">
+                  {dayAppointments.slice(0, 3).map((appointment) => {
+                    const patientName =
+                      patientsById[appointment.patientId]?.name ??
+                      tx('Patient', 'مريض');
+                    const roomLabel = translateRoom(appointment.room, locale);
+                    const therapistName =
+                      therapistsById[appointment.therapistId]?.name ?? '—';
+                    return (
+                      <button
+                        key={appointment.id}
+                        type="button"
+                        onPointerDown={(event) => onBlockPointerDown(event, appointment)}
+                        aria-label={`${patientName}, ${roomLabel}, ${therapistName}, ${formatHourTime(
+                          appointment.startHour
+                        )}`}
+                        className={compose(
+                          'block w-full rounded-control border px-1 py-0.5 text-start text-[10px] leading-[12px] touch-none',
+                          APPOINTMENT_TONE_CLASSES[
+                            getAppointmentTone(appointment, clinicNow)
+                          ],
+                          drag?.appointmentId === appointment.id && drag.started
+                            ? 'pointer-events-none opacity-40'
+                            : ''
+                        )}
+                      >
+                        <span className="block truncate font-semibold">{patientName}</span>
+                        <span className="block truncate opacity-90">{roomLabel}</span>
+                        <span className="block truncate opacity-80">{therapistName}</span>
+                      </button>
+                    );
+                  })}
+                  {dayAppointments.length > 3 ? (
+                    <span className="typo-helper text-ink-muted">
+                      +{dayAppointments.length - 3} {tx('more', 'أخرى')}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    );
+  };
+
+  const patientPlans = plans.filter((plan) => plan.patientId === bookForm.patientId);
+  const bookTherapist = therapistsById[bookForm.therapistId];
   const effectiveBookRoom: TreatmentRoom =
-    form.visitType === 'Home Visit' ? 'Home Visit' : form.room;
-
-  const selectedBookTherapist = therapistsById[form.therapistId];
-
-  const liveConflict = detectAppointmentConflict(
+    bookForm.visitType === 'Home Visit' ? 'Home Visit' : bookForm.room;
+  const bookConflict = detectAppointmentConflict(
     appointments,
     {
-      date: form.date,
-      startHour: Number(form.startHour),
-      durationMinutes: Number(form.durationMinutes),
-      therapistId: form.therapistId,
+      date: bookForm.date,
+      startHour: Number(bookForm.startHour),
+      durationMinutes: Number(bookForm.durationMinutes),
+      therapistId: bookForm.therapistId,
       room: effectiveBookRoom,
-      visitType: form.visitType,
+      visitType: bookForm.visitType,
     },
     undefined,
     locale,
-    selectedBookTherapist?.status
+    bookTherapist?.status
   );
+  const editAppointment = selectedAppointment;
+  const editValidation = editAppointment && editOpen
+    ? validateAppointmentMove({
+        appointmentId: editAppointment.id,
+        role,
+        currentUser,
+        appointments: scopedAppointments,
+        therapists,
+        target: {
+          date: editForm.date,
+          startHour: Number(editForm.startHour),
+          durationMinutes: Number(editForm.durationMinutes),
+          therapistId: editForm.therapistId,
+          room:
+            editForm.visitType === 'Home Visit'
+              ? 'Home Visit'
+              : editForm.room === 'Home Visit'
+                ? 'Room 1'
+                : editForm.room,
+          visitType: editForm.visitType,
+        },
+        locale,
+      })
+    : null;
 
-  const handleBookSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.patientId || !form.therapistId || !form.reason.trim()) {
-      setFormError(
+  function openBookModal() {
+    setBookForm((current) => ({ ...current, date: anchorDate }));
+    setBookError(null);
+    setBookOpen(true);
+  }
+
+  function handleBookSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!bookForm.patientId || !bookForm.therapistId || !bookForm.reason.trim()) {
+      setBookError(
         tx(
           'Patient, therapist, and session reason are required.',
           'المريض والأخصائي وسبب الجلسة حقول مطلوبة.'
@@ -134,835 +726,735 @@ export function AppointmentsView({
       );
       return;
     }
-    if (liveConflict.hasConflict) {
-      setFormError(liveConflict.message);
+    if (bookConflict.hasConflict) {
+      setBookError(bookConflict.message ?? tx('Scheduling conflict.', 'تعارض في الجدول.'));
       return;
     }
-
     onBookAppointment({
       id: createEntityId('appt'),
-      patientId: form.patientId,
-      therapistId: form.therapistId,
-      treatmentPlanId: form.treatmentPlanId || undefined,
-      date: form.date,
-      startHour: Number(form.startHour),
-      durationMinutes: Number(form.durationMinutes),
-      visitType: form.visitType,
+      patientId: bookForm.patientId,
+      therapistId: bookForm.therapistId,
+      treatmentPlanId: bookForm.treatmentPlanId || undefined,
+      date: bookForm.date,
+      startHour: Number(bookForm.startHour),
+      durationMinutes: Number(bookForm.durationMinutes),
+      visitType: bookForm.visitType,
       room: effectiveBookRoom,
       status: 'scheduled',
-      reason: form.reason.trim(),
+      reason: bookForm.reason.trim(),
     });
-    setBookModalOpen(false);
-    setFormError(null);
-    setForm({ ...form, reason: '' });
-  };
+    setBookOpen(false);
+    setBookError(null);
+    setBookForm((current) => ({ ...current, reason: '' }));
+  }
 
-  const openReschedule = (appt: Appointment) => {
-    setRescheduleTarget(appt);
-    setRescheduleForm({
-      date: appt.date,
-      startHour: String(appt.startHour),
-      therapistId: appt.therapistId,
-      visitType: appt.visitType,
-      room: appt.room,
+  function openEdit() {
+    if (!selectedAppointment) return;
+    setEditForm({
+      date: selectedAppointment.date,
+      startHour: String(selectedAppointment.startHour),
+      durationMinutes: String(selectedAppointment.durationMinutes),
+      therapistId: selectedAppointment.therapistId,
+      room: selectedAppointment.room,
+      visitType: selectedAppointment.visitType,
     });
-    setRescheduleError(null);
-  };
+    setFeedback(null);
+    setEditOpen(true);
+  }
 
-  const selectedRescheduleTherapist = therapistsById[rescheduleForm.therapistId];
-  const liveRescheduleConflict = rescheduleTarget
-    ? detectAppointmentConflict(
-        appointments,
-        {
-          date: rescheduleForm.date,
-          startHour: Number(rescheduleForm.startHour),
-          durationMinutes: rescheduleTarget.durationMinutes,
-          therapistId: rescheduleForm.therapistId,
-          room:
-            rescheduleForm.visitType === 'Home Visit'
-              ? 'Home Visit'
-              : rescheduleForm.room === 'Home Visit'
-                ? 'Room 1'
-                : rescheduleForm.room,
-          visitType: rescheduleForm.visitType,
-        },
-        rescheduleTarget.id,
-        locale,
-        selectedRescheduleTherapist?.status
-      )
-    : null;
-
-  const handleRescheduleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rescheduleTarget) return;
-
-    const nextRoom: TreatmentRoom =
-      rescheduleForm.visitType === 'Home Visit'
-        ? 'Home Visit'
-        : rescheduleForm.room === 'Home Visit'
-          ? 'Room 1'
-          : rescheduleForm.room;
-
-    const conflict = detectAppointmentConflict(
-      appointments,
-      {
-        date: rescheduleForm.date,
-        startHour: Number(rescheduleForm.startHour),
-        durationMinutes: rescheduleTarget.durationMinutes,
-        therapistId: rescheduleForm.therapistId,
-        room: nextRoom,
-        visitType: rescheduleForm.visitType,
-      },
-      rescheduleTarget.id,
-      locale,
-      selectedRescheduleTherapist?.status
-    );
-
-    if (conflict.hasConflict) {
-      setRescheduleError(conflict.message);
+  async function handleEditSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editAppointment) return;
+    if (!editValidation?.ok || !editValidation.target) {
+      setFeedback({
+        ok: false,
+        status: editValidation?.reason === 'CONFLICT' ? 'conflict' : 'rejected',
+        message:
+          editValidation?.message ?? tx('Invalid appointment change.', 'تغيير غير صالح.'),
+      });
       return;
     }
-
-    onRescheduleAppointment(rescheduleTarget.id, {
-      date: rescheduleForm.date,
-      startHour: Number(rescheduleForm.startHour),
-      therapistId: rescheduleForm.therapistId,
-      room: nextRoom,
-      visitType: rescheduleForm.visitType,
-    });
-    setRescheduleTarget(null);
-  };
-
-  const patientPlans = plans.filter((pl) => pl.patientId === form.patientId);
+    setSubmitting(true);
+    try {
+      const outcome = await onRescheduleAppointment(
+        editAppointment.id,
+        appointmentMoveUpdates(editValidation.target)
+      );
+      const summary = summarizeMoveFeedback([outcome], locale);
+      setFeedback(summary);
+      if (summary.ok) setEditOpen(false);
+    } catch {
+      setFeedback({
+        ok: false,
+        status: 'error',
+        message: tx('Change could not be submitted.', 'تعذر إرسال التغيير.'),
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Scheduling Toolbar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-[#E4EAE6] bg-white p-4 lg:flex-row lg:items-center lg:justify-between dark:border-[#36504A] dark:bg-[#213633]">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Daily / Weekly Switch */}
-          <div className="flex items-center rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927]">
-            <button
-              type="button"
-              onClick={() => setCalendarMode('daily')}
-              className={`typo-btn typo-label rounded-md px-3 py-1.5 transition-colors ${
-                calendarMode === 'daily'
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
-              }`}
+    <div className="space-y-4">
+      <Card>
+        <div className="flex flex-col gap-3 p-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="flex items-center rounded-control border border-line bg-canvas p-1"
+              role="tablist"
+              aria-label={tx('Calendar view', 'عرض التقويم')}
             >
-              {tx('Daily Calendar', 'التقويم اليومي')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCalendarMode('weekly')}
-              className={`typo-btn typo-label rounded-md px-3 py-1.5 transition-colors ${
-                calendarMode === 'weekly'
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
-              }`}
-            >
-              {tx('Weekly Calendar', 'التقويم الأسبوعي')}
-            </button>
+              {(['day', 'week', 'month'] as CalendarView[]).map((mode) => (
+                <TabButton
+                  key={mode}
+                  active={view === mode}
+                  onClick={() => setView(mode)}
+                >
+                  {mode === 'day'
+                    ? tx('Day', 'يوم')
+                    : mode === 'week'
+                      ? tx('Week', 'أسبوع')
+                      : tx('Month', 'شهر')}
+                </TabButton>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <IconButton
+                label={tx('Previous period', 'الفترة السابقة')}
+                size="sm"
+                variant="secondary"
+                onClick={() => setAnchorDate(shiftCalendarDate(view, anchorDate, -1))}
+              >
+                {locale === 'ar' ? (
+                  <ChevronRight className="h-4 w-4" />
+                ) : (
+                  <ChevronLeft className="h-4 w-4" />
+                )}
+              </IconButton>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setAnchorDate(TODAY_DATE)}
+              >
+                {tx('Today', 'اليوم')}
+              </Button>
+              <IconButton
+                label={tx('Next period', 'الفترة التالية')}
+                size="sm"
+                variant="secondary"
+                onClick={() => setAnchorDate(shiftCalendarDate(view, anchorDate, 1))}
+              >
+                {locale === 'ar' ? (
+                  <ChevronLeft className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
+              </IconButton>
+            </div>
+
+            <label className="flex items-center gap-2 typo-label text-ink-muted">
+              <CalendarDays className="h-4 w-4" aria-hidden="true" />
+              <input
+                type="date"
+                aria-label={tx('Selected date', 'التاريخ المحدد')}
+                value={anchorDate}
+                onChange={(event) => setAnchorDate(event.target.value || TODAY_DATE)}
+                className={compose(toolbarSelectClass(), 'font-mono-data ltr-isolate')}
+              />
+            </label>
           </div>
 
-          {calendarMode === 'daily' && (
-            <select
-              aria-label={tx('Select schedule date', 'اختر تاريخ الجدول')}
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="typo-control h-10 rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
-            >
-              {WEEK_DAYS.map((d) => (
-                <option key={d.date} value={d.date}>
-                  {translateWeekDay(d, locale).label}
-                </option>
-              ))}
-            </select>
-          )}
+          <Button size="md" onClick={openBookModal} iconLeft={<CalendarPlus className="h-4 w-4" />}>
+            {tx('Book Appointment', 'حجز موعد')}
+          </Button>
+        </div>
 
+        <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
+          <span className="typo-helper text-ink-muted">
+            {formatCalendarRangeLabel(view, anchorDate, locale)}
+          </span>
+          <span className="typo-helper text-accent-text">·</span>
           <select
             aria-label={tx('Filter by therapist', 'تصفية حسب الأخصائي')}
             value={therapistFilter}
-            onChange={(e) => setTherapistFilter(e.target.value)}
-            className="typo-control h-10 rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+            onChange={(event) => setTherapistFilter(event.target.value)}
+            className={toolbarSelectClass()}
           >
             <option value="all">{tx('All Therapists', 'جميع الأخصائيين')}</option>
-            {therapists.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
+            {therapists.map((therapist) => (
+              <option key={therapist.id} value={therapist.id}>
+                {therapist.name}
               </option>
             ))}
           </select>
+          <select
+            aria-label={tx('Filter by room', 'تصفية حسب الغرفة')}
+            value={roomFilter}
+            onChange={(event) => setRoomFilter(event.target.value as RoomFilter)}
+            className={toolbarSelectClass()}
+          >
+            <option value="all">{tx('All Rooms', 'كل الغرف')}</option>
+            {(['Room 1', 'Room 2', 'Home Visit'] as TreatmentRoom[]).map((room) => (
+              <option key={room} value={room}>
+                {translateRoom(room, locale)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label={tx('Filter by status', 'تصفية حسب الحالة')}
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+            className={toolbarSelectClass()}
+          >
+            <option value="all">{tx('All Statuses', 'كل الحالات')}</option>
+            {STATUS_OPTIONS.map((status) => (
+              <option key={status} value={status}>
+                {translateAppointmentStatus(status, locale)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label={tx('Filter by visit type', 'تصفية حسب نوع الزيارة')}
+            value={visitFilter}
+            onChange={(event) => setVisitFilter(event.target.value as VisitFilter)}
+            className={toolbarSelectClass()}
+          >
+            <option value="all">{tx('All Visits', 'كل الزيارات')}</option>
+            <option value="In-Clinic">{tx('In-Clinic', 'داخل العيادة')}</option>
+            <option value="Home Visit">{tx('Home Visit', 'زيارة منزلية')}</option>
+          </select>
+          {!isOnline ? (
+            <StatusPill
+              tone="warning"
+              label={tx('Offline — changes will queue', 'بدون اتصال — ستُوضع التغييرات في الانتظار')}
+              dot
+            />
+          ) : null}
         </div>
+      </Card>
 
-        <button
-          type="button"
-          onClick={() => {
-            setForm({
-              ...form,
-              date: selectedDate,
-            });
-            setFormError(null);
-            setBookModalOpen(true);
-          }}
-          className="typo-btn typo-control inline-flex h-10 items-center gap-2 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] whitespace-nowrap shrink-0"
-        >
-          <CalendarPlus className="h-4 w-4" />
-          <span>{tx('Book Appointment', 'حجز موعد')}</span>
-        </button>
+      <div
+        aria-label={tx('Appointment status legend', 'دليل حالات المواعيد')}
+        className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 typo-helper text-ink-muted"
+      >
+        {(
+          [
+            ['blue', tx('Blue — awaiting confirmation', 'أزرق — بانتظار التأكيد')],
+            ['green', tx('Green — confirmed', 'أخضر — مؤكد')],
+            ['yellow', tx('Yellow — arriving late', 'أصفر — متأخر وقادم')],
+            ['red', tx('Red — start passed, not arrived', 'أحمر — مر الوقت ولم يحضر')],
+            ['gray', tx('Dark gray — cancelled', 'رمادي داكن — ملغي')],
+          ] as const
+        ).map(([tone, label]) => (
+          <span key={tone} className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={compose('h-2.5 w-2.5 rounded-sm border', APPOINTMENT_TONE_CLASSES[tone])}
+            />
+            {label}
+          </span>
+        ))}
       </div>
 
-      {/* Daily View: Two Treatment Rooms + Home Visits */}
-      {calendarMode === 'daily' ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {ROOM_COLUMNS.map((roomCol) => {
-            const roomAppts = visibleAppointments
-              .filter((a) => a.room === roomCol)
-              .sort((a, b) => a.startHour - b.startHour);
-            const roomLabel = translateRoom(roomCol, locale);
-
-            return (
-              <section
-                key={roomCol}
-                aria-label={tx(`${roomCol} schedule`, `جدول ${roomLabel}`)}
-                className="rounded-xl border border-[#E4EAE6] bg-white dark:border-[#36504A] dark:bg-[#213633] flex flex-col"
-              >
-                <div className="flex items-center justify-between border-b border-[#E4EAE6] px-4 py-3.5 dark:border-[#36504A]">
-                  <div className="flex items-center gap-2">
-                    {roomCol === 'Home Visit' && (
-                      <Home className="h-4 w-4 text-[#168C83] dark:text-[#75C5B4]" />
-                    )}
-                    <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
-                      {roomLabel}
-                    </h2>
-                  </div>
-                  <span className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
-                    {tx(`${roomAppts.length} booked`, `${roomAppts.length} محجوز`)}
-                  </span>
-                </div>
-
-                <div className="p-3 space-y-3 flex-1">
-                  {roomAppts.length === 0 ? (
-                    <div className="typo-helper rounded-lg border border-dashed border-[#E4EAE6] p-6 text-center text-[#64748B] dark:border-[#36504A] dark:text-[#B3C3BD]">
-                      {tx(
-                        `No appointments scheduled in ${roomCol} for this day.`,
-                        `لا توجد مواعيد مجدولة في ${roomLabel} لهذا اليوم.`
-                      )}
-                    </div>
-                  ) : (
-                    roomAppts.map((appt) => {
-                      const pat = patientsById[appt.patientId];
-                      const ther = therapistsById[appt.therapistId];
-                      return (
-                        <article
-                          key={appt.id}
-                          className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 space-y-2.5 dark:border-[#36504A] dark:bg-[#172927]"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="typo-label inline-flex items-center gap-1 font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
-                              <Clock className="h-3.5 w-3.5 text-[#168C83] dark:text-[#75C5B4]" />
-                              <span className="ltr-isolate">{formatHourTime(appt.startHour)}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{appt.durationMinutes}{tx('m', ' د')}</span>
-                            </span>
-                            <StatusBadge status={appt.status} />
-                          </div>
-
-                          <div>
-                            <p className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
-                              {pat?.name ?? tx('Patient', 'مريض')}
-                            </p>
-                            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
-                              {appt.reason}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E4EAE6] dark:border-[#36504A]">
-                            <span className="typo-label text-[#202B2A] dark:text-[#F2F7F4] truncate">
-                              {ther?.name}
-                            </span>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {appt.status !== 'completed' && (
-                                <button
-                                  type="button"
-                                  onClick={() => openReschedule(appt)}
-                                  className="typo-btn typo-label inline-flex items-center gap-1 rounded border border-[#E4EAE6] bg-white px-2.5 py-1 text-[#202B2A] hover:bg-[#E8F0E8] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                                >
-                                  <RefreshCw className="h-3 w-3" />
-                                  <span>{tx('Reschedule', 'إعادة جدولة')}</span>
-                                </button>
-                              )}
-                              {appt.status === 'scheduled' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onUpdateStatus(appt.id, 'checked-in')
-                                  }
-                                  className="typo-btn typo-label rounded bg-[#168C83] px-2.5 py-1 text-white hover:bg-[#176B67]"
-                                >
-                                  {tx('Check In', 'تسجيل الحضور')}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })
-                  )}
-                </div>
-              </section>
-            );
-          })}
+      {feedback ? (
+        <div
+          role="status"
+          className={compose(
+            'flex items-start gap-2 rounded-card border px-3 py-2.5 typo-label',
+            feedback.ok
+              ? 'border-success-line bg-success-bg text-success'
+              : 'border-danger-line bg-danger-bg text-danger'
+          )}
+        >
+          {feedback.ok ? (
+            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{feedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label={tx('Dismiss message', 'إخفاء الرسالة')}
+            className="ms-auto"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
-      ) : (
-        /* Weekly View */
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
-          {WEEK_DAYS.map((day) => {
-            const dayAppts = visibleAppointments
-              .filter((a) => a.date === day.date)
-              .sort((a, b) => a.startHour - b.startHour);
+      ) : null}
 
-            return (
-              <section
-                key={day.date}
-                className="rounded-xl border border-[#E4EAE6] bg-white dark:border-[#36504A] dark:bg-[#213633]"
+      {role === 'therapist' && !currentUser?.therapistId ? (
+        <EmptyState
+          icon={<Info className="h-5 w-5" />}
+          title={tx('No therapist profile linked', 'لا يوجد ملف أخصائي مرتبط')}
+          description={tx(
+            'Your personal schedule will appear once this account is linked.',
+            'سيظهر جدولك الشخصي بعد ربط هذا الحساب.'
+          )}
+        />
+      ) : visibleAppointments.length === 0 ? (
+        <EmptyState
+          icon={<CalendarDays className="h-5 w-5" />}
+          title={tx('No appointments in this view', 'لا توجد مواعيد في هذا العرض')}
+          description={tx(
+            'Adjust the filters or choose another date.',
+            'عدّل عوامل التصفية أو اختر تاريخاً آخر.'
+          )}
+        />
+      ) : view === 'month' ? (
+        renderMonthGrid()
+      ) : (
+        renderTimeGrid()
+      )}
+
+      <p className="typo-helper text-ink-muted">
+        {tx(
+          'Drag an appointment to another day or time to review the move. Moves are validated and confirmed by the clinic server; conflicts are never overwritten silently.',
+          'اسحب الموعد إلى يوم أو وقت آخر لمراجعة النقل. يتم التحقق من النقل وتأكيده بواسطة خادم العيادة، ولا تُكتب المواعيد المتعارضة دون موافقة صريحة.'
+        )}
+      </p>
+
+      <Modal
+        open={bookOpen}
+        onClose={() => setBookOpen(false)}
+        titleId="calendar-book-title"
+        size="lg"
+        closeOnBackdrop
+      >
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+          <h2 id="calendar-book-title" className="typo-section-title text-ink">
+            {tx('Book Physiotherapy Appointment', 'حجز موعد علاج طبيعي')}
+          </h2>
+          <IconButton
+            label={tx('Close booking dialog', 'إغلاق نافذة الحجز')}
+            size="sm"
+            onClick={() => setBookOpen(false)}
+          >
+            <X className="h-4 w-4" />
+          </IconButton>
+        </div>
+        <form onSubmit={handleBookSubmit} className="space-y-4 p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              id="book-patient"
+              label={tx('Patient', 'المريض')}
+              value={bookForm.patientId}
+              onChange={(event) =>
+                setBookForm({
+                  ...bookForm,
+                  patientId: event.target.value,
+                  treatmentPlanId: '',
+                })
+              }
+            >
+              {patients.map((patient) => (
+                <option key={patient.id} value={patient.id}>
+                  {patient.name} ({patient.patientCode})
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              id="book-therapist"
+              label={tx('Physiotherapist', 'أخصائي العلاج الطبيعي')}
+              value={bookForm.therapistId}
+              onChange={(event) =>
+                setBookForm({ ...bookForm, therapistId: event.target.value })
+              }
+            >
+              {therapists.map((therapist) => (
+                <option key={therapist.id} value={therapist.id}>
+                  {therapist.name} — {translateTherapistLiveStatus(therapist.status, locale)}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+
+          {patientPlans.length > 0 ? (
+            <SelectField
+              id="book-plan"
+              label={tx('Link to Active Treatment Plan (Optional)', 'الربط بخطة علاج نشطة (اختياري)')}
+              value={bookForm.treatmentPlanId}
+              onChange={(event) =>
+                setBookForm({ ...bookForm, treatmentPlanId: event.target.value })
+              }
+            >
+              <option value="">{tx('Standalone visit', 'زيارة مستقلة')}</option>
+              {patientPlans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.title} ({translatePackageName(plan.packageName, locale)})
+                </option>
+              ))}
+            </SelectField>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <SelectField
+              id="book-date"
+              label={tx('Date', 'التاريخ')}
+              value={bookForm.date}
+              onChange={(event) => setBookForm({ ...bookForm, date: event.target.value })}
+            >
+              {WEEK_DAYS.map((day) => (
+                <option key={day.date} value={day.date}>
+                  {translateWeekDay(day, locale).label}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              id="book-time"
+              label={tx('Start Time', 'وقت البدء')}
+              value={bookForm.startHour}
+              onChange={(event) =>
+                setBookForm({ ...bookForm, startHour: event.target.value })
+              }
+            >
+              {TIME_SLOTS.map((hour) => (
+                <option key={hour} value={hour}>
+                  {formatHourTime(hour)}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              id="book-duration"
+              label={tx('Duration', 'المدة')}
+              value={bookForm.durationMinutes}
+              onChange={(event) =>
+                setBookForm({ ...bookForm, durationMinutes: event.target.value })
+              }
+            >
+              {ALLOWED_RESCHEDULE_DURATIONS.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes} {tx('min', 'دقيقة')}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              id="book-visit"
+              label={tx('Visit Type', 'نوع الزيارة')}
+              value={bookForm.visitType}
+              onChange={(event) =>
+                setBookForm({
+                  ...bookForm,
+                  visitType: event.target.value as VisitType,
+                })
+              }
+            >
+              <option value="In-Clinic">{tx('In-Clinic Treatment', 'علاج داخل العيادة')}</option>
+              <option value="Home Visit">{tx('Home Visit', 'زيارة منزلية')}</option>
+            </SelectField>
+            {bookForm.visitType === 'In-Clinic' ? (
+              <SelectField
+                id="book-room"
+                label={tx('Treatment Room', 'غرفة العلاج')}
+                value={bookForm.room}
+                onChange={(event) =>
+                  setBookForm({ ...bookForm, room: event.target.value as TreatmentRoom })
+                }
               >
-                <div className="border-b border-[#E4EAE6] px-3.5 py-3 dark:border-[#36504A]">
-                  <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
-                    {translateWeekDay(day, locale).shortDay}
-                  </h3>
-                  <p className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
-                    {tx(`${dayAppts.length} sessions`, `${dayAppts.length} جلسات`)}
+                {ROOM_OPTIONS.map((room) => (
+                  <option key={room} value={room}>
+                    {translateRoom(room, locale)}
+                  </option>
+                ))}
+              </SelectField>
+            ) : null}
+          </div>
+
+          <Field
+            id="book-reason"
+            label={tx('Treatment Focus / Session Description', 'محور العلاج / وصف الجلسة')}
+            error={bookError}
+          >
+            <input
+              id="book-reason"
+              type="text"
+              value={bookForm.reason}
+              onChange={(event) => {
+                setBookForm({ ...bookForm, reason: event.target.value });
+                if (bookError) setBookError(null);
+              }}
+              className={compose(CONTROL_CLASSES, 'h-10')}
+            />
+          </Field>
+
+          {bookConflict.hasConflict ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-card border border-danger-line bg-danger-bg px-3 py-2 typo-label text-danger"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {tx('Scheduling conflict:', 'تعارض في الجدول:')} {bookConflict.message}
+            </div>
+          ) : null}
+
+          <div className="flex justify-end gap-2 border-t border-line pt-3">
+            <Button variant="secondary" onClick={() => setBookOpen(false)}>
+              {tx('Cancel', 'إلغاء')}
+            </Button>
+            <Button type="submit" disabled={bookConflict.hasConflict}>
+              {tx('Confirm Appointment', 'تأكيد الموعد')}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(selectedAppointment) && !editOpen}
+        onClose={() => setSelectedId(null)}
+        titleId="appointment-details-title"
+        size="md"
+        closeOnBackdrop
+      >
+        {selectedAppointment ? (
+          <>
+            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
+              <div>
+                <h2 id="appointment-details-title" className="typo-section-title text-ink">
+                  {tx('Appointment Details', 'تفاصيل الموعد')}
+                </h2>
+                <p className="typo-helper text-ink-muted">
+                  {selectedAppointment.date} ·{' '}
+                  <span className="font-mono-data ltr-isolate">
+                    {formatHourTime(selectedAppointment.startHour)}
+                  </span>
+                </p>
+              </div>
+              <IconButton
+                label={tx('Close details', 'إغلاق التفاصيل')}
+                size="sm"
+                onClick={() => setSelectedId(null)}
+              >
+                <X className="h-4 w-4" />
+              </IconButton>
+            </div>
+            <div className="space-y-3 p-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Patient', 'المريض')}</p>
+                  <p className="typo-control text-ink">
+                    {patientsById[selectedAppointment.patientId]?.name ?? '—'}
                   </p>
                 </div>
-                <div className="p-2.5 space-y-2">
-                  {dayAppts.length === 0 ? (
-                    <p className="typo-helper py-6 text-center text-[#64748B] dark:text-[#B3C3BD]">
-                      {tx('Open schedule', 'جدول متاح')}
-                    </p>
-                  ) : (
-                    dayAppts.map((appt) => {
-                      const pat = patientsById[appt.patientId];
-                      const ther = therapistsById[appt.therapistId];
-                      return (
-                        <div
-                          key={appt.id}
-                          className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-2.5 space-y-1 dark:border-[#36504A] dark:bg-[#172927]"
-                        >
-                          <div className="typo-helper flex items-center justify-between">
-                            <span className="font-mono-data ltr-isolate font-semibold text-[#168C83] dark:text-[#75C5B4]">
-                              {formatHourTime(appt.startHour)}
-                            </span>
-                            <span className="font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
-                              {translateRoom(appt.room, locale)}
-                            </span>
-                          </div>
-                          <p className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4] truncate">
-                            {pat?.name}
-                          </p>
-                          <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD] truncate">
-                            {ther?.name}
-                          </p>
-                          <div className="pt-1 flex items-center justify-between">
-                            <StatusBadge status={appt.status} />
-                            {appt.status !== 'completed' && (
-                              <button
-                                type="button"
-                                onClick={() => openReschedule(appt)}
-                                className="typo-btn typo-label text-[#168C83] hover:underline dark:text-[#75C5B4]"
-                              >
-                                {tx('Move', 'نقل')}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Therapist', 'الأخصائي')}</p>
+                  <p className="typo-control text-ink">
+                    {therapistsById[selectedAppointment.therapistId]?.name ?? '—'}
+                  </p>
                 </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Room', 'الغرفة')}</p>
+                  <p className="typo-control text-ink">
+                    {translateRoom(selectedAppointment.room, locale)}
+                  </p>
+                </div>
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Visit Type', 'نوع الزيارة')}</p>
+                  <p className="typo-control text-ink">
+                    {translateVisitType(selectedAppointment.visitType, locale)}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <StatusBadge
+                  status={selectedAppointment.status}
+                  appointment={selectedAppointment}
+                  now={clinicNow}
+                />
+                <span className="typo-helper text-ink-muted">
+                  <Clock className="me-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                  {selectedAppointment.durationMinutes} {tx('min', 'دقيقة')}
+                </span>
+              </div>
+              <p className="typo-body text-ink">{selectedAppointment.reason}</p>
+              <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+                {canManageAppointmentFlow(role) &&
+                selectedAppointment.status === 'scheduled' ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      onUpdateStatus(selectedAppointment.id, 'confirmed');
+                      setSelectedId(null);
+                    }}
+                  >
+                    {tx('Confirm Appointment', 'تأكيد الموعد')}
+                  </Button>
+                ) : null}
+                {canManageAppointmentFlow(role) &&
+                (selectedAppointment.status === 'scheduled' ||
+                  selectedAppointment.status === 'confirmed') ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      onUpdateStatus(selectedAppointment.id, 'late');
+                      setSelectedId(null);
+                    }}
+                  >
+                    {tx('Mark Late', 'تسجيل تأخر')}
+                  </Button>
+                ) : null}
+                {canManageAppointmentFlow(role) &&
+                (selectedAppointment.status === 'scheduled' ||
+                  selectedAppointment.status === 'confirmed' ||
+                  selectedAppointment.status === 'late') ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      onUpdateStatus(selectedAppointment.id, 'checked-in');
+                      setSelectedId(null);
+                    }}
+                  >
+                    {tx('Check In', 'تسجيل الحضور')}
+                  </Button>
+                ) : null}
+                {canMoveAppointment(selectedAppointment) ? (
+                  <Button onClick={openEdit} iconRight={<MoveRight className="h-4 w-4" />}>
+                    {tx('Reschedule', 'إعادة جدولة')}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </>
+        ) : null}
+      </Modal>
 
-      {/* Book Appointment Modal with Conflict Detection */}
-      {bookModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/40 p-4 backdrop-blur-[8px]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="book-appt-title"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-[#183B3A]/15 bg-white shadow-[0_20px_25px_-5px_rgba(24,59,58,0.12)] dark:border-[#36504A] dark:bg-[#29423D] max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] px-6 py-4 dark:border-[#36504A]">
-              <h2
-                id="book-appt-title"
-                className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]"
-              >
-                {tx('Book Physiotherapy Appointment', 'حجز موعد علاج طبيعي')}
+      <Modal
+        open={editOpen && Boolean(editAppointment)}
+        onClose={() => setEditOpen(false)}
+        titleId="appointment-edit-title"
+        size="md"
+        closeOnBackdrop
+      >
+        {editAppointment ? (
+          <form onSubmit={handleEditSubmit}>
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+              <h2 id="appointment-edit-title" className="typo-section-title text-ink">
+                {tx('Reschedule Appointment', 'إعادة جدولة الموعد')}
               </h2>
-              <button
-                type="button"
-                onClick={() => setBookModalOpen(false)}
-                aria-label={tx('Close booking dialog', 'إغلاق نافذة الحجز')}
-                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#64748B] dark:border-[#36504A] dark:text-[#B3C3BD]"
+              <IconButton
+                label={tx('Close reschedule dialog', 'إغلاق نافذة إعادة الجدولة')}
+                size="sm"
+                onClick={() => setEditOpen(false)}
               >
                 <X className="h-4 w-4" />
-              </button>
+              </IconButton>
             </div>
-
-            <form onSubmit={handleBookSubmit} className="p-6 space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="book-patient"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Patient', 'المريض')}
-                  </label>
-                  <select
-                    id="book-patient"
-                    value={form.patientId}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        patientId: e.target.value,
-                        treatmentPlanId: '',
-                      })
+            <div className="space-y-4 p-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field id="edit-date" label={tx('New Date', 'التاريخ الجديد')}>
+                  <input
+                    id="edit-date"
+                    type="date"
+                    value={editForm.date}
+                    onChange={(event) =>
+                      setEditForm({ ...editForm, date: event.target.value })
                     }
-                    className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    {patients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.patientCode})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="book-therapist"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Physiotherapist', 'أخصائي العلاج الطبيعي')}
-                  </label>
-                  <select
-                    id="book-therapist"
-                    value={form.therapistId}
-                    onChange={(e) =>
-                      setForm({ ...form, therapistId: e.target.value })
-                    }
-                    className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    {therapists.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} — {translateTherapistLiveStatus(t.status, locale)}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedBookTherapist && (
-                    <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
-                      {getTherapistStatusHelper(selectedBookTherapist.status, locale)}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {patientPlans.length > 0 && (
-                <div>
-                  <label
-                    htmlFor="book-plan"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx(
-                      'Link to Active Treatment Plan (Optional)',
-                      'الربط بخطة علاج نشطة (اختياري)'
-                    )}
-                  </label>
-                  <select
-                    id="book-plan"
-                    value={form.treatmentPlanId}
-                    onChange={(e) =>
-                      setForm({ ...form, treatmentPlanId: e.target.value })
-                    }
-                    className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    <option value="">{tx('Standalone visit', 'زيارة مستقلة')}</option>
-                    {patientPlans.map((pl) => (
-                      <option key={pl.id} value={pl.id}>
-                        {pl.title} ({translatePackageName(pl.packageName, locale)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <div>
-                  <label
-                    htmlFor="book-date"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Date', 'التاريخ')}
-                  </label>
-                  <select
-                    id="book-date"
-                    value={form.date}
-                    onChange={(e) => setForm({ ...form, date: e.target.value })}
-                    className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    {WEEK_DAYS.map((d) => (
-                      <option key={d.date} value={d.date}>
-                        {translateWeekDay(d, locale).shortDay}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="book-time"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Start Time', 'وقت البدء')}
-                  </label>
-                  <select
-                    id="book-time"
-                    value={form.startHour}
-                    onChange={(e) =>
-                      setForm({ ...form, startHour: e.target.value })
-                    }
-                    className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    {TIME_SLOTS.map((hr) => (
-                      <option key={hr} value={hr}>
-                        {formatHourTime(hr)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="book-duration"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Duration', 'المدة')}
-                  </label>
-                  <select
-                    id="book-duration"
-                    value={form.durationMinutes}
-                    onChange={(e) =>
-                      setForm({ ...form, durationMinutes: e.target.value })
-                    }
-                    className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    <option value="30">30 {tx('min', 'دقيقة')}</option>
-                    <option value="45">45 {tx('min', 'دقيقة')}</option>
-                    <option value="60">60 {tx('min', 'دقيقة')}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="book-visit-type"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Visit Type', 'نوع الزيارة')}
-                  </label>
-                  <select
-                    id="book-visit-type"
-                    value={form.visitType}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        visitType: e.target.value as VisitType,
-                      })
-                    }
-                    className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    <option value="In-Clinic">
-                      {tx('In-Clinic Treatment', 'علاج داخل العيادة')}
-                    </option>
-                    <option value="Home Visit">
-                      {tx('Home Visit', 'زيارة منزلية')}
-                    </option>
-                  </select>
-                </div>
-
-                {form.visitType === 'In-Clinic' && (
-                  <div>
-                    <label
-                      htmlFor="book-room"
-                      className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                    >
-                      {tx('Treatment Room', 'غرفة العلاج')}
-                    </label>
-                    <select
-                      id="book-room"
-                      value={form.room}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          room: e.target.value as TreatmentRoom,
-                        })
-                      }
-                      className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                    >
-                      <option value="Room 1">{translateRoom('Room 1', locale)}</option>
-                      <option value="Room 2">{translateRoom('Room 2', locale)}</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="book-reason"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                    className={compose(CONTROL_CLASSES, 'h-10 font-mono-data ltr-isolate')}
+                  />
+                </Field>
+                <SelectField
+                  id="edit-time"
+                  label={tx('New Time', 'الوقت الجديد')}
+                  value={editForm.startHour}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, startHour: event.target.value })
+                  }
                 >
-                  {tx(
-                    'Treatment Focus / Session Description',
-                    'محور العلاج / وصف الجلسة'
-                  )}
-                </label>
-                <input
-                  id="book-reason"
-                  type="text"
-                  value={form.reason}
-                  onChange={(e) => {
-                    setForm({ ...form, reason: e.target.value });
-                    if (formError) setFormError(null);
+                  {TIME_SLOTS.map((hour) => (
+                    <option key={hour} value={hour}>
+                      {formatHourTime(hour)}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField
+                  id="edit-duration"
+                  label={tx('Duration', 'المدة')}
+                  value={editForm.durationMinutes}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, durationMinutes: event.target.value })
+                  }
+                >
+                  {ALLOWED_RESCHEDULE_DURATIONS.map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {minutes} {tx('min', 'دقيقة')}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField
+                  id="edit-therapist"
+                  label={tx('Therapist', 'الأخصائي')}
+                  value={editForm.therapistId}
+                  disabled={role === 'therapist'}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, therapistId: event.target.value })
+                  }
+                >
+                  {therapists.map((therapist) => (
+                    <option key={therapist.id} value={therapist.id}>
+                      {therapist.name}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField
+                  id="edit-room"
+                  label={tx('Room / Visit', 'الغرفة / الزيارة')}
+                  value={
+                    editForm.visitType === 'Home Visit' ? 'Home Visit' : editForm.room
+                  }
+                  onChange={(event) => {
+                    const value = event.target.value as TreatmentRoom;
+                    setEditForm({
+                      ...editForm,
+                      room: value,
+                      visitType: value === 'Home Visit' ? 'Home Visit' : 'In-Clinic',
+                    });
                   }}
-                  placeholder={tx(
-                    'e.g. Shoulder ROM mobilization — Session 4 of 12',
-                    'مثال: تحريك مفصل الكتف — الجلسة 4 من 12'
-                  )}
-                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                />
+                >
+                  {(['Room 1', 'Room 2', 'Home Visit'] as TreatmentRoom[]).map((room) => (
+                    <option key={room} value={room}>
+                      {translateRoom(room, locale)}
+                    </option>
+                  ))}
+                </SelectField>
               </div>
 
-              {liveConflict.hasConflict && (
+              {editValidation && !editValidation.ok ? (
                 <div
                   role="alert"
-                  className="typo-label flex items-center gap-2 rounded-lg border border-[#F87171] bg-[#FEF2F2] px-3 py-2.5 text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]"
+                  className="flex items-center gap-2 rounded-card border border-danger-line bg-danger-bg px-3 py-2 typo-label text-danger"
                 >
                   <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>
-                    {tx('Scheduling conflict:', 'تعارض في الجدول:')} {liveConflict.message}
-                  </span>
+                  {editValidation.message}
                 </div>
-              )}
+              ) : null}
 
-              {formError && !liveConflict.hasConflict && (
-                <p className="typo-label text-[#991B1B] dark:text-[#FCA5A5]">
-                  {formError}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-[#E4EAE6] dark:border-[#36504A]">
-                <button
-                  type="button"
-                  onClick={() => setBookModalOpen(false)}
-                  className="typo-btn typo-control h-10 rounded-lg border border-[#E4EAE6] px-4 text-[#202B2A] dark:border-[#36504A] dark:text-[#F2F7F4]"
-                >
-                  {tx('Cancel', 'إلغاء')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={liveConflict.hasConflict}
-                  className="typo-btn typo-control h-10 rounded-lg bg-[#168C83] px-5 text-white hover:bg-[#176B67] disabled:opacity-50"
-                >
-                  {tx('Confirm Appointment', 'تأكيد الموعد')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Reschedule Modal */}
-      {rescheduleTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/40 p-4 backdrop-blur-[8px]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reschedule-title"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-[#183B3A]/15 bg-white shadow-[0_20px_25px_-5px_rgba(24,59,58,0.12)] dark:border-[#36504A] dark:bg-[#29423D]">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] px-6 py-4 dark:border-[#36504A]">
-              <h2
-                id="reschedule-title"
-                className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]"
-              >
-                {tx('Reschedule', 'إعادة جدولة')} — {patientsById[rescheduleTarget.patientId]?.name}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setRescheduleTarget(null)}
-                aria-label={tx('Close reschedule dialog', 'إغلاق نافذة إعادة الجدولة')}
-                className="typo-btn flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#64748B] dark:border-[#36504A]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRescheduleSubmit} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="resch-date"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('New Date', 'التاريخ الجديد')}
-                  </label>
-                  <select
-                    id="resch-date"
-                    value={rescheduleForm.date}
-                    onChange={(e) => {
-                      setRescheduleForm({
-                        ...rescheduleForm,
-                        date: e.target.value,
-                      });
-                      setRescheduleError(null);
-                    }}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    {WEEK_DAYS.map((d) => (
-                      <option key={d.date} value={d.date}>
-                        {translateWeekDay(d, locale).shortDay}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="resch-time"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('New Time', 'الوقت الجديد')}
-                  </label>
-                  <select
-                    id="resch-time"
-                    value={rescheduleForm.startHour}
-                    onChange={(e) => {
-                      setRescheduleForm({
-                        ...rescheduleForm,
-                        startHour: e.target.value,
-                      });
-                      setRescheduleError(null);
-                    }}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    {TIME_SLOTS.map((hr) => (
-                      <option key={hr} value={hr}>
-                        {formatHourTime(hr)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="resch-therapist"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Therapist', 'الأخصائي')}
-                  </label>
-                  <select
-                    id="resch-therapist"
-                    value={rescheduleForm.therapistId}
-                    onChange={(e) => {
-                      setRescheduleForm({
-                        ...rescheduleForm,
-                        therapistId: e.target.value,
-                      });
-                      setRescheduleError(null);
-                    }}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    {therapists.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} — {translateTherapistLiveStatus(t.status, locale)}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedRescheduleTherapist && (
-                    <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
-                      {getTherapistStatusHelper(selectedRescheduleTherapist.status, locale)}
-                    </p>
+              {feedback ? (
+                <div
+                  role="status"
+                  className={compose(
+                    'typo-label',
+                    feedback.ok ? 'text-success' : 'text-danger'
                   )}
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="resch-room"
-                    className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
-                  >
-                    {tx('Room / Visit', 'الغرفة / الزيارة')}
-                  </label>
-                  <select
-                    id="resch-room"
-                    value={
-                      rescheduleForm.visitType === 'Home Visit'
-                        ? 'Home Visit'
-                        : rescheduleForm.room
-                    }
-                    onChange={(e) => {
-                      const val = e.target.value as TreatmentRoom;
-                      setRescheduleForm({
-                        ...rescheduleForm,
-                        room: val,
-                        visitType:
-                          val === 'Home Visit' ? 'Home Visit' : 'In-Clinic',
-                      });
-                      setRescheduleError(null);
-                    }}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
-                  >
-                    <option value="Room 1">{translateRoom('Room 1', locale)}</option>
-                    <option value="Room 2">{translateRoom('Room 2', locale)}</option>
-                    <option value="Home Visit">{translateRoom('Home Visit', locale)}</option>
-                  </select>
-                </div>
-              </div>
-
-              {(rescheduleError || liveRescheduleConflict?.hasConflict) && (
-                <p role="alert" className="typo-label text-[#991B1B] dark:text-[#FCA5A5]">
-                  {tx('Conflict:', 'تعارض:')}{' '}
-                  {rescheduleError ?? liveRescheduleConflict?.message}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E4EAE6] dark:border-[#36504A]">
-                <button
-                  type="button"
-                  onClick={() => setRescheduleTarget(null)}
-                  className="typo-btn typo-control h-9 rounded-lg border border-[#E4EAE6] px-3.5 text-[#202B2A] dark:border-[#36504A] dark:text-[#F2F7F4]"
                 >
+                  {feedback.message}
+                </div>
+              ) : null}
+
+              <div className="flex justify-end gap-2 border-t border-line pt-3">
+                <Button variant="secondary" onClick={() => setEditOpen(false)}>
                   {tx('Cancel', 'إلغاء')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={Boolean(liveRescheduleConflict?.hasConflict)}
-                  className="typo-btn typo-control h-9 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] disabled:opacity-50"
-                >
+                </Button>
+                <Button type="submit" disabled={submitting || !editValidation?.ok}>
                   {tx('Save New Time', 'حفظ الموعد الجديد')}
-                </button>
+                </Button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </form>
+        ) : null}
+      </Modal>
     </div>
   );
 }

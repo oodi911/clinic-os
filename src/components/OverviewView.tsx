@@ -1,0 +1,1449 @@
+import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  CalendarCheck,
+  CalendarClock,
+  CheckCircle2,
+  CircleDollarSign,
+  ClipboardList,
+  Clock,
+  FileText,
+  HardDrive,
+  RefreshCw,
+  ShieldCheck,
+  Stethoscope,
+  UserPlus,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type {
+  Appointment,
+  AppointmentStatus,
+  AuditLogEntry,
+  AuthUser,
+  CashCustodyAccount,
+  CashHandover,
+  ConnectivityStatus,
+  Invoice,
+  Patient,
+  PaymentTransaction,
+  ScreenId,
+  TechnicalIssue,
+  Therapist,
+  TherapistStatus,
+  TreatmentPlan,
+  TreatmentSession,
+  UserRole,
+} from '../types/clinic';
+import {
+  canAccessCashier,
+  canAccessFinancials,
+  canAccessTechnicalMonitoring,
+  ReceptionSummary,
+  formatHourTime,
+} from '../utils/clinicLogic';
+import {
+  APPOINTMENT_TONE_CLASSES,
+  canManageAppointmentFlow,
+  getAppointmentPresentation,
+  getAppointmentPresentationLabel,
+  getAppointmentTone,
+  getOperationalNow,
+  isAppointmentMovable,
+  type AppointmentPresentation,
+  type AppointmentTone,
+} from '../utils/appointmentStatus';
+import { buildDashboardModel } from '../utils/dashboardData';
+import { TODAY_DATE } from '../data/clinicSeed';
+import { useI18n } from '../i18n/I18nContext';
+import {
+  translateRoom,
+  translateTherapistLiveStatus,
+  translateUserRole,
+} from '../i18n/translations';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  MetricCard,
+  type MetricTone,
+  Money,
+  StatusPill,
+  Table,
+  TableBody,
+  TableCell,
+  TableEmpty,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from './ui';
+
+/**
+ * Read-only, role-aware Overview dashboards.
+ *
+ * All figures come from selectors in utils/dashboardData.ts, which only
+ * count/filter records already present in application state. No new financial,
+ * scheduling or clinical rules are introduced, and UI visibility never replaces
+ * server-side authorization.
+ */
+
+export interface OverviewViewProps {
+  role: UserRole;
+  currentUser: AuthUser;
+  patients: Patient[];
+  therapists: Therapist[];
+  plans: TreatmentPlan[];
+  sessions: TreatmentSession[];
+  appointments: Appointment[];
+  invoices: Invoice[];
+  transactions: PaymentTransaction[];
+  custodyAccounts: CashCustodyAccount[];
+  handovers: CashHandover[];
+  auditLogs: AuditLogEntry[];
+  technicalIssues: TechnicalIssue[];
+  summary: ReceptionSummary;
+  connectivityStatus: ConnectivityStatus;
+  pendingSyncCount: number;
+  conflictCount: number;
+  liveStatus: TherapistStatus;
+  onNavigate: (screen: ScreenId) => void;
+  onQuickRegister: () => void;
+  onWalkIn: () => void;
+  onOpenSession: (sessionId: string) => void;
+  onJumpToPatient: (patientId: string) => void;
+  onChangeLiveStatus: (status: TherapistStatus) => void;
+  /** Open an appointment's detail view in the calendar. */
+  onOpenAppointment: (appointmentId: string) => void;
+  /** Reception flow updates (confirm / late / arrival / check-in). */
+  onUpdateAppointmentStatus: (appointmentId: string, status: AppointmentStatus) => void;
+  /** Cashier navigation is gated by the same RBAC used throughout the app. */
+  canOpenCashier: boolean;
+  onOpenCashier: (sessionId?: string) => void;
+}
+
+interface MetricDef {
+  id: string;
+  label: ReactNode;
+  value: ReactNode;
+  hint?: ReactNode;
+  icon: LucideIcon;
+  tone?: MetricTone;
+}
+
+function MetricGrid({ items }: { items: MetricDef[] }) {
+  const { tx } = useI18n();
+  return (
+    <section
+      aria-label={tx('Overview metrics', 'مؤشرات نظرة عامة')}
+      className="grid grid-cols-2 gap-3 xl:grid-cols-4"
+    >
+      {items.map((item) => {
+        const Icon = item.icon;
+        return (
+          <MetricCard
+            key={item.id}
+            label={item.label}
+            value={item.value}
+            hint={item.hint}
+            icon={<Icon className="h-4 w-4" />}
+            tone={item.tone}
+          />
+        );
+      })}
+    </section>
+  );
+}
+
+function Panel({
+  title,
+  description,
+  action,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <Card className={className}>
+      <CardHeader className="flex-row items-center justify-between gap-2">
+        <div>
+          <CardTitle>{title}</CardTitle>
+          {description ? <CardDescription>{description}</CardDescription> : null}
+        </div>
+        {action}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
+
+function QuickActions({
+  actions,
+}: {
+  actions: Array<{ id: string; label: string; onClick: () => void }>;
+}) {
+  const { tx } = useI18n();
+  return (
+    <Panel title={tx('Quick Actions', 'إجراءات سريعة')}>
+      <div className="flex flex-wrap gap-2">
+        {actions.map((action) => (
+          <Button key={action.id} variant="secondary" size="sm" onClick={action.onClick}>
+            {action.label}
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function AppointmentTable({
+  items,
+  patientsById,
+  therapistsById,
+  showTherapist,
+  emptyLabel,
+  onOpenPatient,
+  now,
+}: {
+  items: Appointment[];
+  patientsById: Record<string, Patient>;
+  therapistsById: Record<string, Therapist>;
+  showTherapist: boolean;
+  emptyLabel: string;
+  onOpenPatient: (patientId: string) => void;
+  now: Date;
+}) {
+  const { locale, tx } = useI18n();
+  const columns = showTherapist ? 5 : 4;
+  return (
+    <Table>
+      <caption className="sr-only">
+        {tx('Appointment list', 'قائمة المواعيد')}
+      </caption>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{tx('Time', 'الوقت')}</TableHead>
+          <TableHead>{tx('Patient', 'المريض')}</TableHead>
+          {showTherapist ? (
+            <TableHead>{tx('Therapist', 'الأخصائي')}</TableHead>
+          ) : null}
+          <TableHead>{tx('Room', 'الغرفة')}</TableHead>
+          <TableHead>{tx('Status', 'الحالة')}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {items.length === 0 ? (
+          <TableEmpty colSpan={columns}>{emptyLabel}</TableEmpty>
+        ) : (
+          items.map((appt) => {
+            const patient = patientsById[appt.patientId];
+            const therapist = therapistsById[appt.therapistId];
+            return (
+              <TableRow key={appt.id}>
+                <TableCell className="font-mono-data ltr-isolate whitespace-nowrap">
+                  <span className="block">{appt.date}</span>
+                  <span className="typo-helper text-ink-muted">
+                    {formatHourTime(appt.startHour)}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPatient(appt.patientId)}
+                    className="typo-btn text-start font-medium text-accent-text hover:underline"
+                  >
+                    {patient?.name ?? tx('Patient', 'مريض')}
+                  </button>
+                  <span className="typo-helper ms-2 font-mono-data ltr-isolate text-ink-muted">
+                    {patient?.patientCode ?? ''}
+                  </span>
+                </TableCell>
+                {showTherapist ? (
+                  <TableCell className="text-ink-muted">
+                    {therapist?.name ?? '—'}
+                  </TableCell>
+                ) : null}
+                <TableCell className="whitespace-nowrap text-ink-muted">
+                  {translateRoom(appt.room, locale)}
+                </TableCell>
+                <TableCell>
+                  <StatusPill
+                    label={getAppointmentPresentationLabel(appt, now, locale)}
+                    tone={getAppointmentTone(appt, now)}
+                    dot
+                  />
+                </TableCell>
+              </TableRow>
+            );
+          })
+        )}
+      </TableBody>
+    </Table>
+  );
+}
+
+interface ReceptionFlowRowProps {
+  appt: Appointment;
+  patient?: Patient;
+  therapist?: Therapist;
+  now: Date;
+  canManageFlow: boolean;
+  onOpenPatient: (patientId: string) => void;
+  onOpenAppointment: (appointmentId: string) => void;
+  onStatusChange: (appointmentId: string, status: AppointmentStatus) => void;
+  onOpenCashier?: (sessionId?: string) => void;
+}
+
+/**
+ * One appointment in the receptionist workflow. Patient and appointment are
+ * always reachable; status buttons only appear for permitted roles and valid
+ * lifecycle transitions. The pill uses the same derived tone as the calendar.
+ */
+function ReceptionFlowRow({
+  appt,
+  patient,
+  therapist,
+  now,
+  canManageFlow,
+  onOpenPatient,
+  onOpenAppointment,
+  onStatusChange,
+  onOpenCashier,
+}: ReceptionFlowRowProps) {
+  const { locale, tx } = useI18n();
+  const presentation: AppointmentPresentation = getAppointmentPresentation(appt, now);
+  const canAdvance =
+    canManageFlow &&
+    (appt.status === 'scheduled' ||
+      appt.status === 'confirmed' ||
+      appt.status === 'late');
+
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-2 border-b border-line py-2 last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenPatient(appt.patientId)}
+            className="typo-btn text-start font-medium text-accent-text hover:underline"
+          >
+            {patient?.name ?? tx('Patient', 'مريض')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenAppointment(appt.id)}
+            className="typo-helper font-mono-data ltr-isolate text-ink-muted hover:text-accent-text hover:underline"
+            aria-label={tx('Open appointment details', 'فتح تفاصيل الموعد')}
+          >
+            {formatHourTime(appt.startHour)}
+          </button>
+          <StatusPill
+            label={getAppointmentPresentationLabel(appt, now, locale)}
+            tone={getAppointmentTone(appt, now)}
+            dot
+          />
+        </div>
+        <p className="typo-helper mt-0.5 text-ink-muted">
+          {translateRoom(appt.room, locale)} · {therapist?.name ?? '—'}
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {canManageFlow && appt.status === 'scheduled' ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onStatusChange(appt.id, 'confirmed')}
+            >
+              {tx('Confirm', 'تأكيد')}
+            </Button>
+          ) : null}
+          {canAdvance && appt.status !== 'late' ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onStatusChange(appt.id, 'late')}
+            >
+              {tx('Mark Late', 'تسجيل تأخر')}
+            </Button>
+          ) : null}
+          {canAdvance ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onStatusChange(appt.id, 'checked-in')}
+            >
+              {tx('Mark Arrived', 'تسجيل الوصول')}
+            </Button>
+          ) : null}
+          {(canAdvance || appt.status === 'checked-in') ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onStatusChange(appt.id, 'waiting')}
+            >
+              {tx('Check In', 'تسجيل الحضور')}
+            </Button>
+          ) : null}
+          {isAppointmentMovable(appt.status) ? (
+            <Button size="sm" variant="ghost" onClick={() => onOpenAppointment(appt.id)}>
+              {tx('Reschedule', 'إعادة جدولة')}
+            </Button>
+          ) : null}
+          {presentation === 'completed' && onOpenCashier && appt.sessionId ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onOpenCashier(appt.sessionId)}
+            >
+              {tx('Open Cashier', 'فتح الكاشير')}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+interface ReceptionFlowLaneProps extends Omit<ReceptionFlowRowProps, 'appt' | 'patient' | 'therapist'> {
+  title: ReactNode;
+  description?: ReactNode;
+  tone: AppointmentTone;
+  items: Appointment[];
+  patientsById: Record<string, Patient>;
+  therapistsById: Record<string, Therapist>;
+  emptyLabel: string;
+}
+
+/** A colour-coded, action-oriented lane in the receptionist workflow. */
+function ReceptionFlowLane({
+  title,
+  description,
+  tone,
+  items,
+  patientsById,
+  therapistsById,
+  emptyLabel,
+  ...rowProps
+}: ReceptionFlowLaneProps) {
+  return (
+    <Panel
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`inline-block h-2.5 w-2.5 shrink-0 rounded-sm border ${APPOINTMENT_TONE_CLASSES[tone]}`}
+          />
+          {title}
+        </span>
+      }
+      description={description}
+    >
+      {items.length === 0 ? (
+        <EmptyState title={emptyLabel} />
+      ) : (
+        <ul className="divide-line">
+          {items.map((appt) => (
+            <ReceptionFlowRow
+              key={appt.id}
+              appt={appt}
+              patient={patientsById[appt.patientId]}
+              therapist={therapistsById[appt.therapistId]}
+              {...rowProps}
+            />
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function BarStrip({
+  items,
+  emptyLabel,
+}: {
+  items: Array<{ label: string; value: number }>;
+  emptyLabel: string;
+}) {
+  if (items.every((item) => item.value === 0)) {
+    return <EmptyState title={emptyLabel} />;
+  }
+  const max = Math.max(...items.map((item) => item.value), 1);
+  return (
+    <div className="space-y-2">
+      {items.map((item) => (
+        <div key={item.label} className="grid grid-cols-[84px_1fr_40px] items-center gap-2">
+          <span className="typo-helper font-mono-data ltr-isolate text-ink-muted">
+            {item.label}
+          </span>
+          <div className="h-2 overflow-hidden rounded-full bg-canvas">
+            <div
+              className="h-full rounded-full bg-primary"
+              style={{ width: `${(item.value / max) * 100}%` }}
+            />
+          </div>
+          <span className="typo-helper text-end font-mono-data ltr-isolate text-ink">
+            {item.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function OverviewView({
+  role,
+  currentUser,
+  patients,
+  therapists,
+  plans,
+  sessions,
+  appointments,
+  invoices,
+  transactions,
+  custodyAccounts,
+  handovers,
+  auditLogs,
+  technicalIssues,
+  summary,
+  connectivityStatus,
+  pendingSyncCount,
+  conflictCount,
+  liveStatus,
+  onNavigate,
+  onQuickRegister,
+  onWalkIn,
+  onOpenSession,
+  onJumpToPatient,
+  onChangeLiveStatus,
+  onOpenAppointment,
+  onUpdateAppointmentStatus,
+  canOpenCashier,
+  onOpenCashier,
+}: OverviewViewProps) {
+  const { locale, tx } = useI18n();
+  const [selectedDate, setSelectedDate] = useState(TODAY_DATE);
+  const clinicNow = useMemo(() => getOperationalNow(TODAY_DATE), []);
+
+  const model = useMemo(
+    () =>
+      buildDashboardModel(role, {
+        todayDate: TODAY_DATE,
+        now: clinicNow,
+        currentUser,
+        patients,
+        therapists,
+        plans,
+        sessions,
+        appointments,
+        invoices,
+        transactions,
+        custodyAccounts,
+        handovers,
+        auditLogs,
+        technicalIssues,
+        pendingSyncCount,
+        conflictCount,
+      }),
+    [
+      role,
+      clinicNow,
+      currentUser,
+      patients,
+      therapists,
+      plans,
+      sessions,
+      appointments,
+      invoices,
+      transactions,
+      custodyAccounts,
+      handovers,
+      auditLogs,
+      technicalIssues,
+      pendingSyncCount,
+      conflictCount,
+    ]
+  );
+
+  const patientsById = useMemo(
+    () => Object.fromEntries(patients.map((p) => [p.id, p])),
+    [patients]
+  );
+  const therapistsById = useMemo(
+    () => Object.fromEntries(therapists.map((t) => [t.id, t])),
+    [therapists]
+  );
+
+  const selectedAppointments = useMemo(
+    () =>
+      model.appointments.today.filter(
+        (a) => selectedDate === TODAY_DATE || a.date === selectedDate
+      ),
+    [model.appointments.today, selectedDate]
+  );
+  const myAppointments = model.appointments.today;
+  const myActiveSession = sessions.find(
+    (s) =>
+      s.therapistId === currentUser.therapistId && s.status === 'in-session'
+  );
+  const myPatients = patients.filter((p) => model.scope.patientIds.has(p.id));
+  const showFinancials = canAccessFinancials(role);
+  const showMonitoring = canAccessTechnicalMonitoring(role);
+  const currency = 'EGP';
+
+  const greeting = tx(
+    `Welcome back, ${currentUser.displayName}`,
+    `مرحباً بعودتك، ${currentUser.displayName}`
+  );
+  const roleLabel = translateUserRole(role, locale);
+
+  /** Shared row behaviour for every reception workflow lane. */
+  const flowRowProps = {
+    now: clinicNow,
+    canManageFlow: canManageAppointmentFlow(role),
+    onOpenPatient: onJumpToPatient,
+    onOpenAppointment,
+    onStatusChange: onUpdateAppointmentStatus,
+    onOpenCashier: canOpenCashier ? onOpenCashier : undefined,
+  };
+
+  const actionsByRole: Record<UserRole, Array<{ id: string; label: string; onClick: () => void }>> = {
+    owner: [
+      { id: 'financials', label: tx('Financials', 'المالية'), onClick: () => onNavigate('financials') },
+      { id: 'reception', label: tx('Reception', 'الاستقبال'), onClick: () => onNavigate('reception') },
+      { id: 'monitoring', label: tx('Monitoring', 'المراقبة'), onClick: () => onNavigate('monitoring') },
+      { id: 'settings', label: tx('Settings', 'الإعدادات'), onClick: () => onNavigate('settings') },
+    ],
+    admin: [
+      { id: 'reception', label: tx('Reception', 'الاستقبال'), onClick: () => onNavigate('reception') },
+      { id: 'financials', label: tx('Financials', 'المالية'), onClick: () => onNavigate('financials') },
+      { id: 'monitoring', label: tx('Monitoring', 'المراقبة'), onClick: () => onNavigate('monitoring') },
+      { id: 'appointments', label: tx('Calendar', 'التقويم'), onClick: () => onNavigate('appointments') },
+    ],
+    receptionist: [
+      { id: 'register', label: tx('Quick Register', 'تسجيل سريع'), onClick: onQuickRegister },
+      { id: 'walkin', label: tx('Walk-In Intake', 'استقبال فوري'), onClick: onWalkIn },
+      { id: 'calendar', label: tx('Book Appointment', 'حجز موعد'), onClick: () => onNavigate('appointments') },
+      { id: 'reception', label: tx('Reception Board', 'لوحة الاستقبال'), onClick: () => onNavigate('reception') },
+      ...(canOpenCashier
+        ? [{ id: 'cashier', label: tx('Open Cashier', 'فتح الكاشير'), onClick: () => onOpenCashier() }]
+        : []),
+    ],
+    therapist: [
+      {
+        id: 'session',
+        label: tx('Open Session Workspace', 'فتح مساحة الجلسات'),
+        onClick: () => onNavigate('sessions'),
+      },
+      { id: 'patients', label: tx('My Patients', 'مرضاي'), onClick: () => onNavigate('patients') },
+      { id: 'appointments', label: tx('My Schedule', 'جدولي'), onClick: () => onNavigate('appointments') },
+      { id: 'settings', label: tx('Preferences', 'التفضيلات'), onClick: () => onNavigate('settings') },
+    ],
+  };
+
+  const dateFilter = (
+    <label className="flex items-center gap-2 typo-label text-ink-muted">
+      {tx('Date', 'التاريخ')}
+      <input
+        type="date"
+        value={selectedDate}
+        onChange={(event) => setSelectedDate(event.target.value || TODAY_DATE)}
+        className="typo-control h-9 rounded-control border border-line bg-surface px-2 text-ink"
+      />
+    </label>
+  );
+
+  return (
+    <div className="space-y-4">
+      <Card className="bg-surface-elevated">
+        <CardContent className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="typo-helper text-accent-text">{roleLabel}</p>
+            <h2 className="typo-section-title text-ink">{greeting}</h2>
+            <p className="typo-helper mt-1 text-ink-muted">
+              {tx(
+                'A concise view of what matters for your role today.',
+                'لمحة مختصر عما يهم دورك اليوم.'
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill
+              label={
+                connectivityStatus === 'online'
+                  ? tx('Connected', 'متصل')
+                  : connectivityStatus === 'offline'
+                    ? tx('Offline', 'غير متصل')
+                    : tx('Sync Pending', 'بانتظار المزامنة')
+              }
+              tone={
+                connectivityStatus === 'online'
+                  ? 'success'
+                  : connectivityStatus === 'offline'
+                    ? 'neutral'
+                    : 'warning'
+              }
+              dot
+            />
+            <span className="font-mono-data ltr-isolate typo-helper text-ink-muted">
+              {TODAY_DATE}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      {role === 'therapist' && !model.scope.therapistId ? (
+        <EmptyState
+          icon={<Stethoscope className="h-5 w-5" />}
+          title={tx('No linked therapist profile', 'لا يوجد ملف أخصائي مرتبط')}
+          description={tx(
+            'Link this account to a therapist profile to view assigned work.',
+            'اربط هذا الحساب بملف أخصائي لعرض الأعمال المخصصة.'
+          )}
+        />
+      ) : null}
+
+      {role === 'therapist' ? (
+        <>
+          <MetricGrid
+            items={[
+              {
+                id: 'my-appointments',
+                label: tx('My Appointments Today', 'مواعيدي اليوم'),
+                value: String(myAppointments.length),
+                icon: CalendarCheck,
+              },
+              {
+                id: 'my-patients',
+                label: tx('My Patients', 'مرضاي'),
+                value: String(myPatients.length),
+                icon: Users,
+              },
+              {
+                id: 'my-active',
+                label: tx('Active Session', 'الجلسة النشطة'),
+                value: myActiveSession ? '1' : '0',
+                icon: Stethoscope,
+                tone: myActiveSession ? 'info' : 'neutral',
+              },
+              {
+                id: 'my-status',
+                label: tx('Availability', 'حالة التوفر'),
+                value: translateTherapistLiveStatus(liveStatus, locale),
+                icon: Activity,
+              },
+            ]}
+          />
+
+          <div className="grid gap-3 xl:grid-cols-2">
+            <Panel
+              title={tx('Current Session', 'الجلسة الحالية')}
+              description={tx('Your in-progress treatment session', 'جلسة العلاج الجارية لديك')}
+            >
+              {myActiveSession ? (
+                <div className="space-y-2">
+                  <p className="typo-control font-medium text-ink">
+                    {patientsById[myActiveSession.patientId]?.name ??
+                      tx('Patient', 'مريض')}
+                  </p>
+                  <p className="typo-helper text-ink-muted">
+                    {translateRoom(myActiveSession.room, locale)}
+                  </p>
+                  <Button size="sm" onClick={() => onOpenSession(myActiveSession.id)}>
+                    {tx('Open Workspace', 'فتح مساحة العمل')}
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              ) : (
+                <EmptyState
+                  title={tx('No active session', 'لا توجد جلسة نشطة')}
+                  description={tx(
+                    'Your in-progress sessions will appear here.',
+                    'ستظهر جلساتك الجارية هنا.'
+                  )}
+                />
+              )}
+            </Panel>
+
+            <Panel
+              title={tx('Availability', 'حالة التوفر')}
+              description={tx('Update your clinical availability', 'حدّث حالة توفرك')}
+            >
+              <div className="flex flex-wrap gap-2">
+                {(['available', 'in-session', 'home-visit', 'off-duty'] as TherapistStatus[]).map(
+                  (status) => (
+                    <Button
+                      key={status}
+                      size="sm"
+                      variant={status === liveStatus ? 'primary' : 'secondary'}
+                      aria-pressed={status === liveStatus}
+                      onClick={() => onChangeLiveStatus(status)}
+                    >
+                      {translateTherapistLiveStatus(status, locale)}
+                    </Button>
+                  )
+                )}
+              </div>
+            </Panel>
+          </div>
+
+          <Panel
+            title={tx("Today's Schedule", 'جدول اليوم')}
+            action={
+              <Button size="sm" variant="ghost" onClick={() => onNavigate('appointments')}>
+                {tx('Open Calendar', 'فتح التقويم')}
+              </Button>
+            }
+          >
+            <AppointmentTable
+              items={myAppointments}
+              patientsById={patientsById}
+              therapistsById={therapistsById}
+              showTherapist={false}
+              emptyLabel={tx(
+                'No appointments assigned to you today.',
+                'لا توجد مواعيد مخصصة لك اليوم.'
+              )}
+              onOpenPatient={onJumpToPatient}
+              now={clinicNow}
+            />
+          </Panel>
+
+          <div className="grid gap-3 xl:grid-cols-2">
+            <Panel
+              title={tx('Treatment Plan Progress', 'تقدم خطط العلاج')}
+              description={tx(
+                'Completed sessions recorded against active plans',
+                'الجلسات المكتملة المسجلة مقابل الخطط النشطة'
+              )}
+            >
+              {model.planProgress.length === 0 ? (
+                <EmptyState title={tx('No active plans', 'لا توجد خطط نشطة')} />
+              ) : (
+                <BarStrip
+                  items={model.planProgress.map((item) => ({
+                    label: item.patientName || item.plan.title,
+                    value: item.completedSessions,
+                  }))}
+                  emptyLabel={tx('No completed sessions yet', 'لا توجد جلسات مكتملة بعد')}
+                />
+              )}
+            </Panel>
+
+            <Panel
+              title={tx('Clinical Follow-ups & Documentation', 'المتابعات والتوثيق')}
+              description={tx(
+                'Only sessions linked to your account',
+                'الجلسات المرتبطة بحسابك فقط'
+              )}
+            >
+              {model.documentationPending.length === 0 &&
+              model.followUps.length === 0 ? (
+                <EmptyState
+                  title={tx('Nothing pending', 'لا توجد مهام معلقة')}
+                  description={tx(
+                    'Documentation and follow-up items will appear here.',
+                    'ستظهر هنا مهام التوثيق والمتابعة.'
+                  )}
+                />
+              ) : (
+                <ul className="divide-y divide-line">
+                  {model.documentationPending.slice(0, 3).map((session) => (
+                    <li key={session.id} className="py-2">
+                      <p className="typo-label text-ink">
+                        {tx('Progress note required', 'مطلوب ملاحظة تقدم')} ·{' '}
+                        {patientsById[session.patientId]?.name ?? ''}
+                      </p>
+                      <p className="typo-helper text-ink-muted">{session.date}</p>
+                    </li>
+                  ))}
+                  {model.followUps.slice(0, 3).map((session) => (
+                    <li key={session.id} className="py-2">
+                      <p className="typo-label text-ink">
+                        {session.followUpRecommendation}
+                      </p>
+                      <p className="typo-helper text-ink-muted">
+                        {patientsById[session.patientId]?.name ?? ''} · {session.date}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
+
+          <QuickActions actions={actionsByRole.therapist} />
+        </>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="typo-helper text-ink-muted">
+              {tx('Dashboard date', 'تاريخ اللوحة')}: {selectedDate}
+            </p>
+            {dateFilter}
+          </div>
+
+          {role === 'owner' ? (
+            <MetricGrid
+              items={[
+                {
+                  id: 'appointments',
+                  label: tx("Today's Appointments", 'مواعيد اليوم'),
+                  value: String(model.appointments.today.length),
+                  hint: tx(
+                    `${model.patients.active} active patients`,
+                    `${model.patients.active} مريض نشط`
+                  ),
+                  icon: CalendarCheck,
+                },
+                {
+                  id: 'patients',
+                  label: tx('Total Patients', 'إجمالي المرضى'),
+                  value: String(model.patients.total),
+                  icon: Users,
+                },
+                {
+                  id: 'waiting',
+                  label: tx('Waiting Queue', 'قائمة الانتظار'),
+                  value: String(model.appointments.waiting.length),
+                  tone: model.appointments.waiting.length > 3 ? 'warning' : 'neutral',
+                  icon: Clock,
+                },
+                {
+                  id: 'collected',
+                  label: tx('Collected Today', 'المحصل اليوم'),
+                  value: (
+                    <Money
+                      amount={model.financial?.collectedToday ?? 0}
+                      currency={currency}
+                      locale={locale}
+                    />
+                  ),
+                  icon: CircleDollarSign,
+                  tone: 'positive',
+                },
+              ]}
+            />
+          ) : role === 'admin' ? (
+            <MetricGrid
+              items={[
+                {
+                  id: 'appointments',
+                  label: tx("Today's Appointments", 'مواعيد اليوم'),
+                  value: String(model.appointments.today.length),
+                  icon: CalendarCheck,
+                },
+                {
+                  id: 'waiting',
+                  label: tx('Waiting Patients', 'المرضى في الانتظار'),
+                  value: String(model.appointments.waiting.length),
+                  icon: Clock,
+                  tone: model.appointments.waiting.length > 3 ? 'warning' : 'neutral',
+                },
+                {
+                  id: 'therapists',
+                  label: tx('Available Therapists', 'الأخصائيون المتاحون'),
+                  value: String(summary.availableTherapistsCount),
+                  icon: Stethoscope,
+                },
+                {
+                  id: 'issues',
+                  label: tx('Open Issues', 'أعطال مفتوحة'),
+                  value: String(model.operations.openIssues),
+                  icon: HardDrive,
+                  tone: model.operations.openIssues > 0 ? 'warning' : 'neutral',
+                },
+              ]}
+            />
+          ) : (
+            <MetricGrid
+              items={[
+                {
+                  id: 'appointments',
+                  label: tx("Today's Appointments", 'مواعيد اليوم'),
+                  value: String(model.appointments.today.length),
+                  icon: CalendarCheck,
+                },
+                {
+                  id: 'waiting',
+                  label: tx('Waiting / Checked-in', 'بالانتظار / تم الحضور'),
+                  value: String(model.appointments.waiting.length),
+                  icon: Clock,
+                },
+                {
+                  id: 'upcoming',
+                  label: tx('Upcoming Arrivals', 'الزيارات القادمة'),
+                  value: String(model.appointments.upcoming.length),
+                  icon: CalendarClock,
+                },
+                {
+                  id: 'registered',
+                  label: tx('Registered Today', 'مسجلون اليوم'),
+                  value: String(model.patients.todayRegistered),
+                  icon: UserPlus,
+                },
+              ]}
+            />
+          )}
+
+          <div className="grid gap-3 xl:grid-cols-2">
+            <Panel
+              title={tx('Waiting Patients', 'المرضى في الانتظار')}
+              description={tx('Checked-in and waiting queue', 'المسجلون وقائمة الانتظار')}
+            >
+              <AppointmentTable
+                items={model.appointments.waiting}
+                patientsById={patientsById}
+                therapistsById={therapistsById}
+                showTherapist={role !== 'receptionist'}
+                emptyLabel={tx('No patients waiting right now.', 'لا يوجد مرضى بالانتظار الآن.')}
+                onOpenPatient={onJumpToPatient}
+                now={clinicNow}
+              />
+            </Panel>
+
+            <Panel
+              title={role === 'receptionist' ? tx('Today’s Schedule', 'جدول اليوم') : tx('Selected Date Schedule', 'جدول التاريخ المحدد')}
+              action={
+                <Button size="sm" variant="ghost" onClick={() => onNavigate('appointments')}>
+                  {tx('Open Calendar', 'فتح التقويم')}
+                </Button>
+              }
+            >
+              <AppointmentTable
+                items={selectedAppointments.slice(0, 8)}
+                patientsById={patientsById}
+                therapistsById={therapistsById}
+                showTherapist
+                emptyLabel={tx('No appointments for this date.', 'لا توجد مواعيد لهذا التاريخ.')}
+                onOpenPatient={onJumpToPatient}
+                now={clinicNow}
+              />
+            </Panel>
+          </div>
+
+          {role === 'owner' ? (
+            <>
+              <div className="grid gap-3 xl:grid-cols-2">
+                <Panel
+                  title={tx('Recorded Collections Trend', 'اتجاه التحصيل المسجل')}
+                  description={tx(
+                    'Five-day series from recorded payment transactions',
+                    'سلسلة خمسة أيام من معاملات التحصيل المسجلة'
+                  )}
+                >
+                  <BarStrip
+                    items={(model.financial?.dailyCollections ?? []).map((entry) => ({
+                      label: entry.date.slice(5),
+                      value: entry.amount,
+                    }))}
+                    emptyLabel={tx('No recorded payments', 'لا توجد مدفوعات مسجلة')}
+                  />
+                </Panel>
+
+                <Panel
+                  title={tx('Session Status Breakdown', 'توزيع حالات الجلسات')}
+                  description={tx('Today’s recorded sessions', 'جلسات اليوم المسجلة')}
+                >
+                  <BarStrip
+                    items={Object.entries(model.sessions.byStatus).map(([status, count]) => ({
+                      label: status,
+                      value: count,
+                    }))}
+                    emptyLabel={tx('No sessions recorded', 'لا توجد جلسات مسجلة')}
+                  />
+                </Panel>
+              </div>
+
+              <Panel
+                title={tx('Upcoming Appointments', 'المواعيد القادمة')}
+                description={tx('After the selected date', 'بعد التاريخ المحدد')}
+              >
+                <AppointmentTable
+                  items={model.appointments.upcoming.slice(0, 6)}
+                  patientsById={patientsById}
+                  therapistsById={therapistsById}
+                  showTherapist
+                  emptyLabel={tx('No upcoming appointments.', 'لا توجد مواعيد قادمة.')}
+                  onOpenPatient={onJumpToPatient}
+                  now={clinicNow}
+                />
+              </Panel>
+
+              <div className="grid gap-3 xl:grid-cols-2">
+                <Panel title={tx('Therapist Workload', 'عبء الأخصائيين')}>
+                  <div className="space-y-2">
+                    {model.therapists.map((item) => (
+                      <div
+                        key={item.therapist.id}
+                        className="flex items-center justify-between gap-2 rounded-control border border-line bg-canvas px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="typo-label truncate font-medium text-ink">
+                            {item.therapist.name}
+                          </p>
+                          <p className="typo-helper text-ink-muted">
+                            {translateTherapistLiveStatus(item.therapist.status, locale)}
+                          </p>
+                        </div>
+                        <span className="typo-helper shrink-0 font-mono-data ltr-isolate text-ink">
+                          {item.todayAppointments} {tx('appts', 'مواعيد')} ·{' '}
+                          {item.todayCompletedSessions} {tx('done', 'منجز')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </Panel>
+
+                <Panel title={tx('Room Utilization', 'استخدام الغرف')}>
+                  <BarStrip
+                    items={model.rooms.map((room) => ({
+                      label: translateRoom(room.room, locale),
+                      value: room.bookedMinutes,
+                    }))}
+                    emptyLabel={tx('No booked rooms', 'لا توجد غرف محجوزة')}
+                  />
+                </Panel>
+              </div>
+            </>
+          ) : null}
+
+          {role === 'admin' ? (
+            <div className="grid gap-3 xl:grid-cols-2">
+              <Panel title={tx('Therapist Availability & Workload', 'توفر الأخصائيين وعبء العمل')}>
+                <div className="space-y-2">
+                  {model.therapists.map((item) => (
+                    <div
+                      key={item.therapist.id}
+                      className="flex items-center justify-between gap-2 rounded-control border border-line bg-canvas px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="typo-label truncate font-medium text-ink">
+                          {item.therapist.name}
+                        </p>
+                        <p className="typo-helper text-ink-muted">
+                          {translateRoom(item.therapist.assignedRoom, locale)}
+                        </p>
+                      </div>
+                      <StatusPill
+                        label={translateTherapistLiveStatus(item.therapist.status, locale)}
+                        tone={item.therapist.status === 'available' ? 'success' : 'neutral'}
+                        dot
+                      />
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+
+              <Panel title={tx('Treatment Rooms', 'غرف العلاج')}>
+                <BarStrip
+                  items={model.rooms.map((room) => ({
+                    label: translateRoom(room.room, locale),
+                    value: room.appointmentCount,
+                  }))}
+                  emptyLabel={tx('No rooms in use', 'لا توجد غرف مستخدمة')}
+                />
+              </Panel>
+            </div>
+          ) : null}
+
+          {role === 'receptionist' ? (
+            <>
+              <div className="grid gap-3 xl:grid-cols-2">
+                <Panel
+                  title={tx('Upcoming Arrivals', 'الزيارات القادمة')}
+                  description={tx('After the selected date', 'بعد التاريخ المحدد')}
+                >
+                  <AppointmentTable
+                    items={model.appointments.upcoming.slice(0, 5)}
+                    patientsById={patientsById}
+                    therapistsById={therapistsById}
+                    showTherapist
+                    emptyLabel={tx('No upcoming arrivals.', 'لا توجد زيارات قادمة.')}
+                    onOpenPatient={onJumpToPatient}
+                    now={clinicNow}
+                  />
+                </Panel>
+
+                <Panel
+                  title={tx('Patient Demographics', 'بيانات المرضى الأساسية')}
+                  description={tx('Registered sex distribution', 'توزيع المسجلين حسب الجنس')}
+                >
+                  <BarStrip
+                    items={[
+                      { label: tx('Female', 'إناث'), value: model.patients.demographics.female },
+                      { label: tx('Male', 'ذكور'), value: model.patients.demographics.male },
+                      { label: tx('Other', 'أخرى'), value: model.patients.demographics.other },
+                    ]}
+                    emptyLabel={tx('No registered patients', 'لا يوجد مرضى مسجلون')}
+                  />
+                </Panel>
+              </div>
+
+              <div className="flex flex-wrap items-end justify-between gap-2 border-t border-line pt-4">
+                <div>
+                  <h3 className="typo-section-title text-ink">
+                    {tx('Reception Workflow', 'سير عمل الاستقبال')}
+                  </h3>
+                  <p className="typo-helper mt-0.5 text-ink-muted">
+                    {tx(
+                      'Move each appointment from arrival through check-in and payment.',
+                      'انتقل بكل موعد من الوصول حتى تسجيل الحضور والتحصيل.'
+                    )}
+                  </p>
+                </div>
+                <span className="typo-helper font-mono-data ltr-isolate text-ink-muted">
+                  {tx('As of', 'حتى')} {clinicNow.toTimeString().slice(0, 5)}
+                </span>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <ReceptionFlowLane
+                  title={tx('Awaiting Confirmation', 'بانتظار التأكيد')}
+                  description={tx('Blue — not yet confirmed', 'أزرق — لم يتم تأكيده بعد')}
+                  tone="blue"
+                  items={model.appointments.awaitingConfirmation}
+                  patientsById={patientsById}
+                  therapistsById={therapistsById}
+                  emptyLabel={tx('Nothing awaiting confirmation.', 'لا شيء بانتظار التأكيد.')}
+                  {...flowRowProps}
+                />
+                <ReceptionFlowLane
+                  title={tx('Confirmed', 'مؤكد')}
+                  description={tx('Green — patient expected', 'أخضر — المريض متوقع حضوره')}
+                  tone="green"
+                  items={model.appointments.confirmed}
+                  patientsById={patientsById}
+                  therapistsById={therapistsById}
+                  emptyLabel={tx('No confirmed appointments.', 'لا توجد مواعيد مؤكدة.')}
+                  {...flowRowProps}
+                />
+                <ReceptionFlowLane
+                  title={tx('Late / Not Arrived', 'متأخر / لم يحضر')}
+                  description={tx(
+                    'Yellow — arriving late; red — start passed without arrival',
+                    'أصفر — متأخر وقادم؛ أحمر — مر الوقت دون حضور'
+                  )}
+                  tone="yellow"
+                  items={[
+                    ...model.appointments.late,
+                    ...model.appointments.notArrived,
+                  ]}
+                  patientsById={patientsById}
+                  therapistsById={therapistsById}
+                  emptyLabel={tx('No late or missed appointments.', 'لا توجد مواعيد متأخرة أو فائتة.')}
+                  {...flowRowProps}
+                />
+                <ReceptionFlowLane
+                  title={tx('Checked-in / Waiting', 'تم الحضور / بالانتظار')}
+                  description={tx('Teal — arrived at the clinic', 'تركواز — وصل إلى العيادة')}
+                  tone="teal"
+                  items={model.appointments.checkedIn}
+                  patientsById={patientsById}
+                  therapistsById={therapistsById}
+                  emptyLabel={tx('No patients checked in.', 'لا يوجد مرضى مسجلون الحضور.')}
+                  {...flowRowProps}
+                />
+                <ReceptionFlowLane
+                  title={tx('Active Sessions', 'جلسات نشطة')}
+                  description={tx('Teal — currently in treatment', 'تركواز — تحت العلاج حالياً')}
+                  tone="teal"
+                  items={model.appointments.inSession}
+                  patientsById={patientsById}
+                  therapistsById={therapistsById}
+                  emptyLabel={tx('No active sessions.', 'لا توجد جلسات نشطة.')}
+                  {...flowRowProps}
+                />
+                <ReceptionFlowLane
+                  title={tx('Completed — Awaiting Payment', 'مكتملة — بانتظار الدفع')}
+                  description={tx('Open the cashier for these sessions', 'افتح الكاشير لهذه الجلسات')}
+                  tone="teal"
+                  items={model.appointments.completedAwaitingPayment}
+                  patientsById={patientsById}
+                  therapistsById={therapistsById}
+                  emptyLabel={tx('Nothing awaiting payment.', 'لا شيء بانتظار الدفع.')}
+                  {...flowRowProps}
+                />
+              </div>
+            </>
+          ) : null}
+
+          {showFinancials ? (
+            <Panel
+              title={tx('Financial Snapshot', 'لمحة مالية')}
+              description={tx(
+                'Derived from recorded transactions and invoices',
+                'مستمدة من المعاملات والفواتير المسجلة'
+              )}
+              action={
+                role === 'receptionist' ? undefined : (
+                  <Button size="sm" variant="ghost" onClick={() => onNavigate('financials')}>
+                    {tx('Open Financials', 'فتح الإدارة المالية')}
+                  </Button>
+                )
+              }
+            >
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Collected Today', 'المحصل اليوم')}</p>
+                  <p className="typo-section-title mt-1 ltr-isolate text-ink">
+                    <Money amount={model.financial?.collectedToday ?? 0} currency={currency} locale={locale} />
+                  </p>
+                </div>
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Outstanding', 'المستحق')}</p>
+                  <p className="typo-section-title mt-1 ltr-isolate text-ink">
+                    <Money amount={model.financial?.outstanding ?? 0} currency={currency} locale={locale} />
+                  </p>
+                </div>
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Open Drawers', 'أدراج مفتوحة')}</p>
+                  <p className="typo-section-title mt-1 ltr-isolate text-ink">
+                    {model.custody?.openAccounts ?? 0}
+                  </p>
+                </div>
+              </div>
+              {role === 'owner' ? (
+                <p className="typo-helper mt-3 text-ink-muted">
+                  {tx(
+                    'Expense and profit figures are omitted: no reliable expense records are available in the authorized data.',
+                    'تم حذف أرقام المصروفات والرباح: لا توجد سجلات مصروفات موثوقة في البيانات المصرح بها.'
+                  )}
+                </p>
+              ) : null}
+            </Panel>
+          ) : null}
+
+          {role === 'owner' || role === 'admin' ? (
+            <Panel
+              title={tx('Cash Custody & Handover', 'الإيداع النقدي والتسليم')}
+              description={tx('Status from recorded custody records', 'الحالة من سجلات الإيداع المسجلة')}
+            >
+              {model.custody && model.custody.openAccounts + model.custody.handoversToday > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-card border border-line bg-canvas p-3">
+                    <p className="typo-label text-ink-muted">{tx('Open Accounts', 'حسابات مفتوحة')}</p>
+                    <p className="typo-kpi mt-1 ltr-isolate text-ink">{model.custody.openAccounts}</p>
+                  </div>
+                  <div className="rounded-card border border-line bg-canvas p-3">
+                    <p className="typo-label text-ink-muted">{tx('Handovers Today', 'تسليمات اليوم')}</p>
+                    <p className="typo-kpi mt-1 ltr-isolate text-ink">{model.custody.handoversToday}</p>
+                  </div>
+                  <div className="rounded-card border border-line bg-canvas p-3">
+                    <p className="typo-label text-ink-muted">{tx('Variances', 'فروق')}</p>
+                    <p className="typo-kpi mt-1 ltr-isolate text-ink">
+                      {model.custody.handoversWithVariance}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <EmptyState title={tx('No custody activity', 'لا يوجد نشاط إيداع')} />
+              )}
+            </Panel>
+          ) : null}
+
+          {showMonitoring ? (
+            <Panel
+              title={tx('System Health & Pending Actions', 'حالة النظام والإجراءات المعلقة')}
+              description={tx('Synchronization and technical monitoring', 'المزامنة والمراقبة التقنية')}
+            >
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Connectivity', 'حالة الاتصال')}</p>
+                  <div className="mt-1">
+                    <StatusPill
+                      label={
+                        connectivityStatus === 'online'
+                          ? tx('Online', 'متصل')
+                          : connectivityStatus === 'offline'
+                            ? tx('Offline', 'غير متصل')
+                            : tx('Needs Attention', 'يحتاج انتباهاً')
+                      }
+                      tone={
+                        connectivityStatus === 'online'
+                          ? 'success'
+                          : model.operations.conflictCount > 0
+                            ? 'danger'
+                            : 'warning'
+                      }
+                      dot
+                    />
+                  </div>
+                </div>
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Pending Sync', 'بانتظار المزامنة')}</p>
+                  <p className="typo-kpi mt-1 ltr-isolate text-ink">
+                    {model.operations.pendingSyncCount}
+                  </p>
+                </div>
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Open Issues', 'أعطال مفتوحة')}</p>
+                  <p className="typo-kpi mt-1 ltr-isolate text-ink">
+                    {model.operations.openIssues}
+                  </p>
+                </div>
+              </div>
+              {model.operations.conflictCount > 0 ? (
+                <div className="mt-3 flex items-center gap-2 rounded-card border border-danger-line bg-danger-bg px-3 py-2 typo-helper text-danger">
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {tx(
+                    `${model.operations.conflictCount} sync conflict(s) require explicit resolution.`,
+                    `يتطلب ${model.operations.conflictCount} تعارض في المزامنة حلاً صريحاً.`
+                  )}
+                </div>
+              ) : null}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => onNavigate('monitoring')}>
+                  {tx('Open Monitoring', 'فتح المراقبة')}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => onNavigate('custody')}>
+                  {tx('Open Custody', 'فتح الإيداع')}
+                </Button>
+              </div>
+            </Panel>
+          ) : null}
+
+          {role === 'owner' || role === 'admin' ? (
+            <Panel title={tx('Recent Activity', 'النشاط الأخير')}>
+              {model.auditLogs.length === 0 ? (
+                <EmptyState
+                  icon={<FileText className="h-5 w-5" />}
+                  title={tx('No recent activity', 'لا يوجد نشاط حديث')}
+                  description={tx('Recorded actions will appear here.', 'ستظهر الإجراءات المسجلة هنا.')}
+                />
+              ) : (
+                <ul className="divide-y divide-line">
+                  {model.auditLogs.map((entry) => (
+                    <li key={entry.id} className="flex items-start gap-3 py-2.5">
+                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent-text" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <p className="typo-label text-ink">{entry.summary}</p>
+                        <p className="typo-helper text-ink-muted">
+                          {entry.actor} · {entry.entityType}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          ) : null}
+
+          <QuickActions actions={actionsByRole[role]} />
+        </>
+      )}
+    </div>
+  );
+}

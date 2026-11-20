@@ -27,6 +27,8 @@ import {
   getRemainingPlanSessions,
   ReceptionSummary,
 } from '../utils/clinicLogic';
+import { getOperationalNow } from '../utils/appointmentStatus';
+import { TODAY_DATE } from '../data/clinicSeed';
 import { useI18n } from '../i18n/I18nContext';
 import {
   getTherapistStatusHelper,
@@ -51,6 +53,7 @@ interface ReceptionBoardProps {
   onOpenPatientEmr: (patientId: string) => void;
   onOpenSessionWorkspace: (sessionId?: string) => void;
   canOpenCashier: boolean;
+  canManageFlow: boolean;
   onOpenCashier: (sessionId?: string) => void;
   onUpdateTherapistStatus: (therapistId: string, status: TherapistStatus) => void;
   onClearFilters: () => void;
@@ -67,6 +70,8 @@ const FILTER_TABS: Array<{
   { id: 'checked-in', labelEn: 'Checked-in', labelAr: 'تم تسجيل الحضور' },
   { id: 'in-session', labelEn: 'In Session', labelAr: 'في الجلسة' },
   { id: 'scheduled', labelEn: 'Scheduled', labelAr: 'مجدول' },
+  { id: 'confirmed', labelEn: 'Confirmed', labelAr: 'مؤكد' },
+  { id: 'late', labelEn: 'Late', labelAr: 'متأخر' },
   { id: 'completed', labelEn: 'Completed', labelAr: 'مكتمل' },
 ];
 
@@ -87,6 +92,7 @@ export function ReceptionBoard({
   onOpenPatientEmr,
   onOpenSessionWorkspace,
   canOpenCashier,
+  canManageFlow,
   onOpenCashier,
   onUpdateTherapistStatus,
   onClearFilters,
@@ -96,6 +102,7 @@ export function ReceptionBoard({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const therapistsById = Object.fromEntries(therapists.map((t) => [t.id, t]));
   const isCompact = density === 'compact';
+  const clinicNow = getOperationalNow(TODAY_DATE);
 
   return (
     <div className="space-y-5">
@@ -474,7 +481,11 @@ export function ReceptionBoard({
                       </td>
 
                       <td className={`${cellPad} px-3 align-middle whitespace-nowrap`}>
-                        <StatusBadge status={appt.status} />
+                        <StatusBadge
+                          status={appt.status}
+                          appointment={appt}
+                          now={clinicNow}
+                        />
                       </td>
 
                       <td className={`${cellPad} px-3 align-middle whitespace-nowrap`}>
@@ -485,19 +496,52 @@ export function ReceptionBoard({
 
                       <td className={`${cellPad} ps-3 pe-5 align-middle text-end whitespace-nowrap`}>
                         <div className="relative inline-flex items-center justify-end gap-2">
-                          {appt.status === 'scheduled' && (
+                          {canManageFlow && appt.status === 'scheduled' && (
                             <button
                               type="button"
                               onClick={() =>
-                                onUpdateAppointmentStatus(appt.id, 'checked-in')
+                                onUpdateAppointmentStatus(appt.id, 'confirmed')
                               }
-                              className={`typo-btn typo-label rounded-lg border border-[#168C83] px-2.5 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4] dark:hover:bg-[#1D3732] ${
+                              className={`typo-btn typo-label rounded-lg border border-appt-green-line bg-appt-green-bg px-2.5 text-appt-green ${
                                 isCompact ? 'h-8' : 'h-9'
                               }`}
                             >
-                              {tx('Check In', 'تسجيل الحضور')}
+                              {tx('Confirm', 'تأكيد')}
                             </button>
                           )}
+
+                          {canManageFlow &&
+                            (appt.status === 'scheduled' ||
+                              appt.status === 'confirmed') && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateAppointmentStatus(appt.id, 'late')
+                                }
+                                className={`typo-btn typo-label rounded-lg border border-appt-yellow-line bg-appt-yellow-bg px-2.5 text-appt-yellow ${
+                                  isCompact ? 'h-8' : 'h-9'
+                                }`}
+                              >
+                                {tx('Mark Late', 'تسجيل تأخر')}
+                              </button>
+                            )}
+
+                          {canManageFlow &&
+                            (appt.status === 'scheduled' ||
+                              appt.status === 'confirmed' ||
+                              appt.status === 'late') && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateAppointmentStatus(appt.id, 'checked-in')
+                                }
+                                className={`typo-btn typo-label rounded-lg border border-[#168C83] px-2.5 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4] dark:hover:bg-[#1D3732] ${
+                                  isCompact ? 'h-8' : 'h-9'
+                                }`}
+                              >
+                                {tx('Check In', 'تسجيل الحضور')}
+                              </button>
+                            )}
 
                           {(appt.status === 'checked-in' ||
                             appt.status === 'waiting') && (
