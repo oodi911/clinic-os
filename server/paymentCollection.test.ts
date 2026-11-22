@@ -1,0 +1,311 @@
+import test, { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { AuthUser, CashCustodyAccount, Invoice, PaymentAllocation } from '../src/types/clinic.ts';
+import { createClinicApp } from '../server.ts';
+import { ClinicDatabase } from './database.ts';
+
+interface Fixture {
+  db: ClinicDatabase;
+  baseUrl: string;
+  sessionId: string;
+}
+
+const now = () => new Date().toISOString();
+
+const actor: AuthUser = {
+  id: 'u-owner',
+  username: 'owner',
+  displayName: 'Owner',
+  role: 'owner',
+  employeeId: 'emp-1',
+  title: 'Owner',
+  initials: 'OW',
+};
+
+function seedLegacyInvoice(db: ClinicDatabase): Invoice {
+  const invoice: Invoice = {
+    id: 'inv-legacy',
+    invoiceNumber: 'INV-LEGACY-1',
+    patientId: 'patient-1',
+    description: 'Legacy invoice without stored currency',
+    totalAmount: 100,
+    paidAmount: 0,
+    status: 'Unpaid',
+    issuedDate: '2026-11-19',
+  };
+  db.db
+    .prepare('INSERT INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)')
+    .run(invoice.id, invoice.invoiceNumber, JSON.stringify(invoice), now());
+  return invoice;
+}
+
+async function createApiFixture(t: TestContext): Promise<Fixture> {
+  const db = new ClinicDatabase(':memory:', false);
+  db.db
+    .prepare(
+      `INSERT INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      actor.id,
+      actor.username,
+      'test-hash',
+      actor.role,
+      actor.displayName,
+      'emp-1',
+      null,
+      actor.title,
+      actor.initials,
+      null
+    );
+  const sessionId = db.createSession(actor.id).sessionId;
+  seedLegacyInvoice(db);
+
+  const server = http.createServer(createClinicApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve()))
+    );
+    db.db.close();
+  });
+
+  return {
+    db,
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    sessionId,
+  };
+}
+
+function createDbFixture(t: TestContext): ClinicDatabase {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+  seedLegacyInvoice(db);
+  return db;
+}
+
+const paymentBase = {
+  actor,
+  deviceId: 'test-device',
+  invoiceId: 'inv-legacy',
+  patientId: 'patient-1',
+  notes: 'Phase 1 payment test',
+};
+
+test('single payment settles a legacy invoice in EGP without rewriting stored currency', (t) => {
+  const db = createDbFixture(t);
+  const result = db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 100,
+    method: 'Card',
+    idempotencyKey: 'idem-legacy-card',
+  });
+
+  assert.equal(result.duplicate, false);
+  assert.equal(result.transaction.currency, 'EGP');
+  assert.equal(result.invoice.paidAmount, 100);
+  assert.equal(result.invoice.status, 'Paid');
+
+  const stored = db.db
+    .prepare('SELECT json FROM invoices WHERE id = ?')
+    .get('inv-legacy') as { json: string };
+  const storedInvoice = JSON.parse(stored.json) as Invoice;
+  assert.equal('currency' in storedInvoice, false);
+});
+
+test('duplicate payment idempotency returns the original receipt instead of a failure', (t) => {
+  const db = createDbFixture(t);
+  const first = db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 60,
+    method: 'Card',
+    idempotencyKey: 'idem-duplicate-payment',
+  });
+  const duplicate = db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 999,
+    method: 'InstaPay',
+    idempotencyKey: 'idem-duplicate-payment',
+  });
+
+  assert.equal(first.duplicate, false);
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.transaction.id, first.transaction.id);
+  assert.equal(duplicate.invoice.paidAmount, 60);
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count,
+    1
+  );
+});
+
+test('inactive payment methods are rejected on both single and split settlement', (t) => {
+  const db = createDbFixture(t);
+  const card = db.listPaymentMethods().find((method) => method.code === 'Card');
+  assert.ok(card);
+  db.togglePaymentMethod({
+    actor,
+    deviceId: 'test-device',
+    id: card!.id,
+    isActive: false,
+  });
+
+  assert.throws(
+    () =>
+      db.recordPaymentAtomic({
+        ...paymentBase,
+        amount: 50,
+        method: 'Card',
+        idempotencyKey: 'idem-inactive-single',
+      }),
+    /ERR_PAYMENT_METHOD_INACTIVE/
+  );
+
+  assert.throws(
+    () =>
+      db.recordSplitPaymentAtomic({
+        ...paymentBase,
+        allocations: [
+          {
+            methodCode: 'Card',
+            methodNameEn: 'Card / POS',
+            methodNameAr: 'بطاقة بنكية',
+            isCash: false,
+            amount: 50,
+          },
+        ],
+        idempotencyKey: 'idem-inactive-split',
+      }),
+    /ERR_PAYMENT_METHOD_INACTIVE/
+  );
+});
+
+test('split settlement validates amounts and settles exact partial payments', (t) => {
+  const db = createDbFixture(t);
+
+  assert.throws(
+    () =>
+      db.recordSplitPaymentAtomic({
+        ...paymentBase,
+        allocations: [
+          {
+            methodCode: 'Cash',
+            methodNameEn: 'Cash',
+            methodNameAr: 'نقدي',
+            isCash: true,
+            amount: 0,
+          },
+        ],
+        idempotencyKey: 'idem-zero-split',
+      }),
+    /ERR_INVALID_PAYMENT_AMOUNT/
+  );
+
+  assert.throws(
+    () =>
+      db.recordSplitPaymentAtomic({
+        ...paymentBase,
+        allocations: [
+          {
+            methodCode: 'Card',
+            methodNameEn: 'Card / POS',
+            methodNameAr: 'بطاقة بنكية',
+            isCash: false,
+            amount: 100.01,
+          },
+        ],
+        idempotencyKey: 'idem-overpay-split',
+      }),
+    /ERR_OVERPAYMENT_REJECTED/
+  );
+
+  const allocations: PaymentAllocation[] = [
+    {
+      methodCode: 'Card',
+      methodNameEn: 'Card / POS',
+      methodNameAr: 'بطاقة بنكية',
+      isCash: false,
+      amount: 40,
+    },
+    {
+      methodCode: 'InstaPay',
+      methodNameEn: 'InstaPay',
+      methodNameAr: 'إنستاباي',
+      isCash: false,
+      amount: 60,
+    },
+  ];
+  const result = db.recordSplitPaymentAtomic({
+    ...paymentBase,
+    allocations,
+    idempotencyKey: 'idem-valid-split',
+  });
+
+  assert.equal(result.transaction.currency, 'EGP');
+  assert.equal(result.transaction.allocations?.length, 2);
+  assert.equal(result.invoice.paidAmount, 100);
+  assert.equal(result.invoice.status, 'Paid');
+});
+
+test('legacy cash drawers without stored currency accept EGP cash collections', (t) => {
+  const db = createDbFixture(t);
+  const drawer: CashCustodyAccount = {
+    id: 'drawer-legacy',
+    employeeId: 'emp-1',
+    employeeName: 'Owner',
+    role: 'owner',
+    date: '2026-11-19',
+    openingBalance: 0,
+    cashCollections: 0,
+    cashHandedOver: 0,
+    actualCountedCash: null,
+    status: 'Open',
+  };
+  db.db
+    .prepare('INSERT INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+    .run(drawer.id, JSON.stringify(drawer), now());
+
+  const result = db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 100,
+    method: 'Cash',
+    idempotencyKey: 'idem-legacy-cash',
+  });
+
+  assert.equal(result.transaction.currency, 'EGP');
+  assert.equal(result.updatedCustody?.cashCollections, 100);
+});
+
+test('payment API returns a safe message while keeping the machine-readable error code', async (t) => {
+  const fixture = await createApiFixture(t);
+  const response = await fetch(`${fixture.baseUrl}/api/payments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: `clinic_os_session=${fixture.sessionId}`,
+    },
+    body: JSON.stringify({
+      invoiceId: 'inv-legacy',
+      patientId: 'patient-1',
+      amount: 150,
+      method: 'Card',
+      notes: 'Overpayment must be rejected',
+      idempotencyKey: 'idem-api-overpayment',
+    }),
+  });
+
+  assert.equal(response.status, 400);
+  const body = (await response.json()) as {
+    ok: boolean;
+    errorCode: string;
+    error: string;
+  };
+  assert.equal(body.ok, false);
+  assert.equal(body.errorCode, 'ERR_OVERPAYMENT_REJECTED');
+  assert.notEqual(body.error, body.errorCode);
+  assert.doesNotMatch(body.error, /ERR_/);
+  assert.match(body.error, /remaining invoice balance/);
+});

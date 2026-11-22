@@ -29,14 +29,14 @@ export function PractitionerAvatar({
         alt={name}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
-        className={`${sizeClass} rounded-full object-cover border border-[#E4EAE6] dark:border-[#36504A] shrink-0`}
+        className={`${sizeClass} rounded-full object-cover border border-line dark:border-line shrink-0`}
       />
     );
   }
 
   return (
     <div
-      className={`${sizeClass} rounded-full bg-[#E8F0E8] dark:bg-[#1D3732] text-[#176B67] dark:text-[#75C5B4] border border-[#A8BDA8]/60 dark:border-[#36504A] flex items-center justify-center font-semibold shrink-0`}
+      className={`${sizeClass} rounded-full bg-success-bg dark:bg-success-bg text-accent-text dark:text-accent-text border border-line-strong/60 dark:border-line flex items-center justify-center font-semibold shrink-0`}
       aria-label={name}
     >
       {initials}

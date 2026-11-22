@@ -16,11 +16,13 @@ import {
   BodyAnnotationRecord,
   BodyModelId,
   BodyViewOrientation,
+  CollectionRequest,
   Patient,
   SessionProgressStatus,
   Therapist,
   TreatmentPlan,
   TreatmentSession,
+  UserRole,
 } from '../types/clinic';
 import { getRemainingPlanSessions } from '../utils/clinicLogic';
 import { BodyModel3D } from './BodyModel3D';
@@ -33,6 +35,7 @@ import {
 } from '../i18n/translations';
 
 interface TreatmentSessionsViewProps {
+  currentRole: UserRole;
   sessions: TreatmentSession[];
   selectedSessionId: string;
   onSelectSession: (id: string) => void;
@@ -57,9 +60,16 @@ interface TreatmentSessionsViewProps {
   ) => void;
   canOpenCashier: boolean;
   onOpenCashier: (sessionId: string) => void;
+  collectionRequests?: CollectionRequest[];
+  onSubmitCollectionRequest?: (payload: {
+    sessionId: string;
+    amountDue: number;
+    note: string;
+  }) => Promise<CollectionRequest | null>;
 }
 
 export function TreatmentSessionsView({
+  currentRole,
   sessions,
   selectedSessionId,
   onSelectSession,
@@ -72,6 +82,8 @@ export function TreatmentSessionsView({
   onUpdateSession,
   canOpenCashier,
   onOpenCashier,
+  collectionRequests = [],
+  onSubmitCollectionRequest,
 }: TreatmentSessionsViewProps) {
   const { locale, tx } = useI18n();
   const [statusFilter, setStatusFilter] = useState<
@@ -99,6 +111,11 @@ export function TreatmentSessionsView({
   const [progressNote, setProgressNote] = useState('');
   const [followUp, setFollowUp] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [collectionAmount, setCollectionAmount] = useState('');
+  const [collectionNote, setCollectionNote] = useState('');
+  const [collectionSubmitting, setCollectionSubmitting] = useState(false);
+  const [collectionError, setCollectionError] = useState<string | null>(null);
+  const [collectionSubmitted, setCollectionSubmitted] = useState(false);
 
   useEffect(() => {
     if (selected) {
@@ -113,6 +130,10 @@ export function TreatmentSessionsView({
       setProgressNote(selected.progressNote ?? '');
       setFollowUp(selected.followUpRecommendation);
       setSavedNotice(false);
+      setCollectionAmount('');
+      setCollectionNote('');
+      setCollectionError(null);
+      setCollectionSubmitted(false);
     }
   }, [selected?.id]);
 
@@ -122,6 +143,10 @@ export function TreatmentSessionsView({
         ? bodyAnnotations.filter((ann) => ann.patientId === selected.patientId)
         : [],
     [bodyAnnotations, selected]
+  );
+
+  const pendingCollectionRequest = collectionRequests.find(
+    (request) => request.sessionId === selected?.id && request.status === 'pending'
   );
 
   if (!selected) return null;
@@ -158,6 +183,29 @@ export function TreatmentSessionsView({
     setSavedNotice(true);
   };
 
+  const submitCollectionRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSubmitCollectionRequest || !selected || collectionSubmitting) return;
+    setCollectionSubmitting(true);
+    setCollectionError(null);
+    try {
+      await onSubmitCollectionRequest({
+        sessionId: selected.id,
+        amountDue: Number(collectionAmount),
+        note: collectionNote,
+      });
+      setCollectionSubmitted(true);
+    } catch (err) {
+      setCollectionError(
+        err instanceof Error
+          ? err.message
+          : tx('Could not submit the request.', 'تعذر إرسال الطلب.')
+      );
+    } finally {
+      setCollectionSubmitting(false);
+    }
+  };
+
   const progressOptions: Array<{
     value: SessionProgressStatus;
     labelEn: string;
@@ -171,7 +219,7 @@ export function TreatmentSessionsView({
       labelAr: 'تحسّن',
       Icon: TrendingUp,
       activeClass:
-        'border-[#168C83] bg-[#E8F0E8] text-[#176B67] dark:border-[#75C5B4] dark:bg-[#1D3732] dark:text-[#75C5B4]',
+        'border-primary bg-success-bg text-accent-text dark:border-accent-text dark:bg-success-bg dark:text-accent-text',
     },
     {
       value: 'unchanged',
@@ -179,7 +227,7 @@ export function TreatmentSessionsView({
       labelAr: 'مستقر / بدون تغيير',
       Icon: Minus,
       activeClass:
-        'border-[#D97706] bg-[#FFFBEB] text-[#92400E] dark:border-[#FCD34D] dark:bg-[#382A13] dark:text-[#FCD34D]',
+        'border-warning bg-warning-bg text-warning dark:border-warning-line dark:bg-warning-bg dark:text-warning',
     },
     {
       value: 'worsened',
@@ -187,7 +235,7 @@ export function TreatmentSessionsView({
       labelAr: 'تراجع / ازدياد الألم',
       Icon: TrendingDown,
       activeClass:
-        'border-[#DC2626] bg-[#FEF2F2] text-[#991B1B] dark:border-[#F87171] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]',
+        'border-danger bg-danger-bg text-danger dark:border-danger-line dark:bg-danger-bg dark:text-danger',
     },
   ];
 
@@ -196,10 +244,10 @@ export function TreatmentSessionsView({
       {/* Left: Sessions List */}
       <aside
         aria-label={tx('Treatment sessions queue', 'قائمة جلسات العلاج')}
-        className="xl:col-span-4 rounded-xl border border-[#E4EAE6] bg-white dark:border-[#36504A] dark:bg-[#213633] overflow-hidden self-start"
+        className="xl:col-span-4 rounded-xl border border-line bg-white dark:border-line dark:bg-surface overflow-hidden self-start"
       >
-        <div className="border-b border-[#E4EAE6] p-4 space-y-3 dark:border-[#36504A]">
-          <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+        <div className="border-b border-line p-4 space-y-3 dark:border-line">
+          <h2 className="typo-section-title text-ink dark:text-ink">
             {tx(
               `Treatment Sessions (${filtered.length})`,
               `جلسات العلاج (${filtered.length})`
@@ -221,8 +269,8 @@ export function TreatmentSessionsView({
                 onClick={() => setStatusFilter(tab.id)}
                 className={`typo-btn typo-label rounded-md px-2.5 py-1 transition-colors ${
                   statusFilter === tab.id
-                    ? 'bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                    : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD]'
+                    ? 'bg-success-bg text-accent-text dark:bg-success-bg dark:text-accent-text'
+                    : 'text-ink-muted hover:text-ink dark:text-ink-muted'
                 }`}
               >
                 {tab.label}
@@ -231,7 +279,7 @@ export function TreatmentSessionsView({
           </div>
         </div>
 
-        <div className="divide-y divide-[#E4EAE6] dark:divide-[#36504A] max-h-[540px] overflow-y-auto">
+        <div className="divide-y divide-line dark:divide-line max-h-[540px] overflow-y-auto">
           {filtered.map((sess) => {
             const pat = patientsById[sess.patientId];
             const active = sess.id === selected.id;
@@ -242,20 +290,20 @@ export function TreatmentSessionsView({
                 onClick={() => onSelectSession(sess.id)}
                 className={`typo-btn w-full px-4 py-3 text-start transition-colors ${
                   active
-                    ? 'bg-[#E8F0E8]/70 dark:bg-[#1D3732]'
-                    : 'hover:bg-[#F7F9F7] dark:hover:bg-[#29423D]/60'
+                    ? 'bg-success-bg/70 dark:bg-success-bg'
+                    : 'hover:bg-canvas dark:hover:bg-surface-elevated/60'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4] truncate">
+                  <span className="typo-body font-semibold text-ink dark:text-ink truncate">
                     {pat?.name ?? tx('Patient', 'مريض')}
                   </span>
-                  <span className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD] shrink-0">
+                  <span className="typo-helper font-mono-data text-ink-muted dark:text-ink-muted shrink-0">
                     {translateRoom(sess.room, locale)}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <span className="typo-helper font-mono-data ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+                  <span className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
                     {sess.date} · {sess.startTime}
                   </span>
                   <StatusBadge status={sess.status} />
@@ -270,17 +318,17 @@ export function TreatmentSessionsView({
       <div className="xl:col-span-8 min-w-0 space-y-5">
         <form
           onSubmit={(e) => handleSaveDocumentation(e)}
-          className="rounded-xl border border-[#E4EAE6] bg-white p-5 sm:p-6 space-y-5 dark:border-[#36504A] dark:bg-[#213633]"
+          className="rounded-xl border border-line bg-white p-5 sm:p-6 space-y-5 dark:border-line dark:bg-surface"
         >
-          <div className="flex flex-col gap-3 border-b border-[#E4EAE6] pb-4 sm:flex-row sm:items-start sm:justify-between dark:border-[#36504A]">
+          <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between dark:border-line">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h2 className="typo-section-title text-ink dark:text-ink">
                   {patient?.name}
                 </h2>
                 <StatusBadge status={selected.status} />
               </div>
-              <div className="typo-helper mt-1 flex flex-wrap items-center gap-2 text-[#64748B] dark:text-[#B3C3BD]">
+              <div className="typo-helper mt-1 flex flex-wrap items-center gap-2 text-ink-muted dark:text-ink-muted">
                 <span className="font-mono-data ltr-isolate">
                   {patient?.patientCode}
                 </span>
@@ -293,7 +341,7 @@ export function TreatmentSessionsView({
                 </span>
               </div>
               {plan && planStats && (
-                <div className="typo-label mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-[#A8BDA8] bg-[#E8F0E8] px-2.5 py-1 text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                <div className="typo-label mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-success-bg px-2.5 py-1 text-accent-text dark:border-line dark:bg-success-bg dark:text-accent-text">
                   <span>{translatePackageName(plan.packageName, locale)}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono-data font-semibold">
@@ -313,7 +361,7 @@ export function TreatmentSessionsView({
                   onClick={() =>
                     onUpdateSession(selected.id, { status: 'checked-in' })
                   }
-                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#168C83] px-3 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4]"
+                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary px-3 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text"
                 >
                   <UserCheck className="h-3.5 w-3.5" />
                   <span>{tx('Check In', 'تسجيل الحضور')}</span>
@@ -326,7 +374,7 @@ export function TreatmentSessionsView({
                   onClick={() =>
                     onUpdateSession(selected.id, { status: 'in-session' })
                   }
-                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#168C83] px-3.5 text-white hover:bg-[#176B67]"
+                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-white hover:bg-primary-hover"
                 >
                   <Play className="h-3.5 w-3.5" />
                   <span>{tx('Start Session', 'بدء الجلسة')}</span>
@@ -336,7 +384,7 @@ export function TreatmentSessionsView({
                 <button
                   type="button"
                   onClick={(e) => handleSaveDocumentation(e, 'completed')}
-                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#183B3A] px-3.5 text-white hover:bg-[#176B67] dark:bg-[#75C5B4] dark:text-[#172927]"
+                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-overlay-base px-3.5 text-white hover:bg-primary-hover dark:bg-accent-text dark:text-canvas"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>{tx('Complete Session', 'إتمام الجلسة')}</span>
@@ -346,7 +394,7 @@ export function TreatmentSessionsView({
                 <button
                   type="button"
                   onClick={() => onOpenCashier(selected.id)}
-                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#168C83] px-3.5 text-white hover:bg-[#176B67]"
+                  className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-white hover:bg-primary-hover"
                 >
                   <CreditCard className="h-3.5 w-3.5" />
                   <span>{tx('Open Cashier', 'فتح الكاشير')}</span>
@@ -360,7 +408,7 @@ export function TreatmentSessionsView({
             <div>
               <label
                 htmlFor="sess-vas-before"
-                className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                className="typo-label block text-ink dark:text-ink"
               >
                 {tx(
                   'Pain Score Before Session (VAS 0–10)',
@@ -378,14 +426,14 @@ export function TreatmentSessionsView({
                   setPainBefore(e.target.value);
                   setSavedNotice(false);
                 }}
-                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 font-mono-data text-ink dark:border-line dark:bg-canvas dark:text-ink"
               />
             </div>
 
             <div>
               <label
                 htmlFor="sess-vas-after"
-                className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                className="typo-label block text-ink dark:text-ink"
               >
                 {tx(
                   'Pain Score After Session (VAS 0–10)',
@@ -404,21 +452,21 @@ export function TreatmentSessionsView({
                   setSavedNotice(false);
                 }}
                 placeholder={tx('Enter post-session VAS', 'أدخل مؤشر الألم بعد الجلسة')}
-                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 font-mono-data text-ink dark:border-line dark:bg-canvas dark:text-ink"
               />
             </div>
           </div>
 
           {/* Post-Session Clinical Progress Observation (3-State Radio Group) */}
-          <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-3 dark:border-[#36504A] dark:bg-[#172927]">
+          <div className="rounded-xl border border-line bg-canvas p-4 space-y-3 dark:border-line dark:bg-canvas">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="typo-label font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+              <span className="typo-label font-semibold text-ink dark:text-ink">
                 {tx(
                   'Post-Session Clinical Progress Observation',
                   'ملاحظة التقدم السريري بعد الجلسة'
                 )}
               </span>
-              <span className="typo-helper rounded border border-[#E4EAE6] bg-white px-2 py-0.5 text-[#64748B] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#B3C3BD]">
+              <span className="typo-helper rounded border border-line bg-white px-2 py-0.5 text-ink-muted dark:border-line dark:bg-surface dark:text-ink-muted">
                 {tx(
                   'Observation indicator only — not an automated diagnosis',
                   'مؤشر ملاحظة سريرية فقط — وليس تشخيصاً آلياً'
@@ -450,7 +498,7 @@ export function TreatmentSessionsView({
                     className={`typo-btn flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 typo-control transition-colors ${
                       checked
                         ? activeClass
-                        : 'border-[#E4EAE6] bg-white text-[#64748B] hover:border-[#168C83]/50 dark:border-[#36504A] dark:bg-[#213633] dark:text-[#B3C3BD]'
+                        : 'border-line bg-white text-ink-muted hover:border-primary/50 dark:border-line dark:bg-surface dark:text-ink-muted'
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
@@ -463,7 +511,7 @@ export function TreatmentSessionsView({
             <div>
               <label
                 htmlFor="sess-progress-note"
-                className="typo-label block text-[#64748B] dark:text-[#B3C3BD]"
+                className="typo-label block text-ink-muted dark:text-ink-muted"
               >
                 {tx(
                   'Explanatory Progress Note',
@@ -482,7 +530,7 @@ export function TreatmentSessionsView({
                   'Document clinician observation supporting the selected progress indicator...',
                   'وثّق الملاحظات السريرية الداعمة لمؤشر التقدم المختار...'
                 )}
-                className="typo-control mt-1.5 w-full rounded-lg border border-[#E4EAE6] bg-white p-2.5 font-normal text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                className="typo-control mt-1.5 w-full rounded-lg border border-line bg-white p-2.5 font-normal text-ink dark:border-line dark:bg-surface dark:text-ink"
               />
             </div>
           </div>
@@ -490,7 +538,7 @@ export function TreatmentSessionsView({
           <div>
             <label
               htmlFor="sess-details"
-              className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+              className="typo-label block text-ink dark:text-ink"
             >
               {tx(
                 'Treatment Details (Modalities, Manual Therapy & Exercises)',
@@ -505,14 +553,14 @@ export function TreatmentSessionsView({
                 setTreatmentDetails(e.target.value);
                 setSavedNotice(false);
               }}
-              className="typo-control mt-1.5 w-full rounded-lg border border-[#E4EAE6] bg-white p-3 font-normal text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+              className="typo-control mt-1.5 w-full rounded-lg border border-line bg-white p-3 font-normal text-ink dark:border-line dark:bg-canvas dark:text-ink"
             />
           </div>
 
           <div>
             <label
               htmlFor="sess-notes"
-              className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+              className="typo-label block text-ink dark:text-ink"
             >
               {tx('Therapist Notes', 'ملاحظات الأخصائي')}
             </label>
@@ -524,7 +572,7 @@ export function TreatmentSessionsView({
                 setTherapistNotes(e.target.value);
                 setSavedNotice(false);
               }}
-              className="typo-control mt-1.5 w-full rounded-lg border border-[#E4EAE6] bg-white p-3 font-normal text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+              className="typo-control mt-1.5 w-full rounded-lg border border-line bg-white p-3 font-normal text-ink dark:border-line dark:bg-canvas dark:text-ink"
             />
           </div>
 
@@ -532,7 +580,7 @@ export function TreatmentSessionsView({
             <div>
               <label
                 htmlFor="sess-progress"
-                className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                className="typo-label block text-ink dark:text-ink"
               >
                 {tx('Patient Progress Summary', 'ملخص تقدم حالة المريض')}
               </label>
@@ -544,14 +592,14 @@ export function TreatmentSessionsView({
                   setPatientProgress(e.target.value);
                   setSavedNotice(false);
                 }}
-                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-ink dark:border-line dark:bg-canvas dark:text-ink"
               />
             </div>
 
             <div>
               <label
                 htmlFor="sess-followup"
-                className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                className="typo-label block text-ink dark:text-ink"
               >
                 {tx('Follow-Up Recommendations', 'توصيات المتابعة')}
               </label>
@@ -563,21 +611,21 @@ export function TreatmentSessionsView({
                   setFollowUp(e.target.value);
                   setSavedNotice(false);
                 }}
-                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                className="typo-control mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-ink dark:border-line dark:bg-canvas dark:text-ink"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E4EAE6] dark:border-[#36504A]">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-line dark:border-line">
             {savedNotice ? (
-              <span className="typo-label text-[#176B67] dark:text-[#75C5B4]">
+              <span className="typo-label text-accent-text dark:text-accent-text">
                 {tx(
                   'Session documentation saved to patient chart.',
                   'تم حفظ توثيق الجلسة في ملف المريض.'
                 )}
               </span>
             ) : (
-              <span className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <span className="typo-helper text-ink-muted dark:text-ink-muted">
                 {tx(
                   'Changes sync with Patient EMR & Package Session Counts',
                   'تتزامن التعديلات مع السجل الطبي وعدد جلسات الباقة'
@@ -587,31 +635,128 @@ export function TreatmentSessionsView({
             <button
               type="submit"
               data-testid="save-session-notes-btn"
-              className="typo-btn typo-control h-10 rounded-lg bg-[#168C83] px-5 text-white hover:bg-[#176B67]"
+              className="typo-btn typo-control h-10 rounded-lg bg-primary px-5 text-white hover:bg-primary-hover"
             >
               {tx('Save Session Notes', 'حفظ ملاحظات الجلسة')}
             </button>
           </div>
         </form>
 
+        {/* Therapist clinical closeout hand-off. This never records a payment. */}
+        {currentRole === 'therapist' &&
+          selected.status === 'completed' &&
+          onSubmitCollectionRequest && (
+            <section
+              aria-label={tx('Collection request', 'طلب تحصيل')}
+              className="rounded-lg border border-line bg-canvas p-4 dark:border-line dark:bg-canvas"
+            >
+              <div className="mb-3">
+                <h3 className="typo-section-title text-ink dark:text-ink">
+                  {tx('Request collection from Reception', 'طلب تحصيل من الاستقبال')}
+                </h3>
+                <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
+                  {tx(
+                    'This sends the amount and a short note only. Do not enter or confirm any payment here.',
+                    'يُرسل المبلغ وملاحظة قصيرة فقط. لا تُدخل أو تؤكد أي دفعة هنا.'
+                  )}
+                </p>
+              </div>
+
+              {pendingCollectionRequest ? (
+                <div className="typo-helper rounded-md border border-primary/30 bg-white p-3 text-primary dark:bg-surface dark:text-accent-text">
+                  {tx(
+                    `Collection request already submitted: ${pendingCollectionRequest.amountDue.toFixed(2)}. Reception will review it.`,
+                    `تم إرسال طلب تحصيل بالفعل: ${pendingCollectionRequest.amountDue.toFixed(2)}. سيراجعه الاستقبال.`
+                  )}
+                </div>
+              ) : collectionSubmitted ? (
+                <div className="typo-helper rounded-md border border-primary/30 bg-white p-3 text-primary dark:bg-surface dark:text-accent-text">
+                  {tx(
+                    'Collection request submitted to Reception.',
+                    'تم إرسال طلب التحصيل إلى الاستقبال.'
+                  )}
+                </div>
+              ) : (
+                <form
+                  onSubmit={submitCollectionRequest}
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                >
+                  <div>
+                    <label
+                      htmlFor="collection-amount"
+                      className="typo-label block text-ink dark:text-ink"
+                    >
+                      {tx('Amount Due', 'المبلغ المستحق')}
+                    </label>
+                    <input
+                      id="collection-amount"
+                      type="number"
+                      dir="ltr"
+                      min="0.01"
+                      step="0.01"
+                      required
+                      value={collectionAmount}
+                      onChange={(e) => setCollectionAmount(e.target.value)}
+                      className="typo-label mt-1 h-9 w-full rounded-lg border border-line bg-white px-3 text-ink dark:border-line dark:bg-surface dark:text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="collection-note"
+                      className="typo-label block text-ink dark:text-ink"
+                    >
+                      {tx('Note for Reception', 'ملاحظة للاستقبال')}
+                    </label>
+                    <input
+                      id="collection-note"
+                      type="text"
+                      minLength={3}
+                      maxLength={500}
+                      required
+                      value={collectionNote}
+                      onChange={(e) => setCollectionNote(e.target.value)}
+                      className="typo-label mt-1 h-9 w-full rounded-lg border border-line bg-white px-3 text-ink dark:border-line dark:bg-surface dark:text-ink"
+                    />
+                  </div>
+                  {collectionError && (
+                    <p className="typo-helper col-span-full text-red-600 dark:text-red-400">
+                      {collectionError}
+                    </p>
+                  )}
+                  <div className="col-span-full">
+                    <button
+                      type="submit"
+                      disabled={collectionSubmitting}
+                      className="typo-btn typo-label inline-flex h-9 items-center rounded-lg bg-primary px-3.5 text-white hover:bg-primary-hover disabled:opacity-50"
+                    >
+                      {collectionSubmitting
+                        ? tx('Submitting…', 'جارٍ الإرسال…')
+                        : tx('Submit Collection Request', 'إرسال طلب التحصيل')}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+          )}
+
         {/* Expandable 3D Anatomical Body Documentation for Session */}
-        <section className="rounded-xl border border-[#E4EAE6] bg-white dark:border-[#36504A] dark:bg-[#213633] overflow-hidden">
+        <section className="rounded-xl border border-line bg-white dark:border-line dark:bg-surface overflow-hidden">
           <button
             type="button"
             data-testid="session-3d-toggle"
             onClick={() => setShowBodyMap((v) => !v)}
-            className="typo-btn flex w-full items-center justify-between gap-3 px-5 py-4 text-start hover:bg-[#F7F9F7] dark:hover:bg-[#172927]"
+            className="typo-btn flex w-full items-center justify-between gap-3 px-5 py-4 text-start hover:bg-canvas dark:hover:bg-canvas"
           >
             <div className="flex items-center gap-2.5">
-              <Box className="h-4 w-4 text-[#168C83] dark:text-[#75C5B4]" />
+              <Box className="h-4 w-4 text-primary dark:text-accent-text" />
               <div>
-                <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h3 className="typo-section-title text-ink dark:text-ink">
                   {tx(
                     '3D Anatomical Body Documentation',
                     'التوثيق التشريحي ثلاثي الأبعاد للجلسة'
                   )}
                 </h3>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {tx(
                     `${patientBodyAnnotations.length} recorded anatomical annotation(s) for this patient (Initial markers remain preserved)`,
                     `${patientBodyAnnotations.length} ملاحظة تشريحية مسجلة لهذا المريض (تبقى علامات الشكوى المبدئية محفوظة)`
@@ -620,14 +765,14 @@ export function TreatmentSessionsView({
               </div>
             </div>
             {showBodyMap ? (
-              <ChevronUp className="h-4 w-4 text-[#64748B]" />
+              <ChevronUp className="h-4 w-4 text-ink-muted" />
             ) : (
-              <ChevronDown className="h-4 w-4 text-[#64748B]" />
+              <ChevronDown className="h-4 w-4 text-ink-muted" />
             )}
           </button>
 
           {showBodyMap && (
-            <div className="border-t border-[#E4EAE6] p-5 dark:border-[#36504A]">
+            <div className="border-t border-line p-5 dark:border-line">
               <BodyModel3D
                 modelId={selectedBodyModelId}
                 patientId={selected.patientId}

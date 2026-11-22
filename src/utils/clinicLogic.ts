@@ -7,6 +7,7 @@ import {
   Patient,
   PaymentAllocation,
   PaymentMethod,
+  PaymentPermissionState,
   PaymentTransaction,
   RefundChannel,
   ScreenId,
@@ -103,8 +104,19 @@ export function canViewPatientBilling(role: UserRole): boolean {
   return role === 'owner' || role === 'admin' || role === 'receptionist';
 }
 
-export function canCollectPayments(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist';
+/**
+ * Collection rights. Owners and receptionists are implicit; Admins require an
+ * explicit, per-user grant. Callers must pass the persisted permission state
+ * and the acting user id — omitting them fails closed for Admin.
+ */
+export function canCollectPayments(
+  role: UserRole,
+  permission?: PaymentPermissionState,
+  userId?: string
+): boolean {
+  if (role === 'owner' || role === 'receptionist') return true;
+  if (role !== 'admin' || !userId) return false;
+  return (permission?.adminPaymentCollectorUserIds ?? []).includes(userId);
 }
 
 export function canCreateInvoices(role: UserRole): boolean {
@@ -113,6 +125,134 @@ export function canCreateInvoices(role: UserRole): boolean {
 
 export function canIssueRefunds(role: UserRole): boolean {
   return role === 'owner' || role === 'admin' || role === 'receptionist';
+}
+
+/**
+ * Legacy invoices were seeded without an explicit currency. Clinic policy for
+ * those records is a read-only EGP fallback at the point of use. This must not
+ * be used to rewrite stored invoice data.
+ */
+export const LEGACY_INVOICE_CURRENCY: CurrencyCode = 'EGP';
+
+export function resolveInvoiceCurrency(
+  invoice: Pick<Invoice, 'currency'> | null | undefined
+): CurrencyCode {
+  return invoice?.currency ?? LEGACY_INVOICE_CURRENCY;
+}
+
+type PaymentErrorCode =
+  | 'ERR_NO_OPEN_CUSTODY_DRAWER'
+  | 'ERR_OVERPAYMENT_REJECTED'
+  | 'ERR_INVALID_PAYMENT_AMOUNT'
+  | 'ERR_INVOICE_NOT_FOUND'
+  | 'ERR_INVOICE_REFUNDED'
+  | 'ERR_PAYMENT_METHOD_INACTIVE'
+  | 'ERR_PAYMENT_METHOD_NOT_FOUND'
+  | 'ERR_FORBIDDEN_PAYMENT'
+  | 'ERR_FORBIDDEN_PAYMENT_PERMISSION';
+
+const PAYMENT_ERROR_MESSAGES: Record<
+  PaymentErrorCode,
+  { en: string; ar: string }
+> = {
+  ERR_NO_OPEN_CUSTODY_DRAWER: {
+    en: 'Open a Cash Custody drawer for your account before collecting Cash.',
+    ar: 'افتح درج عهدة نقدية لحسابك قبل تحصيل الدفع النقدي.',
+  },
+  ERR_OVERPAYMENT_REJECTED: {
+    en: 'The entered amount exceeds the remaining invoice balance.',
+    ar: 'المبلغ المدخل يتجاوز الرصيد المتبقي على الفاتورة.',
+  },
+  ERR_INVALID_PAYMENT_AMOUNT: {
+    en: 'Enter a payment amount greater than zero for every selected method.',
+    ar: 'أدخل مبلغ دفع أكبر من الصفر لكل وسيلة محددة.',
+  },
+  ERR_INVOICE_NOT_FOUND: {
+    en: 'The selected invoice could not be found. Refresh and select it again.',
+    ar: 'تعذر العثور على الفاتورة المحددة. حدّث الصفحة ثم اخترها مرة أخرى.',
+  },
+  ERR_INVOICE_REFUNDED: {
+    en: 'This invoice has been fully refunded and cannot receive payments.',
+    ar: 'تم استرداد مبلغ هذه الفاتورة بالكامل ولا يمكن تحصيل مدفوعات عليها.',
+  },
+  ERR_PAYMENT_METHOD_INACTIVE: {
+    en: 'One of the selected payment methods is inactive. Choose another method.',
+    ar: 'إحدى وسائل الدفع المحددة غير مفعّلة. اختر وسيلة أخرى.',
+  },
+  ERR_PAYMENT_METHOD_NOT_FOUND: {
+    en: 'One of the selected payment methods is not configured. Choose another method.',
+    ar: 'إحدى وسائل الدفع المحددة غير معرّفة. اختر وسيلة أخرى.',
+  },
+  ERR_FORBIDDEN_PAYMENT: {
+    en: 'Your role is not authorized to collect payments.',
+    ar: 'دورك غير مخوّل بتحصيل المدفوعات.',
+  },
+  ERR_FORBIDDEN_PAYMENT_PERMISSION: {
+    en: 'Your account does not have the explicit payment collection grant.',
+    ar: 'حسابك لا يمتلك صلاحية التحصيل المباشرة المطلوبة.',
+  },
+};
+
+/** Converts server error codes into safe, actionable collection messages. */
+export function getPaymentErrorMessage(
+  code: string,
+  options: { locale?: 'en' | 'ar'; currency?: CurrencyCode } = {}
+): string {
+  const locale = options.locale ?? 'en';
+  const fallback =
+    locale === 'ar'
+      ? 'تعذر تسجيل الدفعة. راجع الرصيد ووسيلة الدفع وحالة الدرج، ثم أعد المحاولة.'
+      : 'Payment could not be recorded. Check the balance, payment method, and cash drawer status, then try again.';
+  const known = PAYMENT_ERROR_MESSAGES[code as PaymentErrorCode];
+  if (!known) return fallback;
+  const message = locale === 'ar' ? known.ar : known.en;
+  return code === 'ERR_NO_OPEN_CUSTODY_DRAWER'
+    ? `${message} (${options.currency ?? LEGACY_INVOICE_CURRENCY})`
+    : message;
+}
+
+export interface SplitAdditionPlan {
+  /** Existing row amounts, preserved in integer cents. */
+  amounts: string[];
+  /** Amount for the newly added method row. */
+  newAmount: string;
+}
+
+/**
+ * Adds a split row without creating an invalid zero-value row. When the invoice
+ * is already fully tendered, half of the largest allocation is moved to the new
+ * row so the total and validation remain stable.
+ */
+export function planSplitRowAddition(
+  rows: Array<{ amount: string }>,
+  remainingAmount: number
+): SplitAdditionPlan | null {
+  const amountsCents = rows.map((row) => Math.max(0, toCents(row.amount || 0)));
+  const remainingCents = Math.max(0, toCents(remainingAmount));
+  const enteredCents = amountsCents.reduce((sum, value) => sum + value, 0);
+  const leftoverCents = Math.max(0, remainingCents - enteredCents);
+
+  if (leftoverCents > 0) {
+    return {
+      amounts: amountsCents.map((value) => fromCents(value).toFixed(2)),
+      newAmount: fromCents(leftoverCents).toFixed(2),
+    };
+  }
+
+  let largestIndex = 0;
+  for (let i = 1; i < amountsCents.length; i += 1) {
+    if (amountsCents[i] > amountsCents[largestIndex]) largestIndex = i;
+  }
+  const movableCents = Math.floor(amountsCents[largestIndex] / 2);
+  if (movableCents <= 0) return null;
+
+  const nextAmounts = amountsCents.map((value, index) =>
+    index === largestIndex ? value - movableCents : value
+  );
+  return {
+    amounts: nextAmounts.map((value) => fromCents(value).toFixed(2)),
+    newAmount: fromCents(movableCents).toFixed(2),
+  };
 }
 
 export function getTherapistAvailabilityConflictMessage(
@@ -387,7 +527,7 @@ export function findActiveOpenCustodyAccount(
       (acc) =>
         acc.employeeId === employeeId &&
         acc.status === 'Open' &&
-        (!currency || (acc.currency ?? 'USD') === currency)
+        (!currency || (acc.currency ?? LEGACY_INVOICE_CURRENCY) === currency)
     );
     if (owned) return owned;
   }
@@ -490,17 +630,19 @@ export function computeFinancialSummaryByCurrency(
 ): Record<CurrencyCode, FinancialSummarySnapshot> {
   const invoiceCurrencyById = new Map<string, CurrencyCode>();
   for (const inv of invoices) {
-    invoiceCurrencyById.set(inv.id, inv.currency ?? 'USD');
+    invoiceCurrencyById.set(inv.id, resolveInvoiceCurrency(inv));
   }
 
-  const egpInvoices = invoices.filter((i) => (i.currency ?? 'USD') === 'EGP');
-  const usdInvoices = invoices.filter((i) => (i.currency ?? 'USD') === 'USD');
+  const egpInvoices = invoices.filter((i) => resolveInvoiceCurrency(i) === 'EGP');
+  const usdInvoices = invoices.filter((i) => resolveInvoiceCurrency(i) === 'USD');
 
   const egpTxs = transactions.filter(
-    (t) => (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? 'USD') === 'EGP'
+    (t) =>
+      (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? LEGACY_INVOICE_CURRENCY) === 'EGP'
   );
   const usdTxs = transactions.filter(
-    (t) => (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? 'USD') === 'USD'
+    (t) =>
+      (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? LEGACY_INVOICE_CURRENCY) === 'USD'
   );
 
   return {

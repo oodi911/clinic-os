@@ -165,7 +165,7 @@ function layoutAppointments(items: Appointment[]) {
 }
 
 function toolbarSelectClass(): string {
-  return compose(CONTROL_CLASSES, 'h-9 w-auto px-2.5');
+  return compose(CONTROL_CLASSES, 'h-10 w-auto px-3');
 }
 
 export function AppointmentsView({
@@ -437,6 +437,12 @@ export function AppointmentsView({
     const tone = APPOINTMENT_TONE_CLASSES[getAppointmentTone(appointment, clinicNow)];
     const patientName = patient?.name ?? tx('Patient', 'مريض');
     const roomLabel = translateRoom(appointment.room, locale);
+    const roomBadge =
+      appointment.room === 'Room 1'
+        ? '1'
+        : appointment.room === 'Room 2'
+          ? '2'
+          : 'H';
     const therapistName = therapist?.name ?? '—';
 
     return (
@@ -456,17 +462,24 @@ export function AppointmentsView({
           appointment.startHour
         )}`}
         className={compose(
-          'absolute z-10 overflow-hidden rounded-control border px-1.5 py-0.5 text-start',
-          'text-[10px] leading-[12px] shadow-card transition-opacity touch-none',
+          'absolute z-10 flex flex-col justify-center gap-0.5 overflow-hidden rounded-control border px-2 py-1 text-start',
+          'typo-label leading-[1.2] shadow-card transition-opacity touch-none',
           tone,
           moving ? 'pointer-events-none opacity-40' : 'cursor-grab active:cursor-grabbing',
           drag && !moving ? 'pointer-events-none opacity-70' : ''
         )}
         style={{ top: hourToOffset(appointment.startHour), height, left, width }}
       >
-        <span className="block truncate font-semibold">{patientName}</span>
-        <span className="block truncate opacity-90">{roomLabel}</span>
-        <span className="block truncate opacity-80">{therapistName}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line bg-soft-surface/80 font-mono-data ltr-isolate text-[10px] font-semibold leading-none"
+          >
+            {roomBadge}
+          </span>
+          <span className="truncate font-semibold">{patientName}</span>
+        </span>
+        <span className="truncate ps-[22px] opacity-80">{therapistName}</span>
       </button>
     );
   };
@@ -484,40 +497,49 @@ export function AppointmentsView({
       (CLINIC_DAY_END_HOUR - CLINIC_DAY_START_HOUR) * CALENDAR_HOUR_HEIGHT;
 
     return (
-      <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+      <Card className="overflow-hidden rounded-section">
+        <div className="calendar-scroll overflow-x-auto">
           <div
-            className="min-w-[720px]"
             style={{
               display: 'grid',
-              gridTemplateColumns: `64px repeat(${days.length}, minmax(170px, 1fr))`,
+              gridTemplateColumns: `72px repeat(${days.length}, minmax(220px, 1fr))`,
+              minWidth: `${72 + days.length * 220}px`,
             }}
           >
-            <div className="sticky top-0 z-20 border-b border-line bg-canvas" />
+            <div className="sticky start-0 z-30 border-b border-e border-line bg-canvas" />
             {days.map((day) => (
               <div
                 key={day}
-                className="border-b border-s border-line bg-surface px-2 py-2 text-center"
+                className="border-b border-e border-line bg-soft-surface/70 px-3 py-2.5 text-center"
               >
-                <p className="typo-label font-mono-data ltr-isolate text-ink">
+                <p className="typo-control font-mono-data font-semibold ltr-isolate text-deep-text">
                   {day}
                 </p>
-                <p className="typo-helper text-ink-muted">
-                  {day === TODAY_DATE
-                    ? tx('Today', 'اليوم')
-                    : translateWeekDay(
+                <p className="mt-0.5">
+                  {day === TODAY_DATE ? (
+                    <span className="inline-flex rounded-full bg-soft-sage px-2 py-0.5 typo-label font-medium text-deep-teal">
+                      {tx('Today', 'اليوم')}
+                    </span>
+                  ) : (
+                    <span className="typo-label text-secondary-text">
+                      {translateWeekDay(
                         { date: day, label: day, shortDay: day },
                         locale
                       ).shortDay}
+                    </span>
+                  )}
                 </p>
               </div>
             ))}
 
-            <div className="relative" style={{ height: gridHeight }}>
+            <div
+              className="sticky start-0 z-20 border-e border-line bg-canvas"
+              style={{ height: gridHeight }}
+            >
               {TIME_SLOTS.map((hour) => (
                 <span
                   key={hour}
-                  className="absolute inset-x-0 text-end typo-helper font-mono-data ltr-isolate text-ink-muted"
+                  className="absolute inset-x-0 pe-2 text-end typo-label font-mono-data ltr-isolate text-secondary-text"
                   style={{ top: hourToOffset(hour) - 8 }}
                 >
                   {formatHourTime(hour)}
@@ -528,7 +550,7 @@ export function AppointmentsView({
             {days.map((day, dayIndex) => (
               <div
                 key={day}
-                className="relative border-s border-line bg-surface"
+                className="relative border-e border-line bg-soft-surface/40"
                 style={{ height: gridHeight }}
               >
                 {TIME_SLOTS.map((hour) => (
@@ -536,7 +558,7 @@ export function AppointmentsView({
                     key={hour}
                     data-drop-date={day}
                     data-drop-hour={hour}
-                    className="absolute inset-x-0 border-b border-line/70"
+                    className="absolute inset-x-0 border-b border-line/80"
                     style={{
                       top: hourToOffset(hour),
                       height: CALENDAR_SLOT_MINUTES * (CALENDAR_HOUR_HEIGHT / 60),
@@ -549,7 +571,7 @@ export function AppointmentsView({
                 {drag?.started && drag.preview?.date === day ? (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-1 z-20 rounded-control border-2 border-dashed border-primary bg-primary/10 typo-helper text-accent-text"
+                    className="pointer-events-none absolute inset-x-1 z-20 rounded-control border-2 border-dashed border-clinical-teal bg-clinical-teal/10 px-2 py-1 typo-label text-deep-teal"
                     style={{
                       top: hourToOffset(drag.preview.startHour),
                       height: Math.max(
@@ -626,6 +648,12 @@ export function AppointmentsView({
                       patientsById[appointment.patientId]?.name ??
                       tx('Patient', 'مريض');
                     const roomLabel = translateRoom(appointment.room, locale);
+                    const roomBadge =
+                      appointment.room === 'Room 1'
+                        ? '1'
+                        : appointment.room === 'Room 2'
+                          ? '2'
+                          : 'H';
                     const therapistName =
                       therapistsById[appointment.therapistId]?.name ?? '—';
                     return (
@@ -637,7 +665,7 @@ export function AppointmentsView({
                           appointment.startHour
                         )}`}
                         className={compose(
-                          'block w-full rounded-control border px-1 py-0.5 text-start text-[10px] leading-[12px] touch-none',
+                          'block w-full rounded-control border px-1.5 py-1 text-start typo-label leading-[1.2] touch-none',
                           APPOINTMENT_TONE_CLASSES[
                             getAppointmentTone(appointment, clinicNow)
                           ],
@@ -646,9 +674,18 @@ export function AppointmentsView({
                             : ''
                         )}
                       >
-                        <span className="block truncate font-semibold">{patientName}</span>
-                        <span className="block truncate opacity-90">{roomLabel}</span>
-                        <span className="block truncate opacity-80">{therapistName}</span>
+                        <span className="flex min-w-0 items-center gap-1">
+                          <span
+                            aria-hidden="true"
+                            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border border-line bg-soft-surface/80 font-mono-data ltr-isolate text-[9px] font-semibold leading-none"
+                          >
+                            {roomBadge}
+                          </span>
+                          <span className="truncate font-semibold">{patientName}</span>
+                        </span>
+                        <span className="block truncate ps-[19px] opacity-80">
+                          {therapistName}
+                        </span>
                       </button>
                     );
                   })}
@@ -822,7 +859,7 @@ export function AppointmentsView({
             <div className="flex items-center gap-1">
               <IconButton
                 label={tx('Previous period', 'الفترة السابقة')}
-                size="sm"
+                size="md"
                 variant="secondary"
                 onClick={() => setAnchorDate(shiftCalendarDate(view, anchorDate, -1))}
               >
@@ -833,7 +870,7 @@ export function AppointmentsView({
                 )}
               </IconButton>
               <Button
-                size="sm"
+                size="md"
                 variant="secondary"
                 onClick={() => setAnchorDate(TODAY_DATE)}
               >
@@ -841,7 +878,7 @@ export function AppointmentsView({
               </Button>
               <IconButton
                 label={tx('Next period', 'الفترة التالية')}
-                size="sm"
+                size="md"
                 variant="secondary"
                 onClick={() => setAnchorDate(shiftCalendarDate(view, anchorDate, 1))}
               >
@@ -936,7 +973,7 @@ export function AppointmentsView({
 
       <div
         aria-label={tx('Appointment status legend', 'دليل حالات المواعيد')}
-        className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 typo-helper text-ink-muted"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line bg-soft-surface/70 px-3 py-2 typo-label text-secondary-text"
       >
         {(
           [
@@ -950,7 +987,7 @@ export function AppointmentsView({
           <span key={tone} className="inline-flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className={compose('h-2.5 w-2.5 rounded-sm border', APPOINTMENT_TONE_CLASSES[tone])}
+              className={compose('h-3 w-3 rounded-full border', APPOINTMENT_TONE_CLASSES[tone])}
             />
             {label}
           </span>

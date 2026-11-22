@@ -11,7 +11,7 @@ export type CalendarView = 'day' | 'week' | 'month';
 export const CLINIC_DAY_START_HOUR = 8;
 export const CLINIC_DAY_END_HOUR = 18;
 export const CALENDAR_SLOT_MINUTES = 30;
-export const CALENDAR_HOUR_HEIGHT = 56;
+export const CALENDAR_HOUR_HEIGHT = 72;
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

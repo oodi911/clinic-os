@@ -21,7 +21,7 @@ export function Table({
   ...rest
 }: TableHTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="w-full overflow-x-auto rounded-card border border-line bg-surface">
+    <div className="glass-panel-strong w-full overflow-x-auto rounded-section border border-line bg-surface shadow-card">
       <table
         {...rest}
         className={compose(
@@ -40,7 +40,7 @@ export function TableHeader({
   return (
     <thead
       {...rest}
-      className={compose('bg-canvas text-ink-muted', className)}
+      className={compose('bg-soft-sage/50 text-secondary-text', className)}
     />
   );
 }

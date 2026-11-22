@@ -19,7 +19,7 @@ export function Card({ className, children, ...rest }: CardProps) {
     <div
       {...rest}
       className={compose(
-        'rounded-card border border-line bg-surface shadow-card',
+        'glass-panel rounded-card border border-line bg-surface shadow-card',
         className
       )}
     >

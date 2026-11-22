@@ -26,6 +26,10 @@ import {
 } from './server/database.ts';
 import { isDemoAccountIdentity } from './server/demoAccounts.ts';
 import { projectPatientForRole } from './server/authorization.ts';
+import {
+  canCollectPayments,
+  getPaymentErrorMessage,
+} from './src/utils/clinicLogic.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -194,10 +198,70 @@ function requireRole(database: ClinicDatabase, ...allowedRoles: UserRole[]) {
   };
 }
 
+/**
+ * Explicit collection-rights gate. Owners/receptionists are implicit; Admins
+ * need a per-user grant stored in clinic settings. Role-only middleware is not
+ * sufficient, so every money-touching endpoint stacks this after requireRole.
+ */
+function requireCollectPermission(database: ClinicDatabase) {
+  return (
+    req: AuthenticatedRequest,
+    res: express.Response,
+    next: express.NextFunction
+  ): void => {
+    const user = req.clinicUser;
+    if (!user) {
+      res.status(401).json({
+        ok: false,
+        errorCode: 'ERR_AUTH_REQUIRED',
+        error: 'Authentication required.',
+      });
+      return;
+    }
+    const permission = database.getClinicSettings().paymentPermissions;
+    if (!canCollectPayments(user.role, permission, user.id)) {
+      const deviceId =
+        typeof req.headers['x-device-id'] === 'string'
+          ? req.headers['x-device-id']
+          : 'server-api';
+      database.appendAuditLog({
+        id: createId('aud'),
+        timestamp: new Date().toISOString(),
+        actor: user.displayName,
+        actorRole: user.role,
+        deviceId,
+        entityType: 'rbac',
+        entityId: req.path,
+        action: 'access_denied',
+        summary: `Blocked collection attempt without explicit permission by role ${user.role}`,
+        result: 'Failure',
+        errorCode: 'ERR_FORBIDDEN_PAYMENT_PERMISSION',
+      });
+      recordServerMonitoringIssue(database, {
+        category: 'Auth',
+        severity: 'High',
+        module: `RBAC:${req.path}`,
+        description: `Role ${user.role} lacks explicit collection permission for ${req.method} ${req.path}`,
+        errorCode: 'ERR_FORBIDDEN_PAYMENT_PERMISSION',
+        deviceId,
+      });
+      res.status(403).json({
+        ok: false,
+        errorCode: 'ERR_FORBIDDEN_PAYMENT_PERMISSION',
+        error: 'Explicit collection permission is required for this action.',
+      });
+      return;
+    }
+    next();
+  };
+}
+
 function mapDomainErrorStatus(code: string): number {
   if (
     code === 'ERR_INVOICE_NOT_FOUND' ||
     code === 'ERR_CUSTODY_ACCOUNT_NOT_FOUND' ||
+    code === 'ERR_COLLECTION_REQUEST_NOT_FOUND' ||
+    code === 'ERR_SESSION_NOT_FOUND' ||
     code === 'ERR_PAYMENT_NOT_FOUND' ||
     code === 'ERR_PAYMENT_METHOD_NOT_FOUND'
   ) {
@@ -640,6 +704,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/invoices/:id/discount',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -670,6 +735,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/payments/split',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -702,7 +768,11 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
           errorCode: code,
           deviceId: body.deviceId,
         });
-        res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code, error: code });
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: getPaymentErrorMessage(code),
+        });
       }
     }
   );
@@ -712,6 +782,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/receipts/:txId/reprint',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as { deviceId?: string };
@@ -733,6 +804,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/printer/escpos',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -755,6 +827,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/payments',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -795,7 +868,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
         res.status(mapDomainErrorStatus(code)).json({
           ok: false,
           errorCode: code,
-          error: code,
+          error: getPaymentErrorMessage(code),
         });
       }
     }
@@ -806,6 +879,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/refunds',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -865,6 +939,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/custody/open',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -872,7 +947,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
         currency?: CurrencyCode;
         deviceId?: string;
       };
-      const employeeId = user.employeeId || 'emp-3';
+      const employeeId = user.employeeId || 'emp-1';
       const openingBalance = Math.max(
         0,
         Math.round(Number(body?.openingBalance ?? 0) * 100) / 100
@@ -943,6 +1018,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     '/api/custody/handover',
     requireAuth(clinicDb),
     requireRole(clinicDb, 'owner', 'admin', 'receptionist'),
+    requireCollectPermission(clinicDb),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const body = req.body as {
@@ -1009,6 +1085,114 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     }
   );
 
+  // Collection Requests: clinical-to-reception hand-off notes. They are not
+  // invoices, payments, or revenue; no financial record is created here.
+  app.get(
+    '/api/collection-requests',
+    requireAuth(clinicDb),
+    (req: AuthenticatedRequest, res) => {
+      res.json({
+        ok: true,
+        requests: clinicDb.listCollectionRequestsForActor(req.clinicUser!),
+      });
+    }
+  );
+
+  app.post(
+    '/api/collection-requests',
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'therapist'),
+    (req: AuthenticatedRequest, res) => {
+      const user = req.clinicUser!;
+      const body = req.body as {
+        deviceId?: string;
+        sessionId?: string;
+        amountDue?: number;
+        note?: string;
+        idempotencyKey?: string;
+      };
+      try {
+        const result = clinicDb.createCollectionRequestAtomic({
+          actor: user,
+          deviceId: body.deviceId || 'web-client',
+          sessionId: String(body.sessionId ?? ''),
+          amountDue: Number(body.amountDue ?? 0),
+          note: String(body.note ?? ''),
+          idempotencyKey: body.idempotencyKey,
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_COLLECTION_REQUEST_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: code,
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/collection-requests/:id/fulfil',
+    requireAuth(clinicDb),
+    requireCollectPermission(clinicDb),
+    (req: AuthenticatedRequest, res) => {
+      const user = req.clinicUser!;
+      const body = req.body as {
+        deviceId?: string;
+        paymentTransactionId?: string;
+        idempotencyKey?: string;
+      };
+      try {
+        const result = clinicDb.resolveCollectionRequestAtomic({
+          actor: user,
+          deviceId: body.deviceId || 'web-client',
+          requestId: req.params.id,
+          action: 'fulfil',
+          paymentTransactionId: body.paymentTransactionId,
+          idempotencyKey:
+            body.idempotencyKey || `fulfil:${req.params.id}:${user.id}`,
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_COLLECTION_REQUEST_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: code,
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/collection-requests/:id/cancel',
+    requireAuth(clinicDb),
+    requireCollectPermission(clinicDb),
+    (req: AuthenticatedRequest, res) => {
+      const user = req.clinicUser!;
+      const body = req.body as { deviceId?: string; idempotencyKey?: string };
+      try {
+        const result = clinicDb.resolveCollectionRequestAtomic({
+          actor: user,
+          deviceId: body.deviceId || 'web-client',
+          requestId: req.params.id,
+          action: 'cancel',
+          idempotencyKey:
+            body.idempotencyKey || `cancel:${req.params.id}:${user.id}`,
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_COLLECTION_REQUEST_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: code,
+        });
+      }
+    }
+  );
+
   // Clinic Settings (Owner: full control; Admin: clinic operations & printer, blocked from discountPolicy & activeCurrency)
   app.put(
     '/api/settings',
@@ -1026,11 +1210,18 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
         body.activeCurrency !== undefined &&
         body.activeCurrency !== prev.activeCurrency;
 
-      if (user.role !== 'owner' && (touchesDiscountPolicy || touchesCurrency)) {
+      const touchesPaymentPermissions =
+        body.paymentPermissions !== undefined &&
+        JSON.stringify(body.paymentPermissions) !==
+          JSON.stringify(prev.paymentPermissions);
+      if (
+        user.role !== 'owner' &&
+        (touchesDiscountPolicy || touchesCurrency || touchesPaymentPermissions)
+      ) {
         res.status(403).json({
           ok: false,
           errorCode: 'ERR_FORBIDDEN_OWNER_ONLY',
-          error: 'Only Super Admin (Owner) can modify discount policy or currency.',
+          error: 'Only Super Admin (Owner) can modify discount policy, currency, or collection permissions.',
         });
         return;
       }
@@ -1043,6 +1234,10 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
           user.role === 'owner'
             ? body.activeCurrency ?? prev.activeCurrency
             : prev.activeCurrency,
+        paymentPermissions:
+          user.role === 'owner' && body.paymentPermissions
+            ? { ...(prev.paymentPermissions ?? { adminPaymentCollectorUserIds: [] }), ...body.paymentPermissions }
+            : prev.paymentPermissions,
         enableLifestyleIntake:
           body.enableLifestyleIntake !== undefined
             ? body.enableLifestyleIntake

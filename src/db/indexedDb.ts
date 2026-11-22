@@ -5,6 +5,7 @@ import {
   CashCustodyAccount,
   CashHandover,
   ClinicSettings,
+  CollectionRequest,
   Invoice,
   MedicalAttachmentRecord,
   Patient,
@@ -37,7 +38,7 @@ import {
 } from './accountContext';
 
 export const LEGACY_DB_NAME = 'clinic_os_db_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORES = {
   META: 'clinic_meta',
@@ -54,6 +55,7 @@ export const STORES = {
   PAYMENT_METHODS: 'payment_methods',
   CASH_CUSTODY_ACCOUNTS: 'cash_custody_accounts',
   CASH_HANDOVERS: 'cash_handovers',
+  COLLECTION_REQUESTS: 'collection_requests',
   AUDIT_LOGS: 'audit_logs',
   PENDING_SYNC_OPERATIONS: 'pending_sync_operations',
   BODY_ANNOTATIONS: 'body_annotations',
@@ -75,6 +77,7 @@ export const ENCRYPTED_STORES = new Set<StoreName>([
   STORES.PAYMENTS,
   STORES.CASH_CUSTODY_ACCOUNTS,
   STORES.CASH_HANDOVERS,
+  STORES.COLLECTION_REQUESTS,
   STORES.PENDING_SYNC_OPERATIONS,
   STORES.AUDIT_LOGS,
   STORES.TECHNICAL_ISSUES,
@@ -119,6 +122,7 @@ export interface PersistedClinicSnapshot {
   paymentMethods: PaymentMethodConfig[];
   custodyAccounts: CashCustodyAccount[];
   handovers: CashHandover[];
+  collectionRequests: CollectionRequest[];
   auditLogs: AuditLogEntry[];
   pendingOperations: PendingSyncOperation[];
   technicalIssues: TechnicalIssue[];
@@ -145,6 +149,7 @@ export function getSnapshotReplacementEntries(
     [STORES.PAYMENT_METHODS, serverData.paymentMethods ?? []],
     [STORES.CASH_CUSTODY_ACCOUNTS, serverData.custodyAccounts ?? []],
     [STORES.CASH_HANDOVERS, serverData.handovers ?? []],
+    [STORES.COLLECTION_REQUESTS, serverData.collectionRequests ?? []],
     [STORES.AUDIT_LOGS, serverData.auditLogs ?? []],
     [STORES.TECHNICAL_ISSUES, serverData.technicalIssues ?? []],
     [STORES.CLINIC_SETTINGS, serverData.settings ? [serverData.settings] : []],
@@ -156,6 +161,9 @@ export const DEFAULT_CLINIC_SETTINGS: ClinicSettings = {
   selectedBodyModelId: 'standard-neutral',
   activeCurrency: 'EGP',
   enableLifestyleIntake: true,
+  paymentPermissions: {
+    adminPaymentCollectorUserIds: [],
+  },
   discountPolicy: {
     maxFixedDiscountEgp: 500,
     maxPercentDiscount: 25,
@@ -228,6 +236,7 @@ function openClinicDb(accountId = requireActiveAccountId()): Promise<IDBDatabase
         { name: STORES.PAYMENT_METHODS, keyPath: 'id' },
         { name: STORES.CASH_CUSTODY_ACCOUNTS, keyPath: 'id' },
         { name: STORES.CASH_HANDOVERS, keyPath: 'id' },
+        { name: STORES.COLLECTION_REQUESTS, keyPath: 'id' },
         { name: STORES.AUDIT_LOGS, keyPath: 'id' },
         { name: STORES.PENDING_SYNC_OPERATIONS, keyPath: 'operationId' },
         { name: STORES.BODY_ANNOTATIONS, keyPath: 'id' },
@@ -419,6 +428,7 @@ export async function atomicFinancialCommit(params: {
   invoices?: Invoice[];
   custodyAccounts?: CashCustodyAccount[];
   handovers?: CashHandover[];
+  collectionRequests?: CollectionRequest[];
   attachments?: MedicalAttachmentRecord[];
   auditLogs?: AuditLogEntry[];
   pendingOperations?: PendingSyncOperation[];
@@ -444,6 +454,12 @@ export async function atomicFinancialCommit(params: {
     }
     if (params.handovers?.length) {
       entries.push({ store: STORES.CASH_HANDOVERS, rows: params.handovers });
+    }
+    if (params.collectionRequests?.length) {
+      entries.push({
+        store: STORES.COLLECTION_REQUESTS,
+        rows: params.collectionRequests,
+      });
     }
     if (params.attachments?.length) {
       entries.push({
@@ -519,6 +535,7 @@ export async function mergeServerSnapshotToIdb(serverData: {
   paymentMethods?: PaymentMethodConfig[];
   custodyAccounts?: CashCustodyAccount[];
   handovers?: CashHandover[];
+  collectionRequests?: CollectionRequest[];
   auditLogs?: AuditLogEntry[];
   technicalIssues?: TechnicalIssue[];
   settings?: ClinicSettings;
@@ -678,6 +695,7 @@ export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot
       paymentMethods,
       custodyAccounts,
       handovers,
+      collectionRequests,
       auditLogs,
       pendingOperations,
       technicalIssues,
@@ -697,6 +715,7 @@ export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot
       readStoreAll<PaymentMethodConfig>(db, STORES.PAYMENT_METHODS, key),
       readStoreAll<CashCustodyAccount>(db, STORES.CASH_CUSTODY_ACCOUNTS, key),
       readStoreAll<CashHandover>(db, STORES.CASH_HANDOVERS, key),
+      readStoreAll<CollectionRequest>(db, STORES.COLLECTION_REQUESTS, key),
       readStoreAll<AuditLogEntry>(db, STORES.AUDIT_LOGS, key),
       readStoreAll<PendingSyncOperation>(
         db,
@@ -741,6 +760,7 @@ export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot
       paymentMethods: paymentMethods.sort((a, b) => a.sortOrder - b.sortOrder),
       custodyAccounts,
       handovers,
+      collectionRequests,
       auditLogs: auditLogs.sort((a, b) =>
         b.timestamp.localeCompare(a.timestamp)
       ),

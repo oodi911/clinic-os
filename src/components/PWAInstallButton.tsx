@@ -13,7 +13,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
   if (isInstalled) {
     if (compact) return null;
     return (
-      <span className="inline-flex h-9 items-center rounded-lg border border-[#A8BDA8] bg-[#E8F0E8] px-3 typo-label text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+      <span className="inline-flex h-9 items-center rounded-lg border border-line-strong bg-success-bg px-3 typo-label text-accent-text dark:border-line dark:bg-success-bg dark:text-accent-text">
         {tx('Installed Offline App', 'تطبيق العمل دون اتصال مثبّت')}
       </span>
     );
@@ -22,7 +22,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
   if (!canInstall) {
     if (compact) return null;
     return (
-      <span className="inline-flex min-h-9 items-center rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-3 py-1.5 typo-helper text-[#64748B] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#B3C3BD]">
+      <span className="inline-flex min-h-9 items-center rounded-lg border border-line bg-canvas px-3 py-1.5 typo-helper text-ink-muted dark:border-line dark:bg-canvas dark:text-ink-muted">
         {tx('Offline Cache Ready', 'ذاكرة العمل دون اتصال جاهزة')}
       </span>
     );
@@ -35,7 +35,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         void installApp();
       }}
       aria-label={tx('Install Clinic OS app', 'تثبيت تطبيق Clinic OS')}
-      className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#168C83] bg-white px-3 typo-label text-[#168C83] hover:bg-[#E8F0E8] transition-colors dark:border-[#75C5B4] dark:bg-[#213633] dark:text-[#75C5B4] dark:hover:bg-[#1D3732]"
+      className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-white px-3 typo-label text-primary hover:bg-success-bg transition-colors dark:border-accent-text dark:bg-surface dark:text-accent-text dark:hover:bg-success-bg"
     >
       <Download className="h-3.5 w-3.5" />
       <span>

@@ -13,6 +13,7 @@ import {
 import {
   Appointment,
   AppointmentStatus,
+  CollectionRequest,
   DensityMode,
   Patient,
   Therapist,
@@ -54,7 +55,9 @@ interface ReceptionBoardProps {
   onOpenSessionWorkspace: (sessionId?: string) => void;
   canOpenCashier: boolean;
   canManageFlow: boolean;
+  collectionRequests?: CollectionRequest[];
   onOpenCashier: (sessionId?: string) => void;
+  onCancelCollectionRequest?: (requestId: string) => Promise<void> | void;
   onUpdateTherapistStatus: (therapistId: string, status: TherapistStatus) => void;
   onClearFilters: () => void;
   hasActiveFilters: boolean;
@@ -93,7 +96,9 @@ export function ReceptionBoard({
   onOpenSessionWorkspace,
   canOpenCashier,
   canManageFlow,
+  collectionRequests = [],
   onOpenCashier,
+  onCancelCollectionRequest,
   onUpdateTherapistStatus,
   onClearFilters,
   hasActiveFilters,
@@ -103,9 +108,87 @@ export function ReceptionBoard({
   const therapistsById = Object.fromEntries(therapists.map((t) => [t.id, t]));
   const isCompact = density === 'compact';
   const clinicNow = getOperationalNow(TODAY_DATE);
+  const pendingCollectionRequests = collectionRequests.filter(
+    (request) => request.status === 'pending'
+  );
 
   return (
     <div className="space-y-5">
+      {/* Therapist-submitted collection requests: review only. These are not
+          invoices or payments and never change received revenue. */}
+      {canOpenCashier && pendingCollectionRequests.length > 0 && (
+        <section
+          aria-label={tx(
+            'Collection requests from therapists',
+            'طلبات التحصيل من الأخصائيين'
+          )}
+          className="rounded-lg border border-line bg-white p-4 shadow-card dark:border-line dark:bg-surface"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="typo-section-title text-ink dark:text-ink">
+              {tx('Collection Requests', 'طلبات التحصيل')}
+            </h2>
+            <span className="typo-helper text-ink-muted dark:text-ink-muted">
+              {tx(
+                'Review the amount and note, then continue in the cashier.',
+                'راجع المبلغ والملاحظة، ثم أكمل في الماسح.'
+              )}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+            {pendingCollectionRequests.map((request) => {
+              const patient = patientsById[request.patientId];
+              const hasCashierSession = sessions.some(
+                (session) => session.id === request.sessionId
+              );
+              return (
+                <div
+                  key={request.id}
+                  className="flex flex-col gap-2 rounded-md border border-line bg-canvas p-3 dark:border-line dark:bg-canvas"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="typo-label font-semibold text-ink dark:text-ink">
+                      {patient?.name ?? request.patientId}
+                    </span>
+                    <span className="typo-label font-mono-data font-semibold text-primary dark:text-accent-text">
+                      {request.amountDue.toFixed(2)}
+                    </span>
+                  </div>
+                  <p className="typo-helper text-ink-muted dark:text-ink-muted">
+                    <span className="font-semibold">
+                      {tx('Therapist note:', 'ملاحظة الأخصائي:')}
+                    </span>{' '}
+                    {request.note}
+                  </p>
+                  <p className="typo-helper text-ink-faint dark:text-ink-muted">
+                    {request.requestedByName} ·{' '}
+                    {new Date(request.requestedAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US')}
+                  </p>
+                  <div className="mt-auto flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={!hasCashierSession}
+                      onClick={() => onOpenCashier(request.sessionId)}
+                      className="typo-btn typo-label rounded-lg border border-primary px-2.5 text-primary hover:bg-success-bg disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {tx('Open in Cashier', 'فتح في الماسح')}
+                    </button>
+                    {onCancelCollectionRequest && (
+                      <button
+                        type="button"
+                        onClick={() => void onCancelCollectionRequest(request.id)}
+                        className="typo-btn typo-label rounded-lg border border-line px-2.5 text-ink-muted hover:bg-canvas dark:border-line dark:text-ink-muted"
+                      >
+                        {tx('Cancel', 'إلغاء')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {/* Room & Therapist Availability Strip */}
       <section
         aria-label={tx(
@@ -115,58 +198,58 @@ export function ReceptionBoard({
         className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-start"
       >
         {/* Two Treatment Rooms */}
-        <div className="rounded-lg border border-[#E4EAE6] bg-white p-4 shadow-[0_1px_2px_rgba(24,59,58,0.04)] xl:col-span-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-lg border border-line bg-white p-4 shadow-card xl:col-span-4 dark:border-line dark:bg-surface">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+            <h2 className="typo-section-title text-ink dark:text-ink">
               {tx('Treatment Room Availability', 'توفر غرف العلاج')}
             </h2>
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-success-bg text-accent-text dark:bg-success-bg dark:text-accent-text">
               <DoorOpen className="h-4 w-4" />
             </span>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="flex min-h-[86px] flex-col justify-between rounded-md border border-[#E4EAE6] bg-[#F7F9F7] p-3 dark:border-[#36504A] dark:bg-[#172927]">
+            <div className="flex min-h-[86px] flex-col justify-between rounded-md border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
               <div className="flex items-center justify-between gap-1">
-                <span className="typo-label font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                <span className="typo-label font-mono-data font-semibold text-ink dark:text-ink">
                   {translateRoom('Room 1', locale)}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 typo-helper font-semibold whitespace-nowrap ${
                     summary.room1Busy
-                      ? 'border-[#7DD3FC] bg-[#E0F2FE] text-[#0369A1] dark:border-[#38BDF8]/40 dark:bg-[#152E3D] dark:text-[#38BDF8]'
-                      : 'border-[#A8BDA8]/70 bg-[#E8F0E8] text-[#176B67] dark:border-[#75C5B4]/40 dark:bg-[#1D3732] dark:text-[#75C5B4]'
+                      ? 'border-info-line bg-info-bg text-info dark:border-info-line/40 dark:bg-info-bg dark:text-info'
+                      : 'border-line-strong/70 bg-success-bg text-accent-text dark:border-accent-text/40 dark:bg-success-bg dark:text-accent-text'
                   }`}
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${summary.room1Busy ? 'bg-[#0369A1] dark:bg-[#38BDF8]' : 'bg-[#168C83]'}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${summary.room1Busy ? 'bg-info dark:bg-info' : 'bg-primary'}`} />
                   {summary.room1Busy
                     ? tx('In Session', 'في جلسة')
                     : tx('Available', 'متاحة')}
                 </span>
               </div>
-              <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
                 {tx('Orthopedic & Manual Bay', 'جناح العظام والعلاج اليدوي')}
               </p>
             </div>
 
-            <div className="flex min-h-[86px] flex-col justify-between rounded-md border border-[#E4EAE6] bg-[#F7F9F7] p-3 dark:border-[#36504A] dark:bg-[#172927]">
+            <div className="flex min-h-[86px] flex-col justify-between rounded-md border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
               <div className="flex items-center justify-between gap-1">
-                <span className="typo-label font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                <span className="typo-label font-mono-data font-semibold text-ink dark:text-ink">
                   {translateRoom('Room 2', locale)}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 typo-helper font-semibold whitespace-nowrap ${
                     summary.room2Busy
-                      ? 'border-[#7DD3FC] bg-[#E0F2FE] text-[#0369A1] dark:border-[#38BDF8]/40 dark:bg-[#152E3D] dark:text-[#38BDF8]'
-                      : 'border-[#A8BDA8]/70 bg-[#E8F0E8] text-[#176B67] dark:border-[#75C5B4]/40 dark:bg-[#1D3732] dark:text-[#75C5B4]'
+                      ? 'border-info-line bg-info-bg text-info dark:border-info-line/40 dark:bg-info-bg dark:text-info'
+                      : 'border-line-strong/70 bg-success-bg text-accent-text dark:border-accent-text/40 dark:bg-success-bg dark:text-accent-text'
                   }`}
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${summary.room2Busy ? 'bg-[#0369A1] dark:bg-[#38BDF8]' : 'bg-[#168C83]'}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${summary.room2Busy ? 'bg-info dark:bg-info' : 'bg-primary'}`} />
                   {summary.room2Busy
                     ? tx('In Session', 'في جلسة')
                     : tx('Available', 'متاحة')}
                 </span>
               </div>
-              <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
                 {tx('Sports & Rehab Gym', 'صالة الرياضة وإعادة التأهيل')}
               </p>
             </div>
@@ -174,12 +257,12 @@ export function ReceptionBoard({
         </div>
 
         {/* Therapist Availability */}
-        <div className="rounded-lg border border-[#E4EAE6] bg-white p-4 shadow-[0_1px_2px_rgba(24,59,58,0.04)] xl:col-span-8 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-lg border border-line bg-white p-4 shadow-card xl:col-span-8 dark:border-line dark:bg-surface">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+            <h2 className="typo-section-title text-ink dark:text-ink">
               {tx('Therapist Availability', 'توفر أخصائيي العلاج الطبيعي')}
             </h2>
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-success-bg text-accent-text dark:bg-success-bg dark:text-accent-text">
               <Users className="h-4 w-4" />
             </span>
           </div>
@@ -187,7 +270,7 @@ export function ReceptionBoard({
             {therapists.map((t) => (
               <div
                 key={t.id}
-                className="flex min-w-0 flex-col gap-3 rounded-md border border-[#E4EAE6] bg-[#F7F9F7] p-3 dark:border-[#36504A] dark:bg-[#172927]"
+                className="flex min-w-0 flex-col gap-3 rounded-md border border-line bg-canvas p-3 dark:border-line dark:bg-canvas"
               >
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -198,10 +281,10 @@ export function ReceptionBoard({
                       size="md"
                     />
                     <div className="min-w-0">
-                      <p className="typo-body truncate font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                      <p className="typo-body truncate font-semibold text-ink dark:text-ink">
                         {t.name}
                       </p>
-                      <p className="typo-helper truncate text-[#64748B] dark:text-[#B3C3BD]">
+                      <p className="typo-helper truncate text-ink-muted dark:text-ink-muted">
                         {translateRoom(t.assignedRoom, locale)}
                       </p>
                     </div>
@@ -209,24 +292,24 @@ export function ReceptionBoard({
                   <span
                     className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 typo-helper font-semibold ${
                       t.status === 'available'
-                        ? 'border-[#A8BDA8]/70 bg-[#E8F0E8] text-[#176B67] dark:border-[#75C5B4]/40 dark:bg-[#1D3732] dark:text-[#75C5B4]'
+                        ? 'border-line-strong/70 bg-success-bg text-accent-text dark:border-accent-text/40 dark:bg-success-bg dark:text-accent-text'
                         : t.status === 'in-session'
-                          ? 'border-[#7DD3FC] bg-[#E0F2FE] text-[#0369A1] dark:border-[#38BDF8]/40 dark:bg-[#152E3D] dark:text-[#38BDF8]'
+                          ? 'border-info-line bg-info-bg text-info dark:border-info-line/40 dark:bg-info-bg dark:text-info'
                           : t.status === 'home-visit'
-                            ? 'border-[#FCD34D] bg-[#FFFBEB] text-[#92400E] dark:border-[#FCD34D]/50 dark:bg-[#382A13] dark:text-[#FCD34D]'
-                            : 'border-[#CBD5E1] bg-[#F1F5F9] text-[#475569] dark:border-[#36504A] dark:bg-[#243336] dark:text-[#B3C3BD]'
+                            ? 'border-warning-line bg-warning-bg text-warning dark:border-warning-line/50 dark:bg-warning-bg dark:text-warning'
+                            : 'border-line-strong bg-canvas text-ink-muted dark:border-line dark:bg-surface dark:text-ink-muted'
                     }`}
                   >
                     <span
                       aria-hidden="true"
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                         t.status === 'available'
-                          ? 'bg-[#168C83]'
+                          ? 'bg-primary'
                           : t.status === 'in-session'
-                            ? 'bg-[#0369A1]'
+                            ? 'bg-info'
                             : t.status === 'home-visit'
-                              ? 'bg-[#D97706]'
-                              : 'bg-[#64748B]'
+                              ? 'bg-warning'
+                              : 'bg-ink-muted'
                       }`}
                     />
                     {translateTherapistStatus(t.status, locale)}
@@ -242,14 +325,14 @@ export function ReceptionBoard({
                       e.target.value as TherapistStatus
                     )
                   }
-                  className="typo-control h-10 w-full min-w-0 rounded-md border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control h-10 w-full min-w-0 rounded-md border border-line bg-white px-2.5 text-ink dark:border-line dark:bg-surface dark:text-ink"
                 >
                   <option value="available">{translateTherapistStatus('available', locale)}</option>
                   <option value="in-session">{translateTherapistStatus('in-session', locale)}</option>
                   <option value="home-visit">{translateTherapistStatus('home-visit', locale)}</option>
                   <option value="off-duty">{translateTherapistStatus('off-duty', locale)}</option>
                 </select>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {getTherapistStatusHelper(t.status, locale)}
                 </p>
               </div>
@@ -264,13 +347,13 @@ export function ReceptionBoard({
           "Today's appointments and reception queue",
           'مواعيد اليوم وقائمة الاستقبال'
         )}
-        className="rounded-lg border border-[#E4EAE6] bg-white shadow-[0_1px_2px_rgba(24,59,58,0.04)] dark:border-[#36504A] dark:bg-[#213633]"
+        className="rounded-lg border border-line bg-white shadow-card dark:border-line dark:bg-surface"
       >
-        <div className="flex flex-col gap-3 border-b border-[#E4EAE6] p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between dark:border-[#36504A]">
+        <div className="flex flex-col gap-3 border-b border-line p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between dark:border-line">
           <div
             role="tablist"
             aria-label={tx("Filter today's reception queue", 'تصفية قائمة استقبال اليوم')}
-            className="flex w-full max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927] xl:w-auto"
+            className="flex w-full max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas xl:w-auto"
           >
             {FILTER_TABS.map((tab) => {
               const active = statusFilter === tab.id;
@@ -281,10 +364,10 @@ export function ReceptionBoard({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onChangeStatusFilter(tab.id)}
-                  className={`typo-btn typo-label shrink-0 rounded-md px-3 py-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] ${
+                  className={`typo-btn typo-label shrink-0 rounded-md px-3 py-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     active
-                      ? 'bg-[#168C83] text-white shadow-xs dark:bg-[#176B67] dark:text-white'
-                      : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD] dark:hover:text-[#F2F7F4]'
+                      ? 'bg-primary text-white shadow-xs dark:bg-primary-hover dark:text-white'
+                      : 'text-ink-muted hover:text-ink dark:text-ink-muted dark:hover:text-ink'
                   }`}
                 >
                   {tx(tab.labelEn, tab.labelAr)}
@@ -295,7 +378,7 @@ export function ReceptionBoard({
 
           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5 xl:justify-end">
             <div
-              className="flex shrink-0 items-center rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-0.5 dark:border-[#36504A] dark:bg-[#172927]"
+              className="flex shrink-0 items-center rounded-lg border border-line bg-canvas p-0.5 dark:border-line dark:bg-canvas"
               role="group"
               aria-label={tx('Table density', 'كثافة الجدول')}
             >
@@ -303,10 +386,10 @@ export function ReceptionBoard({
                 type="button"
                 onClick={() => onChangeDensity('standard')}
                 aria-pressed={density === 'standard'}
-                className={`typo-btn typo-label flex items-center gap-1.5 rounded-md px-2.5 py-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] ${
+                className={`typo-btn typo-label flex items-center gap-1.5 rounded-md px-2.5 py-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   density === 'standard'
-                    ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                    : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD]'
+                    ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                    : 'text-ink-muted hover:text-ink dark:text-ink-muted'
                 }`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -316,10 +399,10 @@ export function ReceptionBoard({
                 type="button"
                 onClick={() => onChangeDensity('compact')}
                 aria-pressed={density === 'compact'}
-                className={`typo-btn typo-label rounded-md px-2.5 py-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] ${
+                className={`typo-btn typo-label rounded-md px-2.5 py-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   density === 'compact'
-                    ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                    : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD]'
+                    ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                    : 'text-ink-muted hover:text-ink dark:text-ink-muted'
                 }`}
               >
                 {tx('Compact', 'مضغوط')}
@@ -329,7 +412,7 @@ export function ReceptionBoard({
             <button
               type="button"
               onClick={onOpenQuickRegister}
-              className="typo-btn typo-control inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-[#168C83] px-3.5 text-[#168C83] whitespace-nowrap hover:bg-[#E8F0E8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] dark:border-[#75C5B4] dark:text-[#75C5B4] dark:hover:bg-[#1D3732]"
+              className="typo-btn typo-control inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-primary px-3.5 text-primary whitespace-nowrap hover:bg-success-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-accent-text dark:text-accent-text dark:hover:bg-success-bg"
             >
               <UserPlus className="h-4 w-4" aria-hidden="true" />
               <span>{tx('Quick Register', 'تسجيل سريع')}</span>
@@ -338,7 +421,7 @@ export function ReceptionBoard({
             <button
               type="button"
               onClick={onOpenWalkIn}
-              className="typo-btn typo-control inline-flex h-10 shrink-0 items-center gap-2 rounded-md bg-[#168C83] px-4 text-white whitespace-nowrap hover:bg-[#176B67] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#75C5B4] focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#213633]"
+              className="typo-btn typo-control inline-flex h-10 shrink-0 items-center gap-2 rounded-md bg-primary px-4 text-white whitespace-nowrap hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-text focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-surface"
             >
               <UserCheck className="h-4 w-4" aria-hidden="true" />
               <span>{tx('Walk-In Check-In', 'تسجيل حضور فوري')}</span>
@@ -348,10 +431,10 @@ export function ReceptionBoard({
 
         {appointments.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <p className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+            <p className="typo-section-title text-ink dark:text-ink">
               {tx('No appointments match this filter', 'لا توجد مواعيد مطابقة للتصفية')}
             </p>
-            <p className="typo-body mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-body mt-1 text-ink-muted dark:text-ink-muted">
               {hasActiveFilters
                 ? tx(
                     'Clear your status filter or search query to view all appointments for today.',
@@ -367,7 +450,7 @@ export function ReceptionBoard({
                 <button
                   type="button"
                   onClick={onClearFilters}
-                  className="typo-btn typo-control h-9 rounded-lg border border-[#168C83] px-4 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4]"
+                  className="typo-btn typo-control h-9 rounded-lg border border-primary px-4 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text"
                 >
                   {tx('Clear Filters', 'مسح التصفية')}
                 </button>
@@ -375,7 +458,7 @@ export function ReceptionBoard({
               <button
                 type="button"
                 onClick={onOpenWalkIn}
-                className="typo-btn typo-control h-9 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67]"
+                className="typo-btn typo-control h-9 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover"
               >
                 {tx('Walk-In Check-In', 'تسجيل حضور فوري')}
               </button>
@@ -385,7 +468,7 @@ export function ReceptionBoard({
           <div className="overflow-x-auto overscroll-x-contain">
             <table className="w-full min-w-[1080px] border-collapse text-start">
               <thead>
-                <tr className="typo-label border-b border-[#E4EAE6] bg-[#F7F9F7]/70 text-[#64748B] dark:border-[#36504A] dark:bg-[#172927]/60 dark:text-[#B3C3BD]">
+                <tr className="typo-label border-b border-line bg-canvas/70 text-ink-muted dark:border-line dark:bg-canvas/60 dark:text-ink-muted">
                   <th className="py-3 ps-5 pe-3 text-start font-medium whitespace-nowrap">
                     {tx('Time', 'الوقت')}
                   </th>
@@ -406,7 +489,7 @@ export function ReceptionBoard({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4EAE6] dark:divide-[#36504A]">
+              <tbody className="divide-y divide-line dark:divide-line">
                 {appointments.map((appt) => {
                   const patient = patientsById[appt.patientId];
                   const therapist = therapistsById[appt.therapistId];
@@ -422,14 +505,14 @@ export function ReceptionBoard({
                   return (
                     <tr
                       key={appt.id}
-                      className="transition-colors hover:bg-[#F7F9F7] dark:hover:bg-[#29423D]/50"
+                      className="transition-colors hover:bg-canvas dark:hover:bg-surface-elevated/50"
                     >
                       <td className={`${cellPad} ps-5 pe-3 align-middle whitespace-nowrap`}>
-                        <div className="typo-body font-mono-data ltr-isolate font-medium text-[#202B2A] dark:text-[#F2F7F4] inline-block">
+                        <div className="typo-body font-mono-data ltr-isolate font-medium text-ink dark:text-ink inline-block">
                           {formatHourTime(appt.startHour)}
                         </div>
                         {!isCompact && (
-                          <div className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                          <div className="typo-helper font-mono-data text-ink-muted dark:text-ink-muted">
                             {appt.durationMinutes} {tx('min', 'دقيقة')}
                           </div>
                         )}
@@ -440,17 +523,17 @@ export function ReceptionBoard({
                           <button
                             type="button"
                             onClick={() => patient && onOpenPatientEmr(patient.id)}
-                            className="typo-body text-start font-semibold text-[#202B2A] decoration-[#168C83]/50 decoration-1 underline-offset-2 hover:text-[#168C83] hover:underline dark:text-[#F2F7F4] dark:hover:text-[#75C5B4]"
+                            className="typo-body text-start font-semibold text-ink decoration-primary/50 decoration-1 underline-offset-2 hover:text-primary hover:underline dark:text-ink dark:hover:text-accent-text"
                           >
                             {patient?.name ?? tx('Patient', 'مريض')}
                           </button>
                           {appt.isWalkIn && (
-                            <span className="typo-label rounded border border-[#A8BDA8]/60 bg-[#E8F0E8] px-1.5 py-0.5 font-semibold text-[#176B67] dark:border-[#75C5B4]/40 dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                            <span className="typo-label rounded border border-line-strong/60 bg-success-bg px-1.5 py-0.5 font-semibold text-accent-text dark:border-accent-text/40 dark:bg-success-bg dark:text-accent-text">
                               {tx('Walk-In', 'حضور فوري')}
                             </span>
                           )}
                         </div>
-                        <div className="typo-helper mt-0.5 flex flex-wrap items-center gap-1.5 text-[#64748B] dark:text-[#B3C3BD]">
+                        <div className="typo-helper mt-0.5 flex flex-wrap items-center gap-1.5 text-ink-muted dark:text-ink-muted">
                           <span className="font-mono-data ltr-isolate">
                             {patient?.patientCode}
                           </span>
@@ -461,7 +544,7 @@ export function ReceptionBoard({
                           {planProgress && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono-data text-[#168C83] dark:text-[#75C5B4]">
+                              <span className="font-mono-data text-primary dark:text-accent-text">
                                 {planProgress.remainingCount} {tx('left', 'متبقية')}
                               </span>
                             </>
@@ -470,11 +553,11 @@ export function ReceptionBoard({
                       </td>
 
                       <td className={`${cellPad} px-3 align-middle whitespace-nowrap`}>
-                        <div className="typo-body font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+                        <div className="typo-body font-medium text-ink dark:text-ink">
                           {therapist?.name ?? tx('Assigned PT', 'الأخصائي المعين')}
                         </div>
                         {!isCompact && (
-                          <div className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                          <div className="typo-helper text-ink-muted dark:text-ink-muted">
                             {therapist?.specialty}
                           </div>
                         )}
@@ -489,7 +572,7 @@ export function ReceptionBoard({
                       </td>
 
                       <td className={`${cellPad} px-3 align-middle whitespace-nowrap`}>
-                        <span className="typo-label font-mono-data rounded border border-[#E4EAE6] bg-[#F7F9F7] px-2 py-1 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]">
+                        <span className="typo-label font-mono-data rounded border border-line bg-canvas px-2 py-1 text-ink dark:border-line dark:bg-canvas dark:text-ink">
                           {translateRoom(appt.room, locale)}
                         </span>
                       </td>
@@ -535,7 +618,7 @@ export function ReceptionBoard({
                                 onClick={() =>
                                   onUpdateAppointmentStatus(appt.id, 'checked-in')
                                 }
-                                className={`typo-btn typo-label rounded-lg border border-[#168C83] px-2.5 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4] dark:hover:bg-[#1D3732] ${
+                                className={`typo-btn typo-label rounded-lg border border-primary px-2.5 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text dark:hover:bg-success-bg ${
                                   isCompact ? 'h-8' : 'h-9'
                                 }`}
                               >
@@ -550,7 +633,7 @@ export function ReceptionBoard({
                               onClick={() =>
                                 onUpdateAppointmentStatus(appt.id, 'in-session')
                               }
-                              className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg bg-[#168C83] px-2.5 text-white hover:bg-[#176B67] ${
+                              className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 text-white hover:bg-primary-hover ${
                                 isCompact ? 'h-8' : 'h-9'
                               }`}
                             >
@@ -565,7 +648,7 @@ export function ReceptionBoard({
                               onClick={() =>
                                 onOpenSessionWorkspace(appt.sessionId)
                               }
-                              className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg border border-[#168C83] px-2.5 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4] ${
+                              className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg border border-primary px-2.5 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text ${
                                 isCompact ? 'h-8' : 'h-9'
                               }`}
                             >
@@ -578,7 +661,7 @@ export function ReceptionBoard({
                             <button
                               type="button"
                               onClick={() => onOpenCashier(appt.sessionId)}
-                              className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg bg-[#168C83] px-2.5 text-white hover:bg-[#176B67] ${
+                              className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 text-white hover:bg-primary-hover ${
                                 isCompact ? 'h-8' : 'h-9'
                               }`}
                             >
@@ -593,7 +676,7 @@ export function ReceptionBoard({
                               onClick={() =>
                                 patient && onOpenPatientEmr(patient.id)
                               }
-                              className={`typo-btn typo-label rounded-lg border border-[#E4EAE6] px-2.5 text-[#64748B] hover:text-[#202B2A] dark:border-[#36504A] dark:text-[#B3C3BD] ${
+                              className={`typo-btn typo-label rounded-lg border border-line px-2.5 text-ink-muted hover:text-ink dark:border-line dark:text-ink-muted ${
                                 isCompact ? 'h-8' : 'h-9'
                               }`}
                             >
@@ -612,7 +695,7 @@ export function ReceptionBoard({
                                 `More actions for ${patient?.name ?? 'appointment'}`,
                                 `المزيد من الإجراءات لـ ${patient?.name ?? 'الموعد'}`
                               )}
-                              className={`typo-btn flex items-center justify-center rounded-lg border border-[#E4EAE6] bg-white text-[#64748B] hover:bg-[#F7F9F7] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#B3C3BD] dark:hover:bg-[#29423D] ${
+                              className={`typo-btn flex items-center justify-center rounded-lg border border-line bg-white text-ink-muted hover:bg-canvas dark:border-line dark:bg-surface dark:text-ink-muted dark:hover:bg-surface-elevated ${
                                 isCompact ? 'h-8 w-8' : 'h-9 w-9'
                               }`}
                             >
@@ -622,7 +705,7 @@ export function ReceptionBoard({
                             {menuOpen && (
                               <div
                                 role="menu"
-                                className="absolute end-0 z-20 mt-1 w-48 rounded-lg border border-[#E4EAE6] bg-white p-1.5 text-start shadow-[0_4px_16px_-2px_rgba(24,59,58,0.08)] dark:border-[#36504A] dark:bg-[#29423D]"
+                                className="absolute end-0 z-20 mt-1 w-48 rounded-lg border border-line bg-white p-1.5 text-start shadow-card dark:border-line dark:bg-surface-elevated"
                               >
                                 <button
                                   type="button"
@@ -631,7 +714,7 @@ export function ReceptionBoard({
                                     if (patient) onOpenPatientEmr(patient.id);
                                     setOpenMenuId(null);
                                   }}
-                                  className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-[#202B2A] hover:bg-[#F7F9F7] dark:text-[#F2F7F4] dark:hover:bg-[#213633]"
+                                  className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-ink hover:bg-canvas dark:text-ink dark:hover:bg-surface"
                                 >
                                   {tx('Open Patient EMR', 'فتح السجل الطبي')}
                                 </button>
@@ -643,7 +726,7 @@ export function ReceptionBoard({
                                       onUpdateAppointmentStatus(appt.id, 'waiting');
                                       setOpenMenuId(null);
                                     }}
-                                    className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-[#202B2A] hover:bg-[#F7F9F7] dark:text-[#F2F7F4] dark:hover:bg-[#213633]"
+                                    className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-ink hover:bg-canvas dark:text-ink dark:hover:bg-surface"
                                   >
                                     {tx('Move to Waiting Queue', 'نقل لقائمة الانتظار')}
                                   </button>
@@ -656,7 +739,7 @@ export function ReceptionBoard({
                                       onOpenSessionWorkspace(appt.sessionId);
                                       setOpenMenuId(null);
                                     }}
-                                    className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-[#202B2A] hover:bg-[#F7F9F7] dark:text-[#F2F7F4] dark:hover:bg-[#213633]"
+                                    className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-ink hover:bg-canvas dark:text-ink dark:hover:bg-surface"
                                   >
                                     {tx('Open Treatment Session', 'فتح جلسة العلاج')}
                                   </button>
@@ -669,7 +752,7 @@ export function ReceptionBoard({
                                       onOpenCashier(appt.sessionId);
                                       setOpenMenuId(null);
                                     }}
-                                    className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-[#176B67] hover:bg-[#E8F0E8] dark:text-[#75C5B4] dark:hover:bg-[#1D3732]"
+                                    className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-accent-text hover:bg-success-bg dark:text-accent-text dark:hover:bg-success-bg"
                                   >
                                     {tx('Open Cashier', 'فتح الكاشير')}
                                   </button>
@@ -686,7 +769,7 @@ export function ReceptionBoard({
                                         );
                                         setOpenMenuId(null);
                                       }}
-                                      className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-[#991B1B] hover:bg-[#FEF2F2] dark:text-[#FCA5A5] dark:hover:bg-[#3B1C1D]"
+                                      className="typo-btn typo-label flex w-full items-center rounded-md px-2.5 py-1.5 text-danger hover:bg-danger-bg dark:text-danger dark:hover:bg-danger-bg"
                                     >
                                       {tx('Cancel Appointment', 'إلغاء الموعد')}
                                     </button>

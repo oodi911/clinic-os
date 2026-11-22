@@ -259,12 +259,12 @@ export function SettingsView({
   return (
     <div className="max-w-4xl space-y-6">
       {/* User Workspace Preferences */}
-      <section className="rounded-xl border border-[#E4EAE6] bg-white p-6 space-y-6 dark:border-[#36504A] dark:bg-[#213633]">
+      <section className="rounded-xl border border-line bg-white p-6 space-y-6 dark:border-line dark:bg-surface">
         <div>
-          <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+          <h2 className="typo-section-title text-ink dark:text-ink">
             {tx('Clinic OS Workspace Preferences', 'تفضيلات مساحة عمل Clinic OS')}
           </h2>
-          <p className="typo-body mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="typo-body mt-1 text-ink-muted dark:text-ink-muted">
             {tx(
               'Configure surface contrast, table density, and English / Arabic RTL orientation.',
               'ضبط تباين العرض، كثافة الجداول، واتجاه الواجهة بين الإنجليزية والعربية (RTL).'
@@ -272,26 +272,26 @@ export function SettingsView({
           </p>
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-[#E4EAE6] pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#36504A]">
+        <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-line">
           <div>
-            <h3 className="typo-body font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+            <h3 className="typo-body font-medium text-ink dark:text-ink">
               {tx('Clinical Surface Theme', 'مظهر السطح السريري')}
             </h3>
-            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-helper text-ink-muted dark:text-ink-muted">
               {tx(
                 'Cloud White limestone daylight or Obsidian Green low-glare mode',
                 'الوضع النهاري الفاتح أو الوضع الليلي الأخضر منخفض التوهج'
               )}
             </p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927]">
+          <div className="flex items-center gap-1 rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas">
             <button
               type="button"
               onClick={() => onChangeDarkMode(false)}
               className={`typo-btn typo-label rounded-md px-3.5 py-1.5 transition-colors ${
                 !darkMode
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted'
               }`}
             >
               {tx('Light Mode', 'الوضع النهاري')}
@@ -301,8 +301,8 @@ export function SettingsView({
               onClick={() => onChangeDarkMode(true)}
               className={`typo-btn typo-label rounded-md px-3.5 py-1.5 transition-colors ${
                 darkMode
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted'
               }`}
             >
               {tx('Dark Mode', 'الوضع الليلي')}
@@ -310,26 +310,26 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-[#E4EAE6] pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#36504A]">
+        <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-line">
           <div>
-            <h3 className="typo-body font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+            <h3 className="typo-body font-medium text-ink dark:text-ink">
               {tx('Operational Grid Density', 'كثافة الجداول التشغيلية')}
             </h3>
-            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-helper text-ink-muted dark:text-ink-muted">
               {tx(
                 'Standard (40px) for reception or Compact (32px) for high-volume schedule scanning',
                 'قياسي (40px) للاستقبال أو مكثف (32px) لاستعراض جداول المواعيد المزدحمة'
               )}
             </p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927]">
+          <div className="flex items-center gap-1 rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas">
             <button
               type="button"
               onClick={() => onChangeDensity('standard')}
               className={`typo-btn typo-label rounded-md px-3.5 py-1.5 transition-colors ${
                 density === 'standard'
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted'
               }`}
             >
               {tx('Standard', 'قياسي')}
@@ -339,8 +339,8 @@ export function SettingsView({
               onClick={() => onChangeDensity('compact')}
               className={`typo-btn typo-label rounded-md px-3.5 py-1.5 transition-colors ${
                 density === 'compact'
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted'
               }`}
             >
               {tx('Compact', 'مكثف')}
@@ -348,29 +348,29 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-[#E4EAE6] pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#36504A]">
+        <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-line">
           <div>
-            <h3 className="typo-body font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+            <h3 className="typo-body font-medium text-ink dark:text-ink">
               {tx(
                 'Interface Language & RTL Alignment',
                 'لغة الواجهة واتجاه التخطيط (RTL)'
               )}
             </h3>
-            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-helper text-ink-muted dark:text-ink-muted">
               {tx(
                 'Switch between English (LTR) and العربية (IBM Plex Sans Arabic RTL) without losing active state',
                 'التبديل الفوري بين الإنجليزية (LTR) والعربية (IBM Plex Sans Arabic RTL) مع الحفاظ على الحالة الحالية'
               )}
             </p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927]">
+          <div className="flex items-center gap-1 rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas">
             <button
               type="button"
               onClick={() => onChangeDirection('ltr')}
               className={`typo-btn typo-label rounded-md px-3.5 py-1.5 transition-colors ${
                 direction === 'ltr'
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted'
               }`}
             >
               English (LTR)
@@ -380,8 +380,8 @@ export function SettingsView({
               onClick={() => onChangeDirection('rtl')}
               className={`typo-btn typo-label rounded-md px-3.5 py-1.5 transition-colors ${
                 direction === 'rtl'
-                  ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                  : 'text-[#64748B] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-ink shadow-xs dark:bg-surface-elevated dark:text-ink'
+                  : 'text-ink-muted dark:text-ink-muted'
               }`}
             >
               العربية (RTL)
@@ -389,15 +389,15 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-[#E4EAE6] pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#36504A]">
+        <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-line">
           <div>
-            <h3 className="typo-body font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+            <h3 className="typo-body font-medium text-ink dark:text-ink">
               {tx(
                 'Offline App Shell & Encrypted Storage',
                 'وضع العمل دون إنترنت والتخزين المشفر'
               )}
             </h3>
-            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-helper text-ink-muted dark:text-ink-muted">
               {tx('Status:', 'الحالة:')}{' '}
               {translateConnectivityShort(
                 connectivityStatus,
@@ -417,7 +417,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={onOpenSyncDrawer}
-              className="typo-btn typo-label inline-flex h-9 items-center rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] hover:bg-[#F7F9F7] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+              className="typo-btn typo-label inline-flex h-9 items-center rounded-lg border border-line bg-white px-3 text-ink hover:bg-canvas dark:border-line dark:bg-canvas dark:text-ink"
             >
               {tx('View Sync Outbox', 'عرض صندوق المزامنة')}
             </button>
@@ -427,18 +427,18 @@ export function SettingsView({
 
       {/* Owner & Operations Admin: Clinical 3D Model */}
       {isOwnerAdmin && (
-        <section className="rounded-xl border border-[#E4EAE6] bg-white p-6 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <section className="rounded-xl border border-line bg-white p-6 space-y-4 dark:border-line dark:bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Box className="h-5 w-5 text-[#168C83] dark:text-[#75C5B4]" />
+              <Box className="h-5 w-5 text-primary dark:text-accent-text" />
               <div>
-                <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h2 className="typo-section-title text-ink dark:text-ink">
                   {tx(
                     'Clinic 3D Human Body Model (Admin Configuration)',
                     'نموذج الجسم البشري ثلاثي الأبعاد المعتمد'
                   )}
                 </h2>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {tx(
                     'Select the standardized anatomical 3D body preset used across Registration, Patient EMR, and Sessions.',
                     'اختر النموذج التشريحي ثلاثي الأبعاد المعتمد في التسجيل والسجل الطبي وجلسات العلاج.'
@@ -446,7 +446,7 @@ export function SettingsView({
                 </p>
               </div>
             </div>
-            <span className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-helper font-mono-data text-ink-muted dark:text-ink-muted">
               {tx('Updated by:', 'آخر تحديث:')}{' '}
               {clinicSettings.updatedBy}
             </span>
@@ -463,19 +463,19 @@ export function SettingsView({
                   onClick={() => void handleSelectModel(preset.id)}
                   className={`typo-btn rounded-xl border p-4 text-start transition-colors ${
                     active
-                      ? 'border-[#168C83] bg-[#E8F0E8]/70 dark:border-[#75C5B4] dark:bg-[#1D3732]'
-                      : 'border-[#E4EAE6] bg-[#F7F9F7] hover:border-[#168C83]/60 dark:border-[#36504A] dark:bg-[#172927]'
+                      ? 'border-primary bg-success-bg/70 dark:border-accent-text dark:bg-success-bg'
+                      : 'border-line bg-canvas hover:border-primary/60 dark:border-line dark:bg-canvas'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                    <span className="typo-body font-semibold text-ink dark:text-ink">
                       {locale === 'ar' ? preset.nameAr : preset.nameEn}
                     </span>
                     {active && (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#168C83] dark:text-[#75C5B4]" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-primary dark:text-accent-text" />
                     )}
                   </div>
-                  <p className="typo-helper mt-1.5 text-[#64748B] dark:text-[#B3C3BD]">
+                  <p className="typo-helper mt-1.5 text-ink-muted dark:text-ink-muted">
                     {locale === 'ar' ? preset.descriptionAr : preset.descriptionEn}
                   </p>
                 </button>
@@ -484,7 +484,7 @@ export function SettingsView({
           </div>
 
           {modelMessage && (
-            <p className="typo-label text-[#176B67] dark:text-[#75C5B4]">
+            <p className="typo-label text-accent-text dark:text-accent-text">
               {modelMessage}
             </p>
           )}
@@ -493,18 +493,18 @@ export function SettingsView({
 
       {/* Intake Toggle & Super-Admin Discount Policy */}
       {isOwnerAdmin && (
-        <section className="rounded-xl border border-[#E4EAE6] bg-white p-6 space-y-5 dark:border-[#36504A] dark:bg-[#213633]">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EAE6] pb-4 dark:border-[#36504A]">
+        <section className="rounded-xl border border-line bg-white p-6 space-y-5 dark:border-line dark:bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4 dark:border-line">
             <div className="flex items-center gap-2">
-              <Percent className="h-5 w-5 text-[#168C83] dark:text-[#75C5B4]" />
+              <Percent className="h-5 w-5 text-primary dark:text-accent-text" />
               <div>
-                <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h2 className="typo-section-title text-ink dark:text-ink">
                   {tx(
                     'Patient Intake & Discount Policy',
                     'سياسة تسجيل المرضى والخصومات'
                   )}
                 </h2>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {tx(
                     'Control optional lifestyle questions in Step 3 and enforce billing discount caps.',
                     'التحكم في أسئلة نمط الحياة الاختيارية بالخطوة 3 وضبط حدود الخصم في الفواتير.'
@@ -512,20 +512,20 @@ export function SettingsView({
                 </p>
               </div>
             </div>
-            <span className="typo-label rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-2.5 py-1 font-mono-data text-[#176B67] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#75C5B4]">
+            <span className="typo-label rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono-data text-accent-text dark:border-line dark:bg-canvas dark:text-accent-text">
               {tx('Active Currency:', 'العملة النشطة:')} {clinicSettings.activeCurrency ?? 'EGP'}
             </span>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h3 className="typo-body font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+              <h3 className="typo-body font-medium text-ink dark:text-ink">
                 {tx(
                   'Include Lifestyle Intake Questions in Patient Registration',
                   'تضمين أسئلة نمط الحياة في نموذج تسجيل المريض'
                 )}
               </h3>
-              <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper text-ink-muted dark:text-ink-muted">
                 {tx(
                   'Optional smoking, sleep, nutrition, and hydration section in Step 3.',
                   'قسم اختياري للتدخين والنوم والتغذية والترطيب في الخطوة الثالثة.'
@@ -538,8 +538,8 @@ export function SettingsView({
               onClick={() => void handleToggleLifestyle()}
               className={`typo-btn typo-label inline-flex h-9 items-center rounded-lg px-4 transition-colors ${
                 clinicSettings.enableLifestyleIntake ?? true
-                  ? 'bg-[#168C83] text-white'
-                  : 'border border-[#E4EAE6] bg-[#F7F9F7] text-[#64748B] dark:border-[#36504A] dark:bg-[#172927]'
+                  ? 'bg-primary text-white'
+                  : 'border border-line bg-canvas text-ink-muted dark:border-line dark:bg-canvas'
               }`}
             >
               {(clinicSettings.enableLifestyleIntake ?? true)
@@ -551,18 +551,18 @@ export function SettingsView({
           {/* Super Admin Only Discount Policy */}
           <form
             onSubmit={(e) => void handleSaveDiscountPolicy(e)}
-            className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-4 dark:border-[#36504A] dark:bg-[#172927]"
+            className="rounded-xl border border-line bg-canvas p-4 space-y-4 dark:border-line dark:bg-canvas"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                <span className="typo-body font-semibold text-ink dark:text-ink">
                   {tx('Manual Discount Caps (Super Admin Only)', 'حدود الخصم اليدوي (المدير الأعلى فقط)')}
                 </span>
               </div>
               {!isSuperAdmin && (
                 <span
                   data-testid="discount-policy-locked-badge"
-                  className="inline-flex items-center gap-1 rounded-md border border-[#FCD34D] bg-[#FFFBEB] px-2.5 py-1 typo-label text-[#92400E] dark:border-[#FCD34D]/40 dark:bg-[#382A13] dark:text-[#FCD34D]"
+                  className="inline-flex items-center gap-1 rounded-md border border-warning-line bg-warning-bg px-2.5 py-1 typo-label text-warning dark:border-warning-line/40 dark:bg-warning-bg dark:text-warning"
                 >
                   <Lock className="h-3.5 w-3.5" />
                   <span>
@@ -576,7 +576,7 @@ export function SettingsView({
             </div>
 
             {policyError && (
-              <div className="flex items-center gap-2 rounded-lg border border-[#F87171] bg-[#FEF2F2] px-3 py-2 typo-helper text-[#991B1B]">
+              <div className="flex items-center gap-2 rounded-lg border border-danger-line bg-danger-bg px-3 py-2 typo-helper text-danger">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>{policyError}</span>
               </div>
@@ -586,7 +586,7 @@ export function SettingsView({
               <div>
                 <label
                   htmlFor="policy-max-fixed"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-ink dark:text-ink"
                 >
                   {tx('Max Fixed Discount (EGP)', 'أقصى خصم ثابت (ج.م)')}
                 </label>
@@ -603,14 +603,14 @@ export function SettingsView({
                       maxFixedDiscountEgp: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data disabled:opacity-60 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 font-mono-data disabled:opacity-60 dark:border-line dark:bg-surface"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="policy-max-percent"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-ink dark:text-ink"
                 >
                   {tx('Max Percentage Discount (%)', 'أقصى نسبة خصم (%)')}
                 </label>
@@ -628,7 +628,7 @@ export function SettingsView({
                       maxPercentDiscount: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
                     })
                   }
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data disabled:opacity-60 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 font-mono-data disabled:opacity-60 dark:border-line dark:bg-surface"
                 />
               </div>
             </div>
@@ -645,7 +645,7 @@ export function SettingsView({
                       allowCashierDiscount: e.target.checked,
                     })
                   }
-                  className="h-4 w-4 accent-[#168C83]"
+                  className="h-4 w-4 accent-primary"
                 />
                 <span>
                   {tx(
@@ -666,7 +666,7 @@ export function SettingsView({
                       requireReason: e.target.checked,
                     })
                   }
-                  className="h-4 w-4 accent-[#168C83]"
+                  className="h-4 w-4 accent-primary"
                 />
                 <span>
                   {tx('Require written reason on every discount', 'إلزام كتابة سبب الخصم')}
@@ -676,14 +676,14 @@ export function SettingsView({
 
             {isSuperAdmin && (
               <div className="flex items-center justify-between gap-3">
-                <span className="typo-label text-[#176B67] dark:text-[#75C5B4]">
+                <span className="typo-label text-accent-text dark:text-accent-text">
                   {policyNotice ?? ''}
                 </span>
                 <button
                   type="submit"
                   data-testid="save-discount-policy-btn"
                   disabled={savingPolicy}
-                  className="typo-btn typo-label h-9 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] disabled:opacity-50"
+                  className="typo-btn typo-label h-9 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover disabled:opacity-50"
                 >
                   {savingPolicy
                     ? tx('Saving...', 'جارٍ الحفظ...')
@@ -697,18 +697,18 @@ export function SettingsView({
 
       {/* Xprinter XP-D200N 80mm Thermal POS & ESC/POS Bridge */}
       {isOwnerAdmin && (
-        <section className="rounded-xl border border-[#E4EAE6] bg-white p-6 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <section className="rounded-xl border border-line bg-white p-6 space-y-4 dark:border-line dark:bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Printer className="h-5 w-5 text-[#168C83] dark:text-[#75C5B4]" />
+              <Printer className="h-5 w-5 text-primary dark:text-accent-text" />
               <div>
-                <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h2 className="typo-section-title text-ink dark:text-ink">
                   {tx(
                     'Xprinter XP-D200N (80mm Thermal POS & Cash Drawer)',
                     'طابعة الإيصالات الحرارية Xprinter XP-D200N (80mm)'
                   )}
                 </h2>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {tx(
                     'Supports 80mm browser thermal roll printing plus ESC/POS payload generation (native USB/RJ11 24V drawer kick requires a local workstation bridge).',
                     'تدعم الطباعة الحرارية 80mm عبر المتصفح وتجهيز أوامر ESC/POS (يتطلب فتح الدرج عبر RJ11 24V وجود جسر طباعة محلي).'
@@ -723,7 +723,7 @@ export function SettingsView({
               <div>
                 <label
                   htmlFor="printer-conn-mode"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-ink dark:text-ink"
                 >
                   {tx('Connection Mode', 'وضع الاتصال')}
                 </label>
@@ -736,7 +736,7 @@ export function SettingsView({
                       connectionMode: e.target.value as PrinterConfig['connectionMode'],
                     })
                   }
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#172927]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 dark:border-line dark:bg-canvas"
                 >
                   <option value="browser-print">
                     {tx('Browser 80mm Print (Direct)', 'طباعة المتصفح 80mm (مباشر)')}
@@ -753,7 +753,7 @@ export function SettingsView({
               <div>
                 <label
                   htmlFor="printer-endpoint"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-ink dark:text-ink"
                 >
                   {tx('Local Bridge Endpoint URL', 'رابط جسر الطباعة المحلي')}
                 </label>
@@ -768,7 +768,7 @@ export function SettingsView({
                       endpointUrl: e.target.value,
                     })
                   }
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data dark:border-[#36504A] dark:bg-[#172927]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 font-mono-data dark:border-line dark:bg-canvas"
                 />
               </div>
             </div>
@@ -784,7 +784,7 @@ export function SettingsView({
                       autoOpenCashDrawer: e.target.checked,
                     })
                   }
-                  className="h-4 w-4 accent-[#168C83]"
+                  className="h-4 w-4 accent-primary"
                 />
                 <span>
                   {tx(
@@ -804,7 +804,7 @@ export function SettingsView({
                       autoCutPaper: e.target.checked,
                     })
                   }
-                  className="h-4 w-4 accent-[#168C83]"
+                  className="h-4 w-4 accent-primary"
                 />
                 <span>
                   {tx('Auto-Cut Paper Command (GS V 66)', 'أمر القص التلقائي للورق (GS V 66)')}
@@ -813,7 +813,7 @@ export function SettingsView({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="typo-label text-[#176B67] dark:text-[#75C5B4]">
+              <span className="typo-label text-accent-text dark:text-accent-text">
                 {printerNotice ?? ''}
               </span>
               <div className="flex flex-wrap items-center gap-2">
@@ -822,7 +822,7 @@ export function SettingsView({
                   data-testid="test-escpos-btn"
                   disabled={testingPrinter}
                   onClick={() => void handleRunTestEscPos()}
-                  className="typo-btn typo-label h-9 rounded-lg border border-[#168C83] px-3.5 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4]"
+                  className="typo-btn typo-label h-9 rounded-lg border border-primary px-3.5 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text"
                 >
                   {testingPrinter
                     ? tx('Testing...', 'جارٍ الاختبار...')
@@ -831,7 +831,7 @@ export function SettingsView({
                 <button
                   type="submit"
                   disabled={savingPrinter}
-                  className="typo-btn typo-label h-9 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] disabled:opacity-50"
+                  className="typo-btn typo-label h-9 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover disabled:opacity-50"
                 >
                   {savingPrinter
                     ? tx('Saving...', 'جارٍ الحفظ...')
@@ -844,26 +844,26 @@ export function SettingsView({
           {printerTestPreview && (
             <div
               data-testid="settings-escpos-preview"
-              className="rounded-xl border border-[#A8BDA8] bg-[#F7F9F7] p-4 space-y-2 dark:border-[#36504A] dark:bg-[#172927]"
+              className="rounded-xl border border-line-strong bg-canvas p-4 space-y-2 dark:border-line dark:bg-canvas"
             >
               <div className="flex items-center justify-between">
-                <span className="typo-label font-semibold text-[#176B67] dark:text-[#75C5B4]">
+                <span className="typo-label font-semibold text-accent-text dark:text-accent-text">
                   {tx(
                     'ESC/POS Test Output (Simulated Bridge)',
                     'مخرجات اختبار ESC/POS (جسر محاكى)'
                   )}
                 </span>
-                <span className="typo-helper font-mono-data text-[#64748B]">
+                <span className="typo-helper font-mono-data text-ink-muted">
                   {printerTestPreview.timestamp}
                 </span>
               </div>
               <pre
                 dir="ltr"
-                className="overflow-x-auto rounded-lg border border-[#E4EAE6] bg-white p-2.5 text-[11px] font-mono-data dark:border-[#36504A] dark:bg-[#213633]"
+                className="overflow-x-auto rounded-lg border border-line bg-white p-2.5 text-[11px] font-mono-data dark:border-line dark:bg-surface"
               >
                 {printerTestPreview.textPreview}
               </pre>
-              <p dir="ltr" className="truncate font-mono-data text-[11px] text-[#64748B]">
+              <p dir="ltr" className="truncate font-mono-data text-[11px] text-ink-muted">
                 HEX: {printerTestPreview.hexPreview}
               </p>
             </div>
@@ -873,18 +873,18 @@ export function SettingsView({
 
       {/* Super Admin Only: Payment Methods CRUD */}
       {isOwnerAdmin && (
-        <section className="rounded-xl border border-[#E4EAE6] bg-white p-6 space-y-5 dark:border-[#36504A] dark:bg-[#213633]">
+        <section className="rounded-xl border border-line bg-white p-6 space-y-5 dark:border-line dark:bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CreditCard className="h-5 w-5 text-[#168C83] dark:text-[#75C5B4]" />
+              <CreditCard className="h-5 w-5 text-primary dark:text-accent-text" />
               <div>
-                <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h2 className="typo-section-title text-ink dark:text-ink">
                   {tx(
                     'Payment Methods Administration (Super Admin Only)',
                     'إدارة طرق الدفع (المدير الأعلى فقط)'
                   )}
                 </h2>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {tx(
                     'Configure Cash vs Non-Cash split-payment methods available at the Cashier desk.',
                     'إدارة طرق الدفع النقدية وغير النقدية المتاحة في الدفع المقسم بالكاشير.'
@@ -895,7 +895,7 @@ export function SettingsView({
             {!isSuperAdmin && (
               <span
                 data-testid="payment-methods-locked-badge"
-                className="inline-flex items-center gap-1 rounded-md border border-[#FCD34D] bg-[#FFFBEB] px-2.5 py-1 typo-label text-[#92400E] dark:border-[#FCD34D]/40 dark:bg-[#382A13] dark:text-[#FCD34D]"
+                className="inline-flex items-center gap-1 rounded-md border border-warning-line bg-warning-bg px-2.5 py-1 typo-label text-warning dark:border-warning-line/40 dark:bg-warning-bg dark:text-warning"
               >
                 <Lock className="h-3.5 w-3.5" />
                 <span>
@@ -908,10 +908,10 @@ export function SettingsView({
             )}
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-[#E4EAE6] dark:border-[#36504A]">
+          <div className="overflow-x-auto rounded-lg border border-line dark:border-line">
             <table className="w-full border-collapse text-start">
               <thead>
-                <tr className="typo-label border-b border-[#E4EAE6] bg-[#F7F9F7] text-[#64748B] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#B3C3BD]">
+                <tr className="typo-label border-b border-line bg-canvas text-ink-muted dark:border-line dark:bg-canvas dark:text-ink-muted">
                   <th className="py-2.5 px-3 text-start font-medium">{tx('Code', 'الكود')}</th>
                   <th className="py-2.5 px-3 text-start font-medium">{tx('English Name', 'الاسم بالإنجليزية')}</th>
                   <th className="py-2.5 px-3 text-start font-medium">{tx('Arabic Name', 'الاسم بالعربية')}</th>
@@ -922,7 +922,7 @@ export function SettingsView({
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4EAE6] dark:divide-[#36504A]">
+              <tbody className="divide-y divide-line dark:divide-line">
                 {paymentMethods.map((pm) => (
                   <tr key={pm.id} className="typo-body">
                     <td className="py-2.5 px-3 font-mono-data font-semibold">{pm.code}</td>
@@ -932,8 +932,8 @@ export function SettingsView({
                       <span
                         className={`typo-label rounded px-2 py-0.5 border ${
                           pm.isCash
-                            ? 'bg-[#E8F0E8] border-[#A8BDA8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                            : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#475569] dark:bg-[#172927] dark:text-[#B3C3BD]'
+                            ? 'bg-success-bg border-line-strong text-accent-text dark:bg-success-bg dark:text-accent-text'
+                            : 'bg-canvas border-line-strong text-ink-muted dark:bg-canvas dark:text-ink-muted'
                         }`}
                       >
                         {pm.isCash
@@ -945,8 +945,8 @@ export function SettingsView({
                       <span
                         className={`typo-label font-semibold ${
                           pm.isActive
-                            ? 'text-[#176B67] dark:text-[#75C5B4]'
-                            : 'text-[#64748B]'
+                            ? 'text-accent-text dark:text-accent-text'
+                            : 'text-ink-muted'
                         }`}
                       >
                         {pm.isActive ? tx('Active', 'نشط') : tx('Inactive', 'معطل')}
@@ -959,7 +959,7 @@ export function SettingsView({
                             <button
                               type="button"
                               onClick={() => void onTogglePaymentMethod(pm.id, !pm.isActive)}
-                              className="typo-btn typo-label rounded border border-[#E4EAE6] px-2 py-1 hover:border-[#168C83] dark:border-[#36504A]"
+                              className="typo-btn typo-label rounded border border-line px-2 py-1 hover:border-primary dark:border-line"
                             >
                               {pm.isActive
                                 ? tx('Disable', 'تعطيل')
@@ -971,7 +971,7 @@ export function SettingsView({
                               type="button"
                               onClick={() => void onDeletePaymentMethod(pm.id)}
                               aria-label={tx(`Delete ${pm.nameEn}`, `حذف ${pm.nameAr}`)}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded border border-[#F87171]/60 text-[#991B1B] hover:bg-[#FEF2F2]"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded border border-danger-line/60 text-danger hover:bg-danger-bg"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -988,18 +988,18 @@ export function SettingsView({
           {isSuperAdmin && (
             <form
               onSubmit={(e) => void handleAddPaymentMethod(e)}
-              className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-3 dark:border-[#36504A] dark:bg-[#172927]"
+              className="rounded-xl border border-line bg-canvas p-4 space-y-3 dark:border-line dark:bg-canvas"
             >
-              <h3 className="typo-label flex items-center gap-1.5 font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
-                <Plus className="h-3.5 w-3.5 text-[#168C83]" />
+              <h3 className="typo-label flex items-center gap-1.5 font-semibold text-ink dark:text-ink">
+                <Plus className="h-3.5 w-3.5 text-primary" />
                 <span>{tx('Add Custom Payment Method', 'إضافة طريقة دفع مخصصة')}</span>
               </h3>
 
               {pmError && (
-                <p className="typo-helper text-[#991B1B] dark:text-[#FCA5A5]">{pmError}</p>
+                <p className="typo-helper text-danger dark:text-danger">{pmError}</p>
               )}
               {pmNotice && (
-                <p className="typo-helper text-[#176B67] dark:text-[#75C5B4]">{pmNotice}</p>
+                <p className="typo-helper text-accent-text dark:text-accent-text">{pmNotice}</p>
               )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
@@ -1009,7 +1009,7 @@ export function SettingsView({
                   value={pmCode}
                   onChange={(e) => setPmCode(e.target.value)}
                   placeholder={tx('Code (e.g. VodafoneCash)', 'الكود')}
-                  className="typo-control h-9 rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control h-9 rounded-lg border border-line bg-white px-2.5 font-mono-data dark:border-line dark:bg-surface"
                 />
                 <input
                   type="text"
@@ -1017,7 +1017,7 @@ export function SettingsView({
                   value={pmNameEn}
                   onChange={(e) => setPmNameEn(e.target.value)}
                   placeholder={tx('English Name (e.g. Vodafone Cash)', 'الاسم بالإنجليزية')}
-                  className="typo-control h-9 rounded-lg border border-[#E4EAE6] bg-white px-2.5 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control h-9 rounded-lg border border-line bg-white px-2.5 dark:border-line dark:bg-surface"
                 />
                 <input
                   type="text"
@@ -1025,7 +1025,7 @@ export function SettingsView({
                   value={pmNameAr}
                   onChange={(e) => setPmNameAr(e.target.value)}
                   placeholder={tx('Arabic Name (فودافون كاش)', 'الاسم بالعربية')}
-                  className="typo-control h-9 rounded-lg border border-[#E4EAE6] bg-white px-2.5 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control h-9 rounded-lg border border-line bg-white px-2.5 dark:border-line dark:bg-surface"
                 />
                 <div className="flex items-center justify-between gap-2">
                   <label className="inline-flex items-center gap-1.5 typo-label cursor-pointer">
@@ -1033,7 +1033,7 @@ export function SettingsView({
                       type="checkbox"
                       checked={pmIsCash}
                       onChange={(e) => setPmIsCash(e.target.checked)}
-                      className="h-4 w-4 accent-[#168C83]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>{tx('Cash Drawer?', 'عهدة نقدية؟')}</span>
                   </label>
@@ -1041,7 +1041,7 @@ export function SettingsView({
                     type="submit"
                     data-testid="add-payment-method-btn"
                     disabled={savingPm}
-                    className="typo-btn typo-label h-9 rounded-lg bg-[#168C83] px-3.5 text-white hover:bg-[#176B67] disabled:opacity-50"
+                    className="typo-btn typo-label h-9 rounded-lg bg-primary px-3.5 text-white hover:bg-primary-hover disabled:opacity-50"
                   >
                     {tx('Add Method', 'إضافة')}
                   </button>
@@ -1053,10 +1053,10 @@ export function SettingsView({
       )}
 
       {/* Security, SQLite WAL Persistence & Owner Monitoring */}
-      <section className="rounded-xl border border-[#E4EAE6] bg-white p-6 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
+      <section className="rounded-xl border border-line bg-white p-6 space-y-4 dark:border-line dark:bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-[#202B2A] dark:text-[#F2F7F4]">
-            <ShieldCheck className="h-4 w-4 text-[#168C83] dark:text-[#75C5B4]" />
+          <div className="flex items-center gap-2 text-ink dark:text-ink">
+            <ShieldCheck className="h-4 w-4 text-primary dark:text-accent-text" />
             <h2 className="typo-section-title">
               {tx(
                 'Production Persistence, Security & Diagnostics',
@@ -1069,7 +1069,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={onOpenTechnicalMonitoring}
-              className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#168C83] px-3.5 text-white hover:bg-[#176B67]"
+              className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-white hover:bg-primary-hover"
             >
               <Terminal className="h-4 w-4" />
               <span>
@@ -1082,9 +1082,9 @@ export function SettingsView({
           )}
         </div>
 
-        <ul className="typo-helper space-y-1.5 text-[#64748B] dark:text-[#B3C3BD]">
+        <ul className="typo-helper space-y-1.5 text-ink-muted dark:text-ink-muted">
           <li>
-            <strong className="font-medium text-[#176B67] dark:text-[#75C5B4]">
+            <strong className="font-medium text-accent-text dark:text-accent-text">
               {tx('Server Persistence:', 'حفظ الخادم الدائم:')}
             </strong>{' '}
             {tx(
@@ -1093,7 +1093,7 @@ export function SettingsView({
             )}
           </li>
           <li>
-            <strong className="font-medium text-[#176B67] dark:text-[#75C5B4]">
+            <strong className="font-medium text-accent-text dark:text-accent-text">
               {tx('Local Offline Vault:', 'الخزنة المحلية دون إنترنت:')}
             </strong>{' '}
             {tx(

@@ -42,7 +42,7 @@ export function StatusPill({
   return (
     <span
       className={[
-        'typo-label inline-flex items-center gap-1.5 rounded border px-2 py-0.5',
+        'typo-label inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5',
         TONE_CLASSES[tone],
         className,
       ]

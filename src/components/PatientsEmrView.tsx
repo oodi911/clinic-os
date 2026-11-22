@@ -430,11 +430,11 @@ export function PatientsEmrView({
       {/* Start: Patient Directory */}
       <aside
         aria-label={tx('Patient directory', 'دليل المرضى')}
-        className="xl:col-span-4 rounded-xl border border-[#E4EAE6] bg-white dark:border-[#36504A] dark:bg-[#213633] overflow-hidden self-start"
+        className="xl:col-span-4 rounded-xl border border-line bg-white dark:border-line dark:bg-surface overflow-hidden self-start"
       >
-        <div className="border-b border-[#E4EAE6] p-4 space-y-3 dark:border-[#36504A]">
+        <div className="border-b border-line p-4 space-y-3 dark:border-line">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+            <h2 className="typo-section-title text-ink dark:text-ink">
               {tx(
                 `Patient Directory (${patients.length})`,
                 `دليل المرضى (${patients.length})`
@@ -443,7 +443,7 @@ export function PatientsEmrView({
             <button
               type="button"
               onClick={onOpenRegisterPatient}
-              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg bg-[#168C83] px-2.5 text-white hover:bg-[#176B67]"
+              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-white hover:bg-primary-hover"
             >
               <UserPlus className="h-3.5 w-3.5" />
               <span>{tx('Register', 'تسجيل')}</span>
@@ -458,11 +458,11 @@ export function PatientsEmrView({
               'Filter by name, ID, or diagnosis...',
               'تصفية بالاسم أو رقم الملف أو التشخيص...'
             )}
-            className="typo-control h-9 w-full rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-3 font-normal text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+            className="typo-control h-9 w-full rounded-lg border border-line bg-canvas px-3 font-normal text-ink dark:border-line dark:bg-canvas dark:text-ink"
           />
         </div>
 
-        <div className="divide-y divide-[#E4EAE6] dark:divide-[#36504A] max-h-[540px] overflow-y-auto">
+        <div className="divide-y divide-line dark:divide-line max-h-[540px] overflow-y-auto">
           {filteredDirectory.map((pat) => {
             const active = pat.id === selected.id;
             return (
@@ -472,19 +472,19 @@ export function PatientsEmrView({
                 onClick={() => onSelectPatient(pat.id)}
                 className={`typo-btn w-full px-4 py-3 text-start transition-colors ${
                   active
-                    ? 'bg-[#E8F0E8]/70 dark:bg-[#1D3732]'
-                    : 'hover:bg-[#F7F9F7] dark:hover:bg-[#29423D]/60'
+                    ? 'bg-success-bg/70 dark:bg-success-bg'
+                    : 'hover:bg-canvas dark:hover:bg-surface-elevated/60'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4] truncate">
+                  <span className="typo-body font-semibold text-ink dark:text-ink truncate">
                     {pat.name}
                   </span>
-                  <span className="typo-label font-mono-data ltr-isolate text-[#168C83] dark:text-[#75C5B4] shrink-0">
+                  <span className="typo-label font-mono-data ltr-isolate text-primary dark:text-accent-text shrink-0">
                     {pat.patientCode}
                   </span>
                 </div>
-                <p className="typo-helper mt-0.5 text-[#64748B] dark:text-[#B3C3BD] truncate">
+                <p className="typo-helper mt-0.5 text-ink-muted dark:text-ink-muted truncate">
                   {pat.diagnosis}
                 </p>
               </button>
@@ -496,18 +496,18 @@ export function PatientsEmrView({
       {/* End: Complete Patient EMR Profile */}
       <div className="xl:col-span-8 min-w-0 space-y-6">
         {/* Profile Header + Full Demographics */}
-        <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-xl border border-line bg-white p-5 space-y-4 dark:border-line dark:bg-surface">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h2 className="typo-section-title text-ink dark:text-ink">
                   {selected.name}
                 </h2>
-                <span className="typo-label font-mono-data ltr-isolate rounded border border-[#A8BDA8] bg-[#E8F0E8] px-2 py-0.5 font-semibold text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                <span className="typo-label font-mono-data ltr-isolate rounded border border-line-strong bg-success-bg px-2 py-0.5 font-semibold text-accent-text dark:bg-success-bg dark:text-accent-text">
                   {selected.patientCode}
                 </span>
               </div>
-              <div className="typo-helper mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[#64748B] dark:text-[#B3C3BD]">
+              <div className="typo-helper mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-ink-muted dark:text-ink-muted">
                 <span>
                   {locale === 'ar'
                     ? `${selected.age} سنة · ${translateSex(selected.sex, locale)}`
@@ -541,7 +541,7 @@ export function PatientsEmrView({
                 )}
               </div>
 
-              <div className="typo-helper mt-1.5 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 text-[#64748B] dark:text-[#B3C3BD]">
+              <div className="typo-helper mt-1.5 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 text-ink-muted dark:text-ink-muted">
                 <div>
                   <strong>{tx('Occupation:', 'المهنة:')}</strong>{' '}
                   {selected.occupation || notDoc}
@@ -562,7 +562,7 @@ export function PatientsEmrView({
                 </div>
               </div>
 
-              <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
                 <strong>{tx('Address:', 'العنوان:')}</strong>{' '}
                 <span dir="auto" className="inline-block">
                   {selected.address || notDoc}
@@ -571,7 +571,7 @@ export function PatientsEmrView({
             </div>
 
             {selected.precautions.length > 0 && (
-              <div className="typo-label rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-3 py-2 font-normal text-[#92400E] dark:border-[#FCD34D]/40 dark:bg-[#382A13] dark:text-[#FCD34D]">
+              <div className="typo-label rounded-lg border border-warning-line bg-warning-bg px-3 py-2 font-normal text-warning dark:border-warning-line/40 dark:bg-warning-bg dark:text-warning">
                 <span className="font-semibold">{tx('Precautions:', 'احتياطات سريرية:')} </span>
                 <span dir="auto">{selected.precautions.join(' · ')}</span>
               </div>
@@ -579,7 +579,7 @@ export function PatientsEmrView({
           </div>
 
           {/* Sub-Tabs */}
-          <div className="flex flex-wrap items-center gap-1 border-t border-[#E4EAE6] pt-3 dark:border-[#36504A]">
+          <div className="flex flex-wrap items-center gap-1 border-t border-line pt-3 dark:border-line">
             {(
               [
                 { id: 'overview', label: tx('Assessment & Plan', 'التقييم والخطة') },
@@ -619,8 +619,8 @@ export function PatientsEmrView({
                 onClick={() => setActiveTab(tab.id)}
                 className={`typo-btn typo-label inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
                   activeTab === tab.id
-                    ? 'bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                    : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD]'
+                    ? 'bg-success-bg text-accent-text dark:bg-success-bg dark:text-accent-text'
+                    : 'text-ink-muted hover:text-ink dark:text-ink-muted'
                 }`}
               >
                 {tab.id === 'bodymap' && <Box className="h-3.5 w-3.5" />}
@@ -633,25 +633,25 @@ export function PatientsEmrView({
         {/* Dedicated Today's Treatment Sessions Card */}
         <section
           aria-label={tx("Today's Treatment Sessions", 'جلسات اليوم')}
-          className="rounded-xl border border-[#A8BDA8] bg-white p-5 space-y-3 dark:border-[#36504A] dark:bg-[#213633]"
+          className="rounded-xl border border-line-strong bg-white p-5 space-y-3 dark:border-line dark:bg-surface"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[#168C83] dark:text-[#75C5B4]" />
-              <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+              <Activity className="h-4 w-4 text-primary dark:text-accent-text" />
+              <h3 className="typo-section-title text-ink dark:text-ink">
                 {tx(
                   `Today's Treatment Sessions (${todaysSessions.length})`,
                   `جلسات العلاج اليوم (${todaysSessions.length})`
                 )}
               </h3>
             </div>
-            <span className="typo-helper font-mono-data ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
               {TODAY_DATE}
             </span>
           </div>
 
           {todaysSessions.length === 0 ? (
-            <p className="typo-helper rounded-lg border border-dashed border-[#E4EAE6] px-4 py-3 text-[#64748B] dark:border-[#36504A] dark:text-[#B3C3BD]">
+            <p className="typo-helper rounded-lg border border-dashed border-line px-4 py-3 text-ink-muted dark:border-line dark:text-ink-muted">
               {tx(
                 'No treatment sessions scheduled for this patient today.',
                 'لا توجد جلسات علاجية مجدولة لهذا المريض اليوم.'
@@ -672,21 +672,21 @@ export function PatientsEmrView({
                 return (
                   <article
                     key={sess.id}
-                    className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-2.5 dark:border-[#36504A] dark:bg-[#172927]"
+                    className="rounded-xl border border-line bg-canvas p-4 space-y-2.5 dark:border-line dark:bg-canvas"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="typo-label font-mono-data ltr-isolate font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                        <span className="typo-label font-mono-data ltr-isolate font-semibold text-ink dark:text-ink">
                           {sess.startTime}
                           {sess.endTime ? `–${sess.endTime}` : ''}
                         </span>
                         <StatusBadge status={sess.status} />
-                        <span className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                        <span className="typo-helper text-ink-muted dark:text-ink-muted">
                           {translateRoom(sess.room, locale)} (
                           {translateVisitType(sess.visitType, locale)})
                         </span>
                       </div>
-                      <span className="typo-label font-mono-data text-[#168C83] dark:text-[#75C5B4]">
+                      <span className="typo-label font-mono-data text-primary dark:text-accent-text">
                         {tx('VAS:', 'مؤشر الألم:')}{' '}
                         <span className="ltr-isolate">{sess.painScoreBefore}/10</span>
                         {sess.painScoreAfter !== undefined
@@ -695,12 +695,12 @@ export function PatientsEmrView({
                       </span>
                     </div>
 
-                    <div className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                    <div className="typo-helper text-ink-muted dark:text-ink-muted">
                       <strong>{tx('Treating Physiotherapist:', 'الأخصائي المعالج:')}</strong>{' '}
                       {therapist?.name ?? tx('Assigned PT', 'أخصائي معيّن')}
                     </div>
 
-                    <p className="typo-body text-[#202B2A] dark:text-[#F2F7F4]">
+                    <p className="typo-body text-ink dark:text-ink">
                       <strong>{tx('Clinical Notes / Treatment:', 'التوثيق العلاجي:')}</strong>{' '}
                       {sess.treatmentDetails}
                       {sess.therapistNotes ? ` — ${sess.therapistNotes}` : ''}
@@ -708,13 +708,13 @@ export function PatientsEmrView({
 
                     {uniqueRegionIds.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="typo-helper font-medium text-[#176B67] dark:text-[#75C5B4]">
+                        <span className="typo-helper font-medium text-accent-text dark:text-accent-text">
                           {tx('Treated 3D Areas:', 'المناطق التشريحية:')}
                         </span>
                         {uniqueRegionIds.map((rid) => (
                           <span
                             key={rid}
-                            className="typo-helper rounded border border-[#A8BDA8] bg-[#E8F0E8] px-2 py-0.5 text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]"
+                            className="typo-helper rounded border border-line-strong bg-success-bg px-2 py-0.5 text-accent-text dark:border-line dark:bg-success-bg dark:text-accent-text"
                           >
                             {getRegionLabel(rid, locale)}
                           </span>
@@ -723,11 +723,11 @@ export function PatientsEmrView({
                     )}
 
                     {showBilling && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4EAE6] pt-2 dark:border-[#36504A]">
-                        <div className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 dark:border-line">
+                        <div className="typo-helper text-ink-muted dark:text-ink-muted">
                           {linkedInvoice ? (
                             <>
-                              <span className="font-mono-data ltr-isolate font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                              <span className="font-mono-data ltr-isolate font-semibold text-ink dark:text-ink">
                                 {linkedInvoice.invoiceNumber}
                               </span>{' '}
                               · {translateInvoiceStatus(linkedInvoice.status, locale)} ·{' '}
@@ -756,7 +756,7 @@ export function PatientsEmrView({
                           <button
                             type="button"
                             onClick={() => onOpenCashier(sess.id)}
-                            className="typo-btn typo-label inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#168C83] px-3 text-white hover:bg-[#176B67]"
+                            className="typo-btn typo-label inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
                           >
                             <CreditCard className="h-3.5 w-3.5" />
                             <span>{tx('Open Cashier', 'فتح الكاشير')}</span>
@@ -775,12 +775,12 @@ export function PatientsEmrView({
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {/* Clinical Summary Card */}
-            <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4EAE6] pb-3 dark:border-[#36504A]">
-                <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+            <div className="rounded-xl border border-line bg-white p-5 space-y-4 dark:border-line dark:bg-surface">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3 dark:border-line">
+                <h3 className="typo-section-title text-ink dark:text-ink">
                   {tx('Clinical Intake Summary', 'ملخص التقييم السريري المبدئي')}
                 </h3>
-                <span className="typo-label font-mono-data rounded bg-[#E8F0E8] px-2.5 py-0.5 font-semibold text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                <span className="typo-label font-mono-data rounded bg-success-bg px-2.5 py-0.5 font-semibold text-accent-text dark:bg-success-bg dark:text-accent-text">
                   {tx('Pain Baseline VAS:', 'الألم المبدئي:')}{' '}
                   {selected.painBaselineVas !== undefined
                     ? `${selected.painBaselineVas}/10`
@@ -790,23 +790,23 @@ export function PatientsEmrView({
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <h4 className="typo-label font-semibold text-[#64748B] dark:text-[#B3C3BD]">
+                  <h4 className="typo-label font-semibold text-ink-muted dark:text-ink-muted">
                     {tx('Initial Diagnosis', 'التشخيص الأساسي')}
                   </h4>
                   <p
                     dir="auto"
-                    className="typo-body mt-1 font-medium text-[#202B2A] dark:text-[#F2F7F4]"
+                    className="typo-body mt-1 font-medium text-ink dark:text-ink"
                   >
                     {selected.diagnosis || notDoc}
                   </p>
                 </div>
 
                 <div>
-                  <h4 className="typo-label font-semibold text-[#64748B] dark:text-[#B3C3BD]">
+                  <h4 className="typo-label font-semibold text-ink-muted dark:text-ink-muted">
                     {tx('Preserved Initial 3D Regions', 'مناطق الشكوى المبدئية المحفوظة (3D)')}
                   </h4>
                   {initialRegions.length === 0 ? (
-                    <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+                    <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
                       {notDoc}
                     </p>
                   ) : (
@@ -814,7 +814,7 @@ export function PatientsEmrView({
                       {initialRegions.map((rid) => (
                         <span
                           key={rid}
-                          className="typo-helper rounded border border-[#A8BDA8] bg-[#E8F0E8] px-2 py-0.5 text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]"
+                          className="typo-helper rounded border border-line-strong bg-success-bg px-2 py-0.5 text-accent-text dark:border-line dark:bg-success-bg dark:text-accent-text"
                         >
                           {getRegionLabel(rid, locale)}
                         </span>
@@ -825,13 +825,13 @@ export function PatientsEmrView({
               </div>
 
               {/* Structured Medical History */}
-              <div className="border-t border-[#E4EAE6] pt-3 space-y-2 dark:border-[#36504A]">
-                <h4 className="typo-label font-semibold text-[#64748B] dark:text-[#B3C3BD]">
+              <div className="border-t border-line pt-3 space-y-2 dark:border-line">
+                <h4 className="typo-label font-semibold text-ink-muted dark:text-ink-muted">
                   {tx('Structured Medical History', 'التاريخ الطبي المهيكل')}
                 </h4>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 typo-helper text-[#202B2A] dark:text-[#F2F7F4]">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 typo-helper text-ink dark:text-ink">
                   <div>
-                    <strong className="text-[#64748B] dark:text-[#B3C3BD]">
+                    <strong className="text-ink-muted dark:text-ink-muted">
                       {tx('Chronic Conditions:', 'الأمراض المزمنة:')}{' '}
                     </strong>
                     {selected.structuredMedicalHistory?.chronicDiseases?.length
@@ -839,35 +839,35 @@ export function PatientsEmrView({
                       : tx('None documented', 'لا يوجد موثق')}
                   </div>
                   <div>
-                    <strong className="text-[#64748B] dark:text-[#B3C3BD]">
+                    <strong className="text-ink-muted dark:text-ink-muted">
                       {tx('Medications:', 'الأدوية الحالية:')}{' '}
                     </strong>
                     {selected.structuredMedicalHistory?.medications || notDoc}
                   </div>
                   <div>
-                    <strong className="text-[#64748B] dark:text-[#B3C3BD]">
+                    <strong className="text-ink-muted dark:text-ink-muted">
                       {tx('Allergies:', 'الحساسية:')}{' '}
                     </strong>
                     {selected.structuredMedicalHistory?.allergies || notDoc}
                   </div>
                   <div>
-                    <strong className="text-[#64748B] dark:text-[#B3C3BD]">
+                    <strong className="text-ink-muted dark:text-ink-muted">
                       {tx('Surgeries:', 'العمليات الجراحية:')}{' '}
                     </strong>
                     {selected.structuredMedicalHistory?.surgeries || notDoc}
                   </div>
                 </div>
                 {selected.medicalHistory && (
-                  <p dir="auto" className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                  <p dir="auto" className="typo-helper text-ink-muted dark:text-ink-muted">
                     {selected.medicalHistory}
                   </p>
                 )}
               </div>
 
               {/* Editable Chief Complaint */}
-              <div className="border-t border-[#E4EAE6] pt-3 dark:border-[#36504A]">
+              <div className="border-t border-line pt-3 dark:border-line">
                 <div className="flex items-center justify-between">
-                  <h4 className="typo-label font-semibold text-[#64748B] dark:text-[#B3C3BD]">
+                  <h4 className="typo-label font-semibold text-ink-muted dark:text-ink-muted">
                     {tx('Chief Complaint & History of Present Illness', 'الشكوى الرئيسية وتاريخ المرض الحالي')}
                   </h4>
                   <button
@@ -879,7 +879,7 @@ export function PatientsEmrView({
                       );
                       setEditingComplaint((v) => !v);
                     }}
-                    className="typo-btn typo-label text-[#168C83] hover:underline dark:text-[#75C5B4]"
+                    className="typo-btn typo-label text-primary hover:underline dark:text-accent-text"
                   >
                     {editingComplaint
                       ? tx('Cancel', 'إلغاء')
@@ -896,7 +896,7 @@ export function PatientsEmrView({
                         setComplaintDraft({ ...complaintDraft, complaint: e.target.value })
                       }
                       placeholder={tx('Chief complaint...', 'الشكوى الرئيسية...')}
-                      className="typo-control h-9 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 dark:border-[#36504A] dark:bg-[#172927]"
+                      className="typo-control h-9 w-full rounded-lg border border-line bg-white px-2.5 dark:border-line dark:bg-canvas"
                     />
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <input
@@ -909,7 +909,7 @@ export function PatientsEmrView({
                           })
                         }
                         placeholder={tx('Aggravating factors...', 'العوامل المثيرة للألم...')}
-                        className="typo-control h-9 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 dark:border-[#36504A] dark:bg-[#172927]"
+                        className="typo-control h-9 w-full rounded-lg border border-line bg-white px-2.5 dark:border-line dark:bg-canvas"
                       />
                       <input
                         type="text"
@@ -921,7 +921,7 @@ export function PatientsEmrView({
                           })
                         }
                         placeholder={tx('Relieving factors...', 'العوامل المخففة للألم...')}
-                        className="typo-control h-9 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 dark:border-[#36504A] dark:bg-[#172927]"
+                        className="typo-control h-9 w-full rounded-lg border border-line bg-white px-2.5 dark:border-line dark:bg-canvas"
                       />
                     </div>
                     <button
@@ -929,17 +929,17 @@ export function PatientsEmrView({
                       data-testid="save-chief-complaint-btn"
                       disabled={savingPatient}
                       onClick={() => void handleSaveChiefComplaint()}
-                      className="typo-btn typo-label h-9 rounded-lg bg-[#168C83] px-3 text-white hover:bg-[#176B67]"
+                      className="typo-btn typo-label h-9 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
                     >
                       {tx('Save Complaint', 'حفظ الشكوى')}
                     </button>
                   </div>
                 ) : (
-                  <div className="mt-1 space-y-1 typo-body text-[#202B2A] dark:text-[#F2F7F4]">
+                  <div className="mt-1 space-y-1 typo-body text-ink dark:text-ink">
                     <p dir="auto">{selected.chiefComplaint?.complaint || notDoc}</p>
                     {(selected.chiefComplaint?.aggravatingFactors ||
                       selected.chiefComplaint?.relievingFactors) && (
-                      <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                      <p className="typo-helper text-ink-muted dark:text-ink-muted">
                         {selected.chiefComplaint?.aggravatingFactors && (
                           <span>
                             {tx('Aggravating:', 'مثيرة:')}{' '}
@@ -959,9 +959,9 @@ export function PatientsEmrView({
               </div>
 
               {/* Editable Initial Assessment */}
-              <div className="border-t border-[#E4EAE6] pt-3 dark:border-[#36504A]">
+              <div className="border-t border-line pt-3 dark:border-line">
                 <div className="flex items-center justify-between">
-                  <h4 className="typo-label font-semibold text-[#64748B] dark:text-[#B3C3BD]">
+                  <h4 className="typo-label font-semibold text-ink-muted dark:text-ink-muted">
                     {tx(
                       'Initial Physiotherapy Assessment',
                       'التقييم المبدئي للعلاج الطبيعي'
@@ -973,7 +973,7 @@ export function PatientsEmrView({
                       setAssessmentDraft(selected.initialAssessment);
                       setEditingAssessment((v) => !v);
                     }}
-                    className="typo-btn typo-label text-[#168C83] hover:underline dark:text-[#75C5B4]"
+                    className="typo-btn typo-label text-primary hover:underline dark:text-accent-text"
                   >
                     {editingAssessment
                       ? tx('Cancel', 'إلغاء')
@@ -986,7 +986,7 @@ export function PatientsEmrView({
                       rows={3}
                       value={assessmentDraft}
                       onChange={(e) => setAssessmentDraft(e.target.value)}
-                      className="typo-control w-full rounded-lg border border-[#E4EAE6] bg-white p-2.5 font-normal text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                      className="typo-control w-full rounded-lg border border-line bg-white p-2.5 font-normal text-ink dark:border-line dark:bg-canvas dark:text-ink"
                     />
                     <button
                       type="button"
@@ -994,7 +994,7 @@ export function PatientsEmrView({
                         onUpdateInitialAssessment(selected.id, assessmentDraft);
                         setEditingAssessment(false);
                       }}
-                      className="typo-btn typo-label h-9 rounded-lg bg-[#168C83] px-3 text-white hover:bg-[#176B67]"
+                      className="typo-btn typo-label h-9 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
                     >
                       {tx('Save Assessment', 'حفظ التقييم')}
                     </button>
@@ -1002,7 +1002,7 @@ export function PatientsEmrView({
                 ) : (
                   <p
                     dir="auto"
-                    className="typo-body mt-1 text-[#202B2A] dark:text-[#F2F7F4]"
+                    className="typo-body mt-1 text-ink dark:text-ink"
                   >
                     {selected.initialAssessment || notDoc}
                   </p>
@@ -1011,9 +1011,9 @@ export function PatientsEmrView({
             </div>
 
             {/* Active Treatment Plans with Versioned History */}
-            <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
+            <div className="rounded-xl border border-line bg-white p-5 space-y-4 dark:border-line dark:bg-surface">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h3 className="typo-section-title text-ink dark:text-ink">
                   {tx(
                     'Treatment Plans & Package Progress',
                     'خطط العلاج وتقدم الباقات'
@@ -1023,7 +1023,7 @@ export function PatientsEmrView({
                   type="button"
                   data-testid="new-treatment-plan-btn"
                   onClick={handleOpenNewPlanModal}
-                  className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg bg-[#168C83] px-3 text-white hover:bg-[#176B67]"
+                  className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>{tx('New Plan', 'خطة جديدة')}</span>
@@ -1031,7 +1031,7 @@ export function PatientsEmrView({
               </div>
 
               {patientPlans.length === 0 ? (
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {tx(
                     'No multi-session treatment plan assigned yet.',
                     'لم يتم تعيين خطة علاج متعددة الجلسات بعد.'
@@ -1051,26 +1051,26 @@ export function PatientsEmrView({
                     return (
                       <div
                         key={pl.id}
-                        className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-2.5 dark:border-[#36504A] dark:bg-[#172927]"
+                        className="rounded-xl border border-line bg-canvas p-4 space-y-2.5 dark:border-line dark:bg-canvas"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
-                              <p className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                              <p className="typo-body font-semibold text-ink dark:text-ink">
                                 {pl.title}
                               </p>
-                              <span className="typo-label font-mono-data rounded bg-[#EEF2FF] px-1.5 py-0.5 font-semibold text-[#3730A3] dark:bg-[#312E81]/40 dark:text-[#A5B4FC]">
+                              <span className="typo-label font-mono-data rounded bg-violet-bg px-1.5 py-0.5 font-semibold text-violet-accent dark:bg-violet-bg/40 dark:text-violet-accent">
                                 v{pl.currentVersion ?? 1}
                               </span>
                             </div>
-                            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                            <p className="typo-helper text-ink-muted dark:text-ink-muted">
                               {translatePackageName(pl.packageName, locale)} · {pl.frequency ?? '3x weekly'} ·{' '}
                               {tx('Lead:', 'المشرف:')} {therapistsById[pl.therapistId]?.name}
                             </p>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="typo-label font-mono-data rounded bg-[#E8F0E8] px-2.5 py-1 font-semibold text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                            <span className="typo-label font-mono-data rounded bg-success-bg px-2.5 py-1 font-semibold text-accent-text dark:bg-success-bg dark:text-accent-text">
                               {tx(
                                 `${stats.remainingCount} of ${pl.totalSessions} remaining`,
                                 `متبقي ${stats.remainingCount} من ${pl.totalSessions}`
@@ -1080,18 +1080,18 @@ export function PatientsEmrView({
                               type="button"
                               data-testid={`edit-plan-btn-${pl.id}`}
                               onClick={() => handleOpenEditPlanModal(pl)}
-                              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] hover:border-[#168C83] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-ink hover:border-primary dark:border-line dark:bg-surface dark:text-ink"
                             >
-                              <Edit3 className="h-3.5 w-3.5 text-[#168C83]" />
+                              <Edit3 className="h-3.5 w-3.5 text-primary" />
                               <span>{tx('Edit Plan', 'تعديل الخطة')}</span>
                             </button>
                             <button
                               type="button"
                               data-testid={`plan-history-btn-${pl.id}`}
                               onClick={() => setHistoryPlan(pl)}
-                              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] hover:border-[#168C83] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-ink hover:border-primary dark:border-line dark:bg-surface dark:text-ink"
                             >
-                              <History className="h-3.5 w-3.5 text-[#168C83]" />
+                              <History className="h-3.5 w-3.5 text-primary" />
                               <span>
                                 {tx(`History (${verCount || 1})`, `السجل (${verCount || 1})`)}
                               </span>
@@ -1099,21 +1099,21 @@ export function PatientsEmrView({
                           </div>
                         </div>
 
-                        <p className="typo-helper text-[#202B2A] dark:text-[#F2F7F4]">
+                        <p className="typo-helper text-ink dark:text-ink">
                           <strong>{tx('Goals:', 'الأهداف:')}</strong>{' '}
                           <span dir="auto" className="inline-block">
                             {pl.goals}
                           </span>
                         </p>
                         {pl.plannedInterventions && (
-                          <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                          <p className="typo-helper text-ink-muted dark:text-ink-muted">
                             <strong>{tx('Interventions:', 'التدخلات العلاجية:')}</strong>{' '}
                             {pl.plannedInterventions}
                           </p>
                         )}
-                        <div className="h-2 w-full rounded-full bg-[#E4EAE6] dark:bg-[#36504A] overflow-hidden">
+                        <div className="h-2 w-full rounded-full bg-line dark:bg-line overflow-hidden">
                           <div
-                            className="h-full bg-[#168C83] dark:bg-[#75C5B4]"
+                            className="h-full bg-primary dark:bg-accent-text"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -1125,16 +1125,16 @@ export function PatientsEmrView({
             </div>
 
             {/* VAS Pain Score Trend */}
-            <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 dark:border-[#36504A] dark:bg-[#213633]">
+            <div className="rounded-xl border border-line bg-white p-5 dark:border-line dark:bg-surface">
               <div className="flex items-center justify-between mb-3">
                 <div>
-                  <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                  <h3 className="typo-section-title text-ink dark:text-ink">
                     {tx(
                       'Pain Score Progress (VAS 0–10)',
                       'تطور مؤشر الألم (VAS 0–10)'
                     )}
                   </h3>
-                  <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                  <p className="typo-helper text-ink-muted dark:text-ink-muted">
                     {tx(
                       'Lower scores indicate pain reduction across treatment milestones',
                       'تشير القيم الأقل إلى انخفاض الألم عبر مراحل الخطة العلاجية'
@@ -1143,7 +1143,7 @@ export function PatientsEmrView({
                 </div>
               </div>
               {vasSeries.length === 0 ? (
-                <p className="typo-helper py-4 text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper py-4 text-ink-muted dark:text-ink-muted">
                   {tx('No VAS pain scores recorded yet.', 'لا توجد درجات ألم (VAS) مسجلة بعد.')}
                 </p>
               ) : (
@@ -1160,7 +1160,7 @@ export function PatientsEmrView({
                       x2={chartW - 16}
                       y2="20"
                       stroke="currentColor"
-                      className="text-[#E4EAE6] dark:text-[#36504A]"
+                      className="text-ink-faint dark:text-ink-faint"
                       strokeDasharray="3 3"
                     />
                     <line
@@ -1169,7 +1169,7 @@ export function PatientsEmrView({
                       x2={chartW - 16}
                       y2={chartH - 22}
                       stroke="currentColor"
-                      className="text-[#E4EAE6] dark:text-[#36504A]"
+                      className="text-ink-faint dark:text-ink-faint"
                     />
                     {vasSeries.length > 1 && (
                       <polyline
@@ -1192,7 +1192,7 @@ export function PatientsEmrView({
                             x={x}
                             y={y - 8}
                             textAnchor="middle"
-                            className="fill-[#202B2A] dark:fill-[#F2F7F4] text-[12px] font-mono-data font-semibold"
+                            className="fill-ink dark:fill-ink text-[12px] font-mono-data font-semibold"
                           >
                             {pt.score}/10
                           </text>
@@ -1200,7 +1200,7 @@ export function PatientsEmrView({
                             x={x}
                             y={chartH - 4}
                             textAnchor="middle"
-                            className="fill-[#64748B] dark:fill-[#B3C3BD] text-[12px] font-mono-data"
+                            className="fill-ink-muted dark:fill-ink-muted text-[12px] font-mono-data"
                           >
                             {pt.label}
                           </text>
@@ -1216,12 +1216,12 @@ export function PatientsEmrView({
 
         {/* Session History Tab */}
         {activeTab === 'sessions' && (
-          <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 space-y-3 dark:border-[#36504A] dark:bg-[#213633]">
-            <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+          <div className="rounded-xl border border-line bg-white p-5 space-y-3 dark:border-line dark:bg-surface">
+            <h3 className="typo-section-title text-ink dark:text-ink">
               {tx('Treatment Session History', 'سجل جلسات العلاج')}
             </h3>
             {patientSessions.length === 0 ? (
-              <p className="typo-helper py-6 text-center text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper py-6 text-center text-ink-muted dark:text-ink-muted">
                 {tx(
                   'No sessions recorded for this patient yet.',
                   'لم يتم تسجيل جلسات علاجية لهذا المريض بعد.'
@@ -1231,15 +1231,15 @@ export function PatientsEmrView({
               patientSessions.map((sess) => (
                 <article
                   key={sess.id}
-                  className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-2 dark:border-[#36504A] dark:bg-[#172927]"
+                  className="rounded-xl border border-line bg-canvas p-4 space-y-2 dark:border-line dark:bg-canvas"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="typo-label font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                    <span className="typo-label font-mono-data font-semibold text-ink dark:text-ink">
                       <span className="ltr-isolate">{sess.date}</span> ·{' '}
                       <span className="ltr-isolate">{sess.startTime}</span> ·{' '}
                       {translateRoom(sess.room, locale)}
                     </span>
-                    <span className="typo-label font-mono-data text-[#168C83] dark:text-[#75C5B4]">
+                    <span className="typo-label font-mono-data text-primary dark:text-accent-text">
                       {tx('VAS Before:', 'VAS قبل:')}{' '}
                       <span className="ltr-isolate">{sess.painScoreBefore}/10</span>
                       {sess.painScoreAfter !== undefined
@@ -1247,10 +1247,10 @@ export function PatientsEmrView({
                         : ''}
                     </span>
                   </div>
-                  <p className="typo-body text-[#202B2A] dark:text-[#F2F7F4]">
+                  <p className="typo-body text-ink dark:text-ink">
                     <strong>{tx('Treatment:', 'الإجراء العلاجي:')}</strong> {sess.treatmentDetails}
                   </p>
-                  <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                  <p className="typo-helper text-ink-muted dark:text-ink-muted">
                     <strong>{tx('Progress:', 'التقدم:')}</strong> {sess.patientProgress}
                     {sess.progressStatus ? ` (${sess.progressStatus})` : ''}
                     {sess.progressNote ? ` — ${sess.progressNote}` : ''}
@@ -1263,30 +1263,30 @@ export function PatientsEmrView({
 
         {/* 3D Body Map & Anatomical Documentation Tab */}
         {activeTab === 'bodymap' && (
-          <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
+          <div className="rounded-xl border border-line bg-white p-5 space-y-4 dark:border-line dark:bg-surface">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h3 className="typo-section-title text-ink dark:text-ink">
                   {tx(
                     'Interactive 3D Anatomical Pain & Rehab Map',
                     'خريطة الجسم ثلاثية الأبعاد لتوثيق الألم والتأهيل'
                   )}
                 </h3>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {tx(
                     `Initial Complaint Markers (${initialAnnotations.length}) remain preserved separately from Session Follow-Ups (${sessionAnnotations.length}).`,
                     `تبقى علامات الشكوى المبدئية (${initialAnnotations.length}) محفوظة بشكل مستقل عن متابعات الجلسات (${sessionAnnotations.length}).`
                   )}
                 </p>
               </div>
-              <div className="flex items-center gap-1 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927]">
+              <div className="flex items-center gap-1 rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas">
                 <button
                   type="button"
                   onClick={() => setEmrBodyMode('initial')}
                   className={`typo-btn typo-label rounded px-2.5 py-1 ${
                     emrBodyMode === 'initial'
-                      ? 'bg-white text-[#176B67] shadow-xs dark:bg-[#29423D] dark:text-[#75C5B4]'
-                      : 'text-[#64748B]'
+                      ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
+                      : 'text-ink-muted'
                   }`}
                 >
                   {tx('Initial Complaint', 'الشكوى المبدئية')}
@@ -1296,8 +1296,8 @@ export function PatientsEmrView({
                   onClick={() => setEmrBodyMode('session')}
                   className={`typo-btn typo-label rounded px-2.5 py-1 ${
                     emrBodyMode === 'session'
-                      ? 'bg-white text-[#176B67] shadow-xs dark:bg-[#29423D] dark:text-[#75C5B4]'
-                      : 'text-[#64748B]'
+                      ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
+                      : 'text-ink-muted'
                   }`}
                 >
                   {tx('Follow-Up Marker', 'علامة متابعة')}
@@ -1317,25 +1317,25 @@ export function PatientsEmrView({
 
         {/* Clinical Notes Tab */}
         {activeTab === 'notes' && (
-          <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 space-y-5 dark:border-[#36504A] dark:bg-[#213633]">
+          <div className="rounded-xl border border-line bg-white p-5 space-y-5 dark:border-line dark:bg-surface">
             <div className="space-y-3">
               {selected.clinicalNotes.map((cn) => (
                 <article
                   key={cn.id}
-                  className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-1.5 dark:border-[#36504A] dark:bg-[#172927]"
+                  className="rounded-xl border border-line bg-canvas p-4 space-y-1.5 dark:border-line dark:bg-canvas"
                 >
                   <div className="typo-helper flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                    <span className="font-semibold text-ink dark:text-ink">
                       {translateNoteType(cn.noteType, locale)} · {cn.author}
                     </span>
-                    <div className="flex items-center gap-2 font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                    <div className="flex items-center gap-2 font-mono-data text-ink-muted dark:text-ink-muted">
                       {cn.painScore !== undefined && (
                         <span className="ltr-isolate">VAS {cn.painScore}/10</span>
                       )}
                       <span className="ltr-isolate">{cn.date}</span>
                     </div>
                   </div>
-                  <p className="typo-body text-[#202B2A] dark:text-[#F2F7F4]">
+                  <p className="typo-body text-ink dark:text-ink">
                     {cn.content}
                   </p>
                 </article>
@@ -1344,17 +1344,17 @@ export function PatientsEmrView({
 
             <form
               onSubmit={handleAddNote}
-              className="rounded-xl border border-[#E4EAE6] p-4 space-y-3 dark:border-[#36504A]"
+              className="rounded-xl border border-line p-4 space-y-3 dark:border-line"
             >
-              <h4 className="typo-label flex items-center gap-1.5 font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
-                <FileText className="h-3.5 w-3.5 text-[#168C83]" />
+              <h4 className="typo-label flex items-center gap-1.5 font-semibold text-ink dark:text-ink">
+                <FileText className="h-3.5 w-3.5 text-primary" />
                 <span>{tx('Add Clinical Note', 'إضافة ملاحظة سريرية')}</span>
               </h4>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label
                     htmlFor="cn-type"
-                    className="typo-label block text-[#64748B] dark:text-[#B3C3BD]"
+                    className="typo-label block text-ink-muted dark:text-ink-muted"
                   >
                     {tx('Note Type', 'نوع الملاحظة')}
                   </label>
@@ -1366,7 +1366,7 @@ export function PatientsEmrView({
                         e.target.value as ClinicalProgressNote['noteType']
                       )
                     }
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-2.5 text-ink dark:border-line dark:bg-canvas dark:text-ink"
                   >
                     <option value="Progress Review">
                       {translateNoteType('Progress Review', locale)}
@@ -1382,7 +1382,7 @@ export function PatientsEmrView({
                 <div>
                   <label
                     htmlFor="cn-vas"
-                    className="typo-label block text-[#64748B] dark:text-[#B3C3BD]"
+                    className="typo-label block text-ink-muted dark:text-ink-muted"
                   >
                     {tx('Pain Score (VAS 0–10)', 'مؤشر الألم (VAS 0–10)')}
                   </label>
@@ -1394,14 +1394,14 @@ export function PatientsEmrView({
                     max="10"
                     value={noteVas}
                     onChange={(e) => setNoteVas(e.target.value)}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-2.5 font-mono-data text-ink dark:border-line dark:bg-canvas dark:text-ink"
                   />
                 </div>
               </div>
               <div>
                 <label
                   htmlFor="cn-content"
-                  className="typo-label block text-[#64748B] dark:text-[#B3C3BD]"
+                  className="typo-label block text-ink-muted dark:text-ink-muted"
                 >
                   {tx('Clinical Observations & Plan', 'الملاحظات السريرية والخطة')}
                 </label>
@@ -1417,10 +1417,10 @@ export function PatientsEmrView({
                     'Document ROM gains, functional milestones, or home program updates...',
                     'وثّق تحسن المدى الحركي أو المراحل الوظيفية أو تحديثات التمارين المنزلية...'
                   )}
-                  className="typo-control mt-1 w-full rounded-lg border border-[#E4EAE6] bg-white p-2.5 font-normal text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1 w-full rounded-lg border border-line bg-white p-2.5 font-normal text-ink dark:border-line dark:bg-canvas dark:text-ink"
                 />
                 {noteError && (
-                  <p className="typo-helper mt-1 text-[#991B1B] dark:text-[#FCA5A5]">
+                  <p className="typo-helper mt-1 text-danger dark:text-danger">
                     {noteError}
                   </p>
                 )}
@@ -1428,7 +1428,7 @@ export function PatientsEmrView({
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="typo-btn typo-control h-9 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67]"
+                  className="typo-btn typo-control h-9 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover"
                 >
                   {tx('Save Clinical Note', 'حفظ الملاحظة السريرية')}
                 </button>
@@ -1439,9 +1439,9 @@ export function PatientsEmrView({
 
         {/* Medical Documents & Attachments Tab */}
         {activeTab === 'documents' && (
-          <div className="rounded-xl border border-[#E4EAE6] bg-white p-5 space-y-5 dark:border-[#36504A] dark:bg-[#213633]">
+          <div className="rounded-xl border border-line bg-white p-5 space-y-5 dark:border-line dark:bg-surface">
             {visibleDocuments.length === 0 ? (
-              <div className="typo-helper py-6 text-center text-[#64748B] dark:text-[#B3C3BD]">
+              <div className="typo-helper py-6 text-center text-ink-muted dark:text-ink-muted">
                 <FolderOpen className="mx-auto h-6 w-6 mb-2 opacity-60" />
                 {tx(
                   'No medical referrals, MRI reports, or attachments uploaded yet.',
@@ -1449,7 +1449,7 @@ export function PatientsEmrView({
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-[#E4EAE6] dark:divide-[#36504A]">
+              <div className="divide-y divide-line dark:divide-line">
                 {visibleDocuments.map((doc) => {
                   const matchedAtt = attachmentsByDocId[doc.id];
                   const imageUrl = matchedAtt?.dataUrl ?? doc.dataUrl;
@@ -1459,12 +1459,12 @@ export function PatientsEmrView({
                       className="flex flex-wrap items-start justify-between gap-3 py-3"
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
-                        <Paperclip className="mt-0.5 h-4 w-4 text-[#168C83] dark:text-[#75C5B4] shrink-0" />
+                        <Paperclip className="mt-0.5 h-4 w-4 text-primary dark:text-accent-text shrink-0" />
                         <div className="min-w-0">
-                          <p className="typo-body font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+                          <p className="typo-body font-medium text-ink dark:text-ink">
                             {doc.title}
                           </p>
-                          <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                          <p className="typo-helper text-ink-muted dark:text-ink-muted">
                             {translateDocCategory(doc.category, locale)} · {doc.notes}
                           </p>
                         </div>
@@ -1479,13 +1479,13 @@ export function PatientsEmrView({
                                 dataUrl: imageUrl,
                               })
                             }
-                            className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-[#168C83] px-2.5 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4]"
+                            className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-primary px-2.5 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text"
                           >
                             <Eye className="h-3.5 w-3.5" />
                             <span>{tx('Preview Proof', 'معاينة الإثبات')}</span>
                           </button>
                         )}
-                        <span className="typo-helper font-mono-data ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+                        <span className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
                           {doc.uploadedAt} · {doc.fileSize}
                         </span>
                       </div>
@@ -1497,17 +1497,17 @@ export function PatientsEmrView({
 
             <form
               onSubmit={handleAddDocument}
-              className="rounded-xl border border-[#E4EAE6] p-4 space-y-3 dark:border-[#36504A]"
+              className="rounded-xl border border-line p-4 space-y-3 dark:border-line"
             >
-              <h4 className="typo-label flex items-center gap-1.5 font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
-                <Plus className="h-3.5 w-3.5 text-[#168C83]" />
+              <h4 className="typo-label flex items-center gap-1.5 font-semibold text-ink dark:text-ink">
+                <Plus className="h-3.5 w-3.5 text-primary" />
                 <span>{tx('Attach Medical Document', 'إرفاق مستند طبي')}</span>
               </h4>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label
                     htmlFor="doc-title"
-                    className="typo-label block text-[#64748B] dark:text-[#B3C3BD]"
+                    className="typo-label block text-ink-muted dark:text-ink-muted"
                   >
                     {tx('Document Title', 'عنوان المستند')}
                   </label>
@@ -1523,13 +1523,13 @@ export function PatientsEmrView({
                       'e.g. Knee X-Ray Alignment Report',
                       'مثال: تقرير أشعة الركبة'
                     )}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-2.5 text-ink dark:border-line dark:bg-canvas dark:text-ink"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="doc-cat"
-                    className="typo-label block text-[#64748B] dark:text-[#B3C3BD]"
+                    className="typo-label block text-ink-muted dark:text-ink-muted"
                   >
                     {tx('Category', 'التصنيف')}
                   </label>
@@ -1539,7 +1539,7 @@ export function PatientsEmrView({
                     onChange={(e) =>
                       setDocCategory(e.target.value as MedicalDocument['category'])
                     }
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-2.5 text-ink dark:border-line dark:bg-canvas dark:text-ink"
                   >
                     <option value="Imaging / X-Ray">
                       {translateDocCategory('Imaging / X-Ray', locale)}
@@ -1562,7 +1562,7 @@ export function PatientsEmrView({
               <div>
                 <label
                   htmlFor="doc-notes"
-                  className="typo-label block text-[#64748B] dark:text-[#B3C3BD]"
+                  className="typo-label block text-ink-muted dark:text-ink-muted"
                 >
                   {tx('Summary / Findings', 'ملخص / نتائج التقرير')}
                 </label>
@@ -1575,18 +1575,18 @@ export function PatientsEmrView({
                     'Key clinical takeaway for treating physiotherapist',
                     'الملاحظات السريرية الأساسية لأخصائي العلاج الطبيعي'
                   )}
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-2.5 text-ink dark:border-line dark:bg-canvas dark:text-ink"
                 />
               </div>
               {docError && (
-                <p className="typo-helper text-[#991B1B] dark:text-[#FCA5A5]">
+                <p className="typo-helper text-danger dark:text-danger">
                   {docError}
                 </p>
               )}
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="typo-btn typo-control h-9 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67]"
+                  className="typo-btn typo-control h-9 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover"
                 >
                   {tx('Attach to Record', 'إرفاق بالسجل')}
                 </button>
@@ -1599,13 +1599,13 @@ export function PatientsEmrView({
       {/* Create / Edit Versioned Treatment Plan Modal */}
       {planModal.open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/40 p-4 backdrop-blur-[8px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-overlay-base/40 p-4 backdrop-blur-[8px] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="plan-editor-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#183B3A]/15 bg-white shadow-xl dark:border-[#36504A] dark:bg-[#29423D] max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] px-6 py-4 dark:border-[#36504A]">
+          <div className="w-full max-w-lg rounded-2xl border border-line/15 bg-white shadow-xl dark:border-line dark:bg-surface-elevated max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-line px-6 py-4 dark:border-line">
               <h2 id="plan-editor-title" className="typo-section-title">
                 {planModal.editingPlan
                   ? tx(
@@ -1617,7 +1617,7 @@ export function PatientsEmrView({
               <button
                 type="button"
                 onClick={() => setPlanModal({ open: false, editingPlan: null })}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4EAE6] dark:border-[#36504A]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-line dark:border-line"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1627,14 +1627,14 @@ export function PatientsEmrView({
               {planError && (
                 <p
                   role="alert"
-                  className="rounded-lg border border-[#F87171] bg-[#FEF2F2] px-3 py-2 typo-helper text-[#991B1B]"
+                  className="rounded-lg border border-danger-line bg-danger-bg px-3 py-2 typo-helper text-danger"
                 >
                   {planError}
                 </p>
               )}
 
               <div>
-                <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                <label className="typo-label block text-ink dark:text-ink">
                   {tx('Plan Title *', 'عنوان الخطة *')}
                 </label>
                 <input
@@ -1642,19 +1642,19 @@ export function PatientsEmrView({
                   data-testid="plan-title-input"
                   value={planForm.title}
                   onChange={(e) => setPlanForm({ ...planForm, title: e.target.value })}
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 dark:border-line dark:bg-surface"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                  <label className="typo-label block text-ink dark:text-ink">
                     {tx('Package / Protocol', 'الباقة / البروتوكول')}
                   </label>
                   <select
                     value={planForm.packageName}
                     onChange={(e) => setPlanForm({ ...planForm, packageName: e.target.value })}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 dark:border-line dark:bg-surface"
                   >
                     {EGP_TREATMENT_PACKAGES.map((pkg) => (
                       <option key={pkg.id} value={pkg.name}>
@@ -1665,7 +1665,7 @@ export function PatientsEmrView({
                 </div>
 
                 <div>
-                  <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                  <label className="typo-label block text-ink dark:text-ink">
                     {tx('Total Sessions', 'إجمالي الجلسات')}
                   </label>
                   <input
@@ -1678,26 +1678,26 @@ export function PatientsEmrView({
                     onChange={(e) =>
                       setPlanForm({ ...planForm, totalSessions: e.target.value })
                     }
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data dark:border-[#36504A] dark:bg-[#213633]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 font-mono-data dark:border-line dark:bg-surface"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                  <label className="typo-label block text-ink dark:text-ink">
                     {tx('Frequency', 'التكرار الأسبوعي')}
                   </label>
                   <input
                     type="text"
                     value={planForm.frequency}
                     onChange={(e) => setPlanForm({ ...planForm, frequency: e.target.value })}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 dark:border-line dark:bg-surface"
                   />
                 </div>
 
                 <div>
-                  <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                  <label className="typo-label block text-ink dark:text-ink">
                     {tx('Lead Therapist', 'الأخصائي المسؤول')}
                   </label>
                   <select
@@ -1705,7 +1705,7 @@ export function PatientsEmrView({
                     onChange={(e) =>
                       setPlanForm({ ...planForm, therapistId: e.target.value })
                     }
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 dark:border-line dark:bg-surface"
                   >
                     {therapists.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -1717,19 +1717,19 @@ export function PatientsEmrView({
               </div>
 
               <div>
-                <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                <label className="typo-label block text-ink dark:text-ink">
                   {tx('Rehabilitation Goals', 'أهداف التأهيل')}
                 </label>
                 <textarea
                   rows={2}
                   value={planForm.goals}
                   onChange={(e) => setPlanForm({ ...planForm, goals: e.target.value })}
-                  className="typo-control mt-1 w-full rounded-lg border border-[#E4EAE6] bg-white p-2.5 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 w-full rounded-lg border border-line bg-white p-2.5 dark:border-line dark:bg-surface"
                 />
               </div>
 
               <div>
-                <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                <label className="typo-label block text-ink dark:text-ink">
                   {tx('Planned Interventions', 'التدخلات العلاجية المخططة')}
                 </label>
                 <input
@@ -1738,13 +1738,13 @@ export function PatientsEmrView({
                   onChange={(e) =>
                     setPlanForm({ ...planForm, plannedInterventions: e.target.value })
                   }
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 dark:border-line dark:bg-surface"
                 />
               </div>
 
               {planModal.editingPlan && (
                 <div>
-                  <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                  <label className="typo-label block text-ink dark:text-ink">
                     {tx(
                       'Mandatory Change Summary (Audit Trail) *',
                       'ملخص التغيير الإلزامي (سجل المراجعة) *'
@@ -1762,16 +1762,16 @@ export function PatientsEmrView({
                       'e.g. Extended plan by 1 session for lumbar endurance progression',
                       'مثال: تمديد الخطة بجلسة إضافية لتقوية تحمل الفقرات القطنية'
                     )}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 dark:border-line dark:bg-surface"
                   />
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E4EAE6] dark:border-[#36504A]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-line dark:border-line">
                 <button
                   type="button"
                   onClick={() => setPlanModal({ open: false, editingPlan: null })}
-                  className="typo-btn h-10 rounded-lg border border-[#E4EAE6] px-4 typo-label dark:border-[#36504A]"
+                  className="typo-btn h-10 rounded-lg border border-line px-4 typo-label dark:border-line"
                 >
                   {tx('Cancel', 'إلغاء')}
                 </button>
@@ -1779,7 +1779,7 @@ export function PatientsEmrView({
                   type="submit"
                   data-testid="save-plan-version-btn"
                   disabled={savingPlan}
-                  className="typo-btn h-10 rounded-lg bg-[#168C83] px-4 typo-label text-white hover:bg-[#176B67] disabled:opacity-50"
+                  className="typo-btn h-10 rounded-lg bg-primary px-4 typo-label text-white hover:bg-primary-hover disabled:opacity-50"
                 >
                   {savingPlan
                     ? tx('Saving...', 'جارٍ الحفظ...')
@@ -1799,32 +1799,32 @@ export function PatientsEmrView({
           aria-modal="true"
           aria-labelledby="plan-history-modal-title"
         >
-          <div className="w-full max-w-xl rounded-2xl border border-[#E4EAE6] bg-white p-6 shadow-xl dark:border-[#36504A] dark:bg-[#213633] max-h-[88vh] overflow-y-auto space-y-4">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] pb-3 dark:border-[#36504A]">
+          <div className="w-full max-w-xl rounded-2xl border border-line bg-white p-6 shadow-xl dark:border-line dark:bg-surface max-h-[88vh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-line pb-3 dark:border-line">
               <div>
                 <h2 id="plan-history-modal-title" className="typo-section-title">
                   {tx('Treatment Plan Version History', 'سجل إصدارات الخطة العلاجية')}
                 </h2>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {historyPlan.title}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setHistoryPlan(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4EAE6] dark:border-[#36504A]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-line dark:border-line"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {historyVersions.length === 0 ? (
-              <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 dark:border-[#36504A] dark:bg-[#172927]">
-                <span className="typo-label font-mono-data font-bold text-[#168C83]">
+              <div className="rounded-xl border border-line bg-canvas p-4 dark:border-line dark:bg-canvas">
+                <span className="typo-label font-mono-data font-bold text-primary">
                   v{historyPlan.currentVersion ?? 1}
                 </span>
                 <p className="typo-body mt-1 font-medium">{historyPlan.title}</p>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-ink-muted dark:text-ink-muted">
                   {historyPlan.totalSessions} {tx('sessions', 'جلسات')} · {historyPlan.goals}
                 </p>
               </div>
@@ -1833,20 +1833,20 @@ export function PatientsEmrView({
                 {historyVersions.map((ver) => (
                   <div
                     key={ver.id}
-                    className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-1.5 dark:border-[#36504A] dark:bg-[#172927]"
+                    className="rounded-xl border border-line bg-canvas p-4 space-y-1.5 dark:border-line dark:bg-canvas"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="typo-label font-mono-data rounded bg-[#E8F0E8] px-2 py-0.5 font-bold text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                      <span className="typo-label font-mono-data rounded bg-success-bg px-2 py-0.5 font-bold text-accent-text dark:bg-success-bg dark:text-accent-text">
                         v{ver.version}
                       </span>
-                      <span className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                      <span className="typo-helper font-mono-data text-ink-muted dark:text-ink-muted">
                         {ver.updatedBy} · {ver.updatedAt.slice(0, 16).replace('T', ' ')}
                       </span>
                     </div>
-                    <p className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                    <p className="typo-body font-semibold text-ink dark:text-ink">
                       {ver.changeSummary}
                     </p>
-                    <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                    <p className="typo-helper text-ink-muted dark:text-ink-muted">
                       <span className="font-mono-data">{ver.totalSessions}</span>{' '}
                       {tx('sessions', 'جلسات')} · {ver.frequency} · {ver.goals}
                     </p>
@@ -1865,19 +1865,19 @@ export function PatientsEmrView({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#E4EAE6] bg-white p-5 shadow-xl dark:border-[#36504A] dark:bg-[#213633]">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E4EAE6] dark:border-[#36504A]">
+          <div className="w-full max-w-lg rounded-2xl border border-line bg-white p-5 shadow-xl dark:border-line dark:bg-surface">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-line dark:border-line">
               <h3 className="typo-section-title truncate">{previewImage.title}</h3>
               <button
                 type="button"
                 onClick={() => setPreviewImage(null)}
                 aria-label={tx('Close preview', 'إغلاق المعاينة')}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] dark:border-[#36504A]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line dark:border-line"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-4 overflow-hidden rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] dark:border-[#36504A] dark:bg-[#172927]">
+            <div className="mt-4 overflow-hidden rounded-xl border border-line bg-canvas dark:border-line dark:bg-canvas">
               <img
                 src={previewImage.dataUrl}
                 alt={previewImage.title}

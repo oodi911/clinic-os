@@ -6,6 +6,7 @@ import {
   CashCustodyAccount,
   CashHandover,
   ClinicSettings,
+  CollectionRequest,
   Invoice,
   MedicalAttachmentRecord,
   Patient,
@@ -58,6 +59,7 @@ export interface ServerStateSnapshot {
   paymentMethods: PaymentMethodConfig[];
   custodyAccounts: CashCustodyAccount[];
   handovers: CashHandover[];
+  collectionRequests: CollectionRequest[];
   auditLogs: AuditLogEntry[];
   technicalIssues: TechnicalIssue[];
   settings: ClinicSettings;

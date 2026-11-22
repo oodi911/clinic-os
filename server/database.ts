@@ -10,6 +10,8 @@ import type {
   CashCustodyAccount,
   CashHandover,
   ClinicSettings,
+  CollectionRequest,
+  CollectionRequestStatus,
   CurrencyCode,
   Invoice,
   MedicalAttachmentRecord,
@@ -45,8 +47,11 @@ import {
   TODAY_DATE,
 } from '../src/data/clinicSeed.ts';
 import {
+  canCollectPayments,
   computeCustodyDeltaFromAllocations,
   computeInvoiceDiscount,
+  LEGACY_INVOICE_CURRENCY,
+  resolveInvoiceCurrency,
 } from '../src/utils/clinicLogic.ts';
 import {
   getDemoAccountConfig,
@@ -160,6 +165,9 @@ const INITIAL_SETTINGS: ClinicSettings = {
   selectedBodyModelId: 'standard-neutral',
   activeCurrency: 'EGP',
   enableLifestyleIntake: true,
+  paymentPermissions: {
+    adminPaymentCollectorUserIds: [],
+  },
   discountPolicy: {
     maxFixedDiscountEgp: 500,
     maxPercentDiscount: 25,
@@ -290,6 +298,18 @@ export class ClinicDatabase {
         json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+
+      -- Clinical-to-reception hand-off notes only. No financial records are
+      -- stored here; these rows never affect invoices, payments or revenue.
+      CREATE TABLE IF NOT EXISTS collection_requests (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_collection_requests_pending_session
+        ON collection_requests(session_id) WHERE status = 'pending';
 
       CREATE TABLE IF NOT EXISTS medical_attachments (
         id TEXT PRIMARY KEY,
@@ -877,6 +897,10 @@ export class ClinicDatabase {
     return {
       ...INITIAL_SETTINGS,
       ...parsed,
+      paymentPermissions: {
+        ...INITIAL_SETTINGS.paymentPermissions!,
+        ...(parsed.paymentPermissions ?? {}),
+      },
       discountPolicy: {
         ...INITIAL_SETTINGS.discountPolicy!,
         ...(parsed.discountPolicy ?? {}),
@@ -984,6 +1008,7 @@ export class ClinicDatabase {
         ? this.readAllJson<CashCustodyAccount>('cash_custody_accounts')
         : [],
       handovers: includeFinancials ? this.readAllJson<CashHandover>('cash_handovers') : [],
+      collectionRequests: this.listCollectionRequestsForActor(actor),
       auditLogs: includeAudit ? this.readAllJson<AuditLogEntry>('audit_logs', 'timestamp DESC') : [],
       technicalIssues: includeMonitoring
         ? this.readAllJson<TechnicalIssue>('technical_issues', 'timestamp DESC')
@@ -1069,7 +1094,14 @@ export class ClinicDatabase {
         throw new Error('ERR_OVERPAYMENT_REJECTED');
       }
 
-      const invoiceCurrency: CurrencyCode = invoice.currency ?? 'USD';
+      const configuredMethod = this.listPaymentMethods().find(
+        (method) => method.code === params.method
+      );
+      if (configuredMethod && !configuredMethod.isActive) {
+        throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
+      }
+
+      const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
       const collectorEmployeeId = params.actor.employeeId || 'emp-1';
       let updatedCustody: CashCustodyAccount | null = null;
       if (params.method === 'Cash') {
@@ -1081,7 +1113,7 @@ export class ClinicDatabase {
           (a) =>
             a.employeeId === collectorEmployeeId &&
             a.status === 'Open' &&
-            (a.currency ?? 'USD') === invoiceCurrency
+            (a.currency ?? LEGACY_INVOICE_CURRENCY) === invoiceCurrency
         );
         if (!drawer) {
           throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
@@ -1261,7 +1293,7 @@ export class ClinicDatabase {
           ? originalPayments.find((p) => p.id === params.linkedPaymentId)
           : undefined) ?? originalPayments[0];
 
-      const invoiceCurrency: CurrencyCode = invoice.currency ?? 'USD';
+      const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
       const actorEmployeeId = params.actor.employeeId || 'emp-1';
       let updatedCustody: CashCustodyAccount | null = null;
 
@@ -1274,7 +1306,7 @@ export class ClinicDatabase {
           (a) =>
             a.employeeId === actorEmployeeId &&
             a.status === 'Open' &&
-            (a.currency ?? 'USD') === invoiceCurrency
+            (a.currency ?? LEGACY_INVOICE_CURRENCY) === invoiceCurrency
         );
         if (!drawer) {
           throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
@@ -1575,6 +1607,239 @@ export class ClinicDatabase {
       });
 
       return nextAcc;
+    });
+  }
+
+  // Collection requests are workflow hand-off notes only. They never touch
+  // invoices, payments, refunds, custody, or any revenue calculation.
+  public createCollectionRequestAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    sessionId: string;
+    amountDue: number;
+    note: string;
+    requestId?: string;
+    idempotencyKey?: string;
+  }): { request: CollectionRequest; duplicate: boolean } {
+    return this.inTransaction(() => {
+      const idemKey = params.idempotencyKey;
+      if (idemKey) {
+        const existing = this.db
+          .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
+          .get(idemKey) as { response_json: string } | undefined;
+        if (existing) {
+          const parsed = JSON.parse(existing.response_json) as {
+            request: CollectionRequest;
+          };
+          return { request: parsed.request, duplicate: true };
+        }
+      }
+
+      if (params.actor.role !== 'therapist') {
+        throw new Error('ERR_FORBIDDEN_ROLE');
+      }
+      if (!params.actor.therapistId) {
+        throw new Error('ERR_FORBIDDEN_THERAPIST_ASSIGNMENT');
+      }
+      const session = this.readJsonById<TreatmentSession>(
+        'treatment_sessions',
+        params.sessionId
+      );
+      if (!session) throw new Error('ERR_SESSION_NOT_FOUND');
+      if (session.status !== 'completed') {
+        throw new Error('ERR_SESSION_NOT_COMPLETED');
+      }
+      if (session.therapistId !== params.actor.therapistId) {
+        throw new Error('ERR_FORBIDDEN_THERAPIST_ASSIGNMENT');
+      }
+      const patient = this.getPatientById(session.patientId);
+      if (!patient || !canReadClinicalRecord(patient, params.actor)) {
+        throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+      }
+
+      if (
+        typeof params.amountDue !== 'number' ||
+        !Number.isFinite(params.amountDue) ||
+        toCents(params.amountDue) <= 0
+      ) {
+        throw new Error('ERR_INVALID_COLLECTION_AMOUNT');
+      }
+      const note = sanitizeLogString(params.note ?? '').trim();
+      if (note.length < 3 || note.length > 500) {
+        throw new Error('ERR_INVALID_COLLECTION_NOTE');
+      }
+
+      const pending = this.db
+        .prepare("SELECT id FROM collection_requests WHERE session_id = ? AND status = 'pending'")
+        .get(session.id) as { id: string } | undefined;
+      if (pending) {
+        throw new Error('ERR_DUPLICATE_COLLECTION_REQUEST');
+      }
+
+      const id = params.requestId || `cr-${crypto.randomUUID()}`;
+      const alreadyStored = this.db
+        .prepare('SELECT id FROM collection_requests WHERE id = ?')
+        .get(id) as { id: string } | undefined;
+      if (alreadyStored) {
+        const stored = this.readAllJson<CollectionRequest>('collection_requests').find(
+          (req) => req.id === id
+        );
+        if (stored) return { request: stored, duplicate: true };
+      }
+
+      const now = new Date().toISOString();
+      const request: CollectionRequest = {
+        id,
+        sessionId: session.id,
+        patientId: session.patientId,
+        therapistId: session.therapistId,
+        amountDue: fromCents(toCents(params.amountDue)),
+        note,
+        status: 'pending',
+        requestedByName: params.actor.displayName,
+        requestedAt: now,
+        deviceId: params.deviceId,
+      };
+      this.db
+        .prepare(
+          'INSERT INTO collection_requests (id, session_id, status, json, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(id, session.id, 'pending', JSON.stringify(request), now);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'collection_request',
+        entityId: id,
+        action: 'create',
+        summary: `Therapist submitted collection request ${request.amountDue.toFixed(2)} for session ${session.id.slice(0, 12)}`,
+        result: 'Success',
+      });
+
+      if (idemKey) {
+        this.db
+          .prepare(
+            'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
+          )
+          .run(idemKey, id, 'collection_request', JSON.stringify({ request }), now);
+      }
+      return { request, duplicate: false };
+    });
+  }
+
+  public listCollectionRequestsForActor(actor: AuthUser): CollectionRequest[] {
+    const all = this.readAllJson<CollectionRequest>('collection_requests');
+    if (isClinicWideRole(actor.role) || actor.role === 'receptionist') return all;
+    if (actor.role === 'therapist' && actor.therapistId) {
+      return all.filter((request) => request.therapistId === actor.therapistId);
+    }
+    return [];
+  }
+
+  public resolveCollectionRequestAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    requestId: string;
+    action: 'fulfil' | 'cancel';
+    paymentTransactionId?: string;
+    idempotencyKey: string;
+  }): { request: CollectionRequest; duplicate: boolean } {
+    return this.inTransaction(() => {
+      const existing = this.db
+        .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
+        .get(params.idempotencyKey) as { response_json: string } | undefined;
+      if (existing) {
+        const parsed = JSON.parse(existing.response_json) as {
+          request: CollectionRequest;
+        };
+        return { request: parsed.request, duplicate: true };
+      }
+
+      if (
+        !canCollectPayments(
+          params.actor.role,
+          this.getClinicSettings().paymentPermissions,
+          params.actor.id
+        )
+      ) {
+        throw new Error('ERR_FORBIDDEN_PAYMENT_PERMISSION');
+      }
+      if (params.action !== 'fulfil' && params.action !== 'cancel') {
+        throw new Error('ERR_INVALID_COLLECTION_REQUEST_ACTION');
+      }
+
+      const request = this.readAllJson<CollectionRequest>('collection_requests').find(
+        (item) => item.id === params.requestId
+      );
+      if (!request) throw new Error('ERR_COLLECTION_REQUEST_NOT_FOUND');
+      if (request.status !== 'pending') {
+        throw new Error('ERR_COLLECTION_REQUEST_RESOLVED');
+      }
+
+      let linkedPaymentId: string | undefined;
+      if (params.action === 'fulfil') {
+        if (!params.paymentTransactionId) {
+          throw new Error('ERR_PAYMENT_TRANSACTION_REQUIRED');
+        }
+        const invoiceIds = this.readAllJson<Invoice>('invoices')
+          .filter((invoice) => invoice.sessionId === request.sessionId)
+          .map((invoice) => invoice.id);
+        if (invoiceIds.length === 0) {
+          throw new Error('ERR_NO_LINKED_INVOICE');
+        }
+        const payment = this.readAllJson<PaymentTransaction>('payments').find(
+          (tx) =>
+            tx.type === 'Payment' &&
+            invoiceIds.includes(tx.invoiceId) &&
+            tx.patientId === request.patientId &&
+            tx.id === params.paymentTransactionId
+        );
+        if (!payment) {
+          throw new Error('ERR_NO_LINKED_PAYMENT');
+        }
+        linkedPaymentId = payment.id;
+      }
+
+      const now = new Date().toISOString();
+      const next: CollectionRequest = {
+        ...request,
+        status: params.action === 'fulfil' ? 'fulfilled' : 'cancelled',
+        resolvedByName: params.actor.displayName,
+        resolvedAt: now,
+        ...(linkedPaymentId ? { linkedPaymentId } : {}),
+      };
+      this.db
+        .prepare('UPDATE collection_requests SET status = ?, json = ? WHERE id = ?')
+        .run(next.status, JSON.stringify(next), next.id);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'collection_request',
+        entityId: next.id,
+        action: params.action === 'fulfil' ? 'payment' : 'status_change',
+        summary: `${params.action === 'fulfil' ? 'Fulfilled' : 'Cancelled'} collection request for session ${request.sessionId.slice(0, 12)}`,
+        result: 'Success',
+      });
+
+      this.db
+        .prepare(
+          'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(
+          params.idempotencyKey,
+          next.id,
+          'collection_request',
+          JSON.stringify({ request: next }),
+          now
+        );
+      return { request: next, duplicate: false };
     });
   }
 
@@ -2023,8 +2288,10 @@ export class ClinicDatabase {
         throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
       }
 
-      const activeMethods = this.listPaymentMethods().filter((m) => m.isActive);
-      const methodByCode = new Map(activeMethods.map((m) => [m.code, m]));
+      const configuredMethods = this.listPaymentMethods();
+      const methodByCode = new Map(
+        configuredMethods.filter((m) => m.isActive).map((m) => [m.code, m])
+      );
 
       const normalizedAllocations: PaymentAllocation[] = [];
       let totalCents = 0;
@@ -2032,6 +2299,10 @@ export class ClinicDatabase {
         const cents = toCents(rawAlloc.amount);
         if (cents <= 0) {
           throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
+        }
+        const configured = configuredMethods.find((m) => m.code === rawAlloc.methodCode);
+        if (configured && !configured.isActive) {
+          throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
         }
         const cfg = methodByCode.get(rawAlloc.methodCode);
         const isCash = cfg ? cfg.isCash : Boolean(rawAlloc.isCash || rawAlloc.methodCode === 'Cash');
@@ -2050,7 +2321,7 @@ export class ClinicDatabase {
       if (totalCents <= 0) throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
       if (totalCents > remainingCents) throw new Error('ERR_OVERPAYMENT_REJECTED');
 
-      const invoiceCurrency: CurrencyCode = invoice.currency ?? 'USD';
+      const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
       const cashDelta = computeCustodyDeltaFromAllocations(normalizedAllocations);
       const cashCents = toCents(cashDelta);
 
@@ -2065,7 +2336,7 @@ export class ClinicDatabase {
           (a) =>
             a.employeeId === collectorEmployeeId &&
             a.status === 'Open' &&
-            (a.currency ?? 'USD') === invoiceCurrency
+            (a.currency ?? LEGACY_INVOICE_CURRENCY) === invoiceCurrency
         );
         if (!drawer) {
           throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
@@ -2405,6 +2676,34 @@ export class ClinicDatabase {
           operationId: op.operationId,
           status: 'rejected',
           error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+      // Admin collection rights are explicit, never role-implied.
+      const requiresCollectionRight =
+        op.entityType === 'invoice' ||
+        op.entityType === 'payment' ||
+        op.entityType === 'cash_handover';
+      if (
+        requiresCollectionRight &&
+        !canCollectPayments(
+          params.actor.role,
+          this.getClinicSettings().paymentPermissions,
+          params.actor.id
+        )
+      ) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_PAYMENT_PERMISSION',
+        });
+        continue;
+      }
+      if (op.entityType === 'collection_request' && op.operationType !== 'create') {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_COLLECTION_REQUEST_OP',
         });
         continue;
       }
@@ -2900,6 +3199,25 @@ export class ClinicDatabase {
               actualCountedCash: payload.account.actualCountedCash,
             });
           }
+        } else if (op.entityType === 'collection_request') {
+          const payload = op.payload as
+            | { request?: CollectionRequest }
+            | CollectionRequest;
+          const request =
+            payload && typeof payload === 'object' && 'request' in payload && payload.request
+              ? payload.request
+              : (payload as CollectionRequest);
+          if (request?.id && request?.sessionId) {
+            this.createCollectionRequestAtomic({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              sessionId: request.sessionId,
+              amountDue: request.amountDue,
+              note: request.note,
+              requestId: request.id,
+              idempotencyKey: op.idempotencyKey || `cr:${request.id}`,
+            });
+          }
         } else if (op.entityType === 'clinic_settings') {
           const payload = op.payload as { settings?: ClinicSettings };
           if (payload?.settings) {
@@ -2907,6 +3225,7 @@ export class ClinicDatabase {
             if (
               params.actor.role !== 'owner' &&
               (payload.settings.discountPolicy !== undefined ||
+                payload.settings.paymentPermissions !== undefined ||
                 (payload.settings.activeCurrency !== undefined &&
                   payload.settings.activeCurrency !== current.activeCurrency))
             ) {

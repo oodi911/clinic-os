@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
+import { PhysioButtonLoader } from './PhysioLoaders';
 
 /**
  * Foundation button primitives for Modern Clinical Precision.
@@ -11,8 +11,9 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-white enabled:hover:bg-primary-hover',
-  secondary: 'border border-line bg-surface text-ink enabled:hover:bg-canvas',
+  primary: 'bg-primary text-white shadow-card enabled:hover:bg-primary-hover',
+  secondary:
+    'border border-line bg-surface text-ink shadow-card enabled:hover:border-line-strong enabled:hover:bg-canvas',
   ghost: 'text-accent-text enabled:hover:bg-selected',
   danger: 'border border-danger-line bg-danger-bg text-danger enabled:hover:bg-danger/10',
 };
@@ -32,7 +33,7 @@ const ICON_SIZE_CLASSES: Record<ButtonSize, string> = {
 const BASE_CLASSES = [
   'typo-btn inline-flex shrink-0 items-center justify-center rounded-control',
   'font-medium transition-colors duration-150',
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-mint',
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-teal/35',
   'disabled:cursor-not-allowed disabled:opacity-50',
 ].join(' ');
 
@@ -74,7 +75,7 @@ export function Button({
       )}
     >
       {loading ? (
-        <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+        <PhysioButtonLoader />
       ) : (
         iconLeft
       )}
@@ -130,7 +131,7 @@ export function TabButton({ active, className, children, ...rest }: TabButtonPro
       aria-selected={active}
       className={compose(
         'typo-btn typo-control h-9 rounded-control px-3.5 transition-colors duration-150',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-mint',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-teal/35',
         active
           ? 'bg-primary text-white'
           : 'text-ink-muted enabled:hover:bg-canvas enabled:hover:text-ink',

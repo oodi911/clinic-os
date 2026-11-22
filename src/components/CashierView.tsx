@@ -37,7 +37,10 @@ import {
   computeCustodyReconciliation,
   computeInvoiceDiscount,
   findActiveOpenCustodyAccount,
+  getPaymentErrorMessage,
   getRemainingPlanSessions,
+  planSplitRowAddition,
+  resolveInvoiceCurrency,
   resolveSessionInvoice,
   validateSplitPayment,
   ValidationErrors,
@@ -71,6 +74,8 @@ const FALLBACK_DISCOUNT_POLICY: DiscountPolicy = {
 interface CashierViewProps {
   currentRole: UserRole;
   currentUserEmployeeId?: string;
+  /** Explicit collection right. Fail-closed for Admin when omitted. */
+  canCollect?: boolean;
   sessions: TreatmentSession[];
   patients: Patient[];
   therapists: Therapist[];
@@ -121,6 +126,7 @@ interface AllocationRowDraft {
 export function CashierView({
   currentRole,
   currentUserEmployeeId,
+  canCollect,
   sessions,
   patients,
   therapists,
@@ -162,10 +168,16 @@ export function CashierView({
 
   const submittingRef = useRef(false);
   const attemptIdemKeyRef = useRef<string>('');
+  const formContextRef = useRef<{
+    contextKey: string;
+    remainingDueCents: number;
+    methodCodesKey: string;
+  } | null>(null);
 
   const authorized = canAccessCashier(currentRole);
+  const allowCollect = canCollect ?? canCollectPayments(currentRole);
   const allowDiscount =
-    canCollectPayments(currentRole) &&
+    allowCollect &&
     (discountPolicy.allowCashierDiscount || currentRole === 'owner');
 
   const activeMethods = useMemo(
@@ -175,6 +187,8 @@ export function CashierView({
         .sort((a, b) => a.sortOrder - b.sortOrder),
     [paymentMethods]
   );
+
+  const activeMethodCodesKey = activeMethods.map((m) => m.code).join('|');
 
   const paymentMethodsByCode = useMemo(
     () => Object.fromEntries(paymentMethods.map((m) => [m.code, m])),
@@ -238,7 +252,7 @@ export function CashierView({
   const selectedSession = selectedItem?.session ?? null;
   const linkedInvoice = selectedItem?.invoice ?? null;
   const remainingDue = selectedItem?.remainingDue ?? 0;
-  const invoiceCurrency: CurrencyCode = linkedInvoice?.currency ?? activeCurrency;
+  const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(linkedInvoice);
 
   const activeEmployeeDrawer = useMemo(
     () =>
@@ -255,27 +269,74 @@ export function CashierView({
     : null;
 
   useEffect(() => {
+    const sessionId = selectedSession?.id ?? '';
+    const invoiceId = linkedInvoice?.id ?? '';
+    const contextKey = `${sessionId}|${invoiceId}`;
+    const remainingCents = Math.max(0, toCents(remainingDue));
     const defaultMethodCode = activeMethods[0]?.code ?? 'Cash';
-    if (linkedInvoice && toCents(remainingDue) > 0) {
-      setSplitRows([
-        {
-          rowKey: createEntityId('row'),
-          methodCode: defaultMethodCode,
-          amount: remainingDue.toFixed(2),
-          reference: '',
-        },
-      ]);
-      attemptIdemKeyRef.current = createEntityId(`idem-cashier-${linkedInvoice.id}`);
+    const previous = formContextRef.current;
+    const contextChanged = !previous || previous.contextKey !== contextKey;
+
+    if (contextChanged || remainingCents <= 0) {
+      setSplitRows(
+        linkedInvoice && remainingCents > 0
+          ? [
+              {
+                rowKey: createEntityId('row'),
+                methodCode: defaultMethodCode,
+                amount: fromCents(remainingCents).toFixed(2),
+                reference: '',
+              },
+            ]
+          : []
+      );
+      attemptIdemKeyRef.current =
+        linkedInvoice && remainingCents > 0
+          ? createEntityId(`idem-cashier-${linkedInvoice.id}`)
+          : '';
+      setPayNotes('');
+      setDiscountOpen(false);
+      setDiscountError(null);
     } else {
-      setSplitRows([]);
-      attemptIdemKeyRef.current = '';
+      // Snapshot refreshes must not discard a method the cashier just chose.
+      // Keep methods/references and only repair rows whose method disappeared.
+      const validCodes = new Set(activeMethods.map((m) => m.code));
+      setSplitRows((rows) => {
+        const normalized = rows.map((row) =>
+          validCodes.has(row.methodCode)
+            ? row
+            : { ...row, methodCode: defaultMethodCode }
+        );
+        if (previous.remainingDueCents === remainingCents || normalized.length === 0) {
+          return normalized;
+        }
+        const currentTotalCents = normalized.reduce(
+          (sum, row) => sum + Math.max(0, toCents(row.amount || 0)),
+          0
+        );
+        if (currentTotalCents !== previous.remainingDueCents && currentTotalCents <= remainingCents) {
+          return normalized;
+        }
+        const otherRowsCents = normalized
+          .slice(1)
+          .reduce((sum, row) => sum + Math.max(0, toCents(row.amount || 0)), 0);
+        const firstRowCents = Math.max(0, remainingCents - otherRowsCents);
+        return normalized.map((row, index) =>
+          index === 0
+            ? { ...row, amount: fromCents(firstRowCents).toFixed(2) }
+            : row
+        );
+      });
     }
+
+    formContextRef.current = {
+      contextKey,
+      remainingDueCents: remainingCents,
+      methodCodesKey: activeMethodCodesKey,
+    };
     setPayErrors({});
     setSubmitError(null);
-    setPayNotes('');
-    setDiscountOpen(false);
-    setDiscountError(null);
-  }, [selectedSession?.id, linkedInvoice?.id, remainingDue, activeMethods]);
+  }, [selectedSession?.id, linkedInvoice?.id, remainingDue, activeMethodCodesKey]);
 
   useEffect(() => {
     setLatestReceipt(null);
@@ -285,15 +346,15 @@ export function CashierView({
     return (
       <div
         role="alert"
-        className="rounded-xl border border-[#F87171]/60 bg-white p-8 text-center dark:border-[#F87171]/40 dark:bg-[#213633]"
+        className="rounded-xl border border-danger-line/60 bg-white p-8 text-center dark:border-danger-line/40 dark:bg-surface"
       >
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#FEF2F2] text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-danger-bg text-danger dark:bg-danger-bg dark:text-danger">
           <Lock className="h-5 w-5" />
         </div>
-        <h2 className="typo-section-title mt-4 text-[#202B2A] dark:text-[#F2F7F4]">
+        <h2 className="typo-section-title mt-4 text-ink dark:text-ink">
           {tx('Cashier Access Restricted', 'الوصول إلى الكاشير مقيد')}
         </h2>
-        <p className="typo-body mx-auto mt-1.5 max-w-md text-[#64748B] dark:text-[#B3C3BD]">
+        <p className="typo-body mx-auto mt-1.5 max-w-md text-ink-muted dark:text-ink-muted">
           {tx(
             'Payment collection and invoice settlement are restricted to Receptionist, Admin, and Owner roles. Therapists may complete sessions and document clinical notes only.',
             'تحصيل المدفوعات وتسوية الفواتير مقتصر على موظف الاستقبال والمدير والمالك. يمكن للأخصائي إتمام الجلسات وتوثيق الملاحظات السريرية فقط.'
@@ -302,7 +363,7 @@ export function CashierView({
         <button
           type="button"
           onClick={onReturnToReception}
-          className="typo-btn typo-control mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67]"
+          className="typo-btn typo-control mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover"
         >
           <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           <span>{tx('Return to Reception', 'العودة إلى لوحة الاستقبال')}</span>
@@ -363,18 +424,29 @@ export function CashierView({
     const nextMethod =
       activeMethods.find((m) => !usedCodes.has(m.code)) ?? activeMethods[0];
     if (!nextMethod) return;
-    const currentlyEntered = splitRows.reduce((s, r) => s + toCents(r.amount || 0), 0);
-    const leftover = Math.max(0, toCents(remainingDue) - currentlyEntered);
+
+    const plan = planSplitRowAddition(splitRows, remainingDue);
+    if (!plan) {
+      setPayErrors({
+        total: tx(
+          'Enter an amount before adding another payment method.',
+          'أدخل مبلغاً قبل إضافة وسيلة دفع أخرى.'
+        ),
+      });
+      return;
+    }
+
     setSplitRows((prev) => [
-      ...prev,
+      ...prev.map((row, index) => ({ ...row, amount: plan.amounts[index] })),
       {
         rowKey: createEntityId('row'),
         methodCode: nextMethod.code,
-        amount: leftover > 0 ? fromCents(leftover).toFixed(2) : '',
+        amount: plan.newAmount,
         reference: '',
       },
     ]);
     setPayErrors({});
+    setSubmitError(null);
   };
 
   const removeSplitRow = (rowKey: string) => {
@@ -518,7 +590,15 @@ export function CashierView({
   const handleCollectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSession || !linkedInvoice || submittingRef.current) return;
-    if (!canCollectPayments(currentRole)) return;
+    if (!allowCollect) {
+      setSubmitError(
+        getPaymentErrorMessage('ERR_FORBIDDEN_PAYMENT', {
+          locale,
+          currency: invoiceCurrency,
+        })
+      );
+      return;
+    }
 
     const validationError = validateSplitPayment({
       allocations: draftAllocations,
@@ -582,10 +662,17 @@ export function CashierView({
         );
       }
     } catch (err) {
-      setSubmitError(
+      const rawMessage =
         err instanceof Error
           ? err.message
-          : tx('Unable to persist payment.', 'تعذر حفظ الدفعة.')
+          : tx('Unable to persist payment.', 'تعذر حفظ الدفعة.');
+      setSubmitError(
+        /^ERR_/.test(rawMessage)
+          ? getPaymentErrorMessage(rawMessage, {
+              locale,
+              currency: invoiceCurrency,
+            })
+          : rawMessage
       );
     } finally {
       submittingRef.current = false;
@@ -620,25 +707,25 @@ export function CashierView({
       {/* Left: Completed Sessions Queue */}
       <aside
         aria-label={tx('Completed sessions queue', 'قائمة الجلسات المكتملة')}
-        className="xl:col-span-4 rounded-xl border border-[#E4EAE6] bg-white dark:border-[#36504A] dark:bg-[#213633] overflow-hidden self-start"
+        className="xl:col-span-4 rounded-xl border border-line bg-white dark:border-line dark:bg-surface overflow-hidden self-start"
       >
-        <div className="border-b border-[#E4EAE6] p-4 space-y-3 dark:border-[#36504A]">
+        <div className="border-b border-line p-4 space-y-3 dark:border-line">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+            <h2 className="typo-section-title text-ink dark:text-ink">
               {tx(
                 `Completed Sessions (${queueItems.length})`,
                 `الجلسات المكتملة (${queueItems.length})`
               )}
             </h2>
           </div>
-          <div className="flex items-center gap-1 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927]">
+          <div className="flex items-center gap-1 rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas">
             <button
               type="button"
               onClick={() => setFilterMode('all')}
               className={`typo-btn typo-label flex-1 rounded-md px-2.5 py-2 transition-colors ${
                 filterMode === 'all'
-                  ? 'bg-white text-[#176B67] shadow-xs dark:bg-[#29423D] dark:text-[#75C5B4]'
-                  : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
+                  : 'text-ink-muted hover:text-ink dark:text-ink-muted'
               }`}
             >
               {tx('All Completed', 'كل المكتملة')}
@@ -648,8 +735,8 @@ export function CashierView({
               onClick={() => setFilterMode('due')}
               className={`typo-btn typo-label flex-1 rounded-md px-2.5 py-2 transition-colors ${
                 filterMode === 'due'
-                  ? 'bg-white text-[#176B67] shadow-xs dark:bg-[#29423D] dark:text-[#75C5B4]'
-                  : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD]'
+                  ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
+                  : 'text-ink-muted hover:text-ink dark:text-ink-muted'
               }`}
             >
               {tx('Balance Due', 'بانتظار التحصيل')}
@@ -659,7 +746,7 @@ export function CashierView({
 
         {queueItems.length === 0 ? (
           <div className="p-6 text-center">
-            <p className="typo-body text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-body text-ink-muted dark:text-ink-muted">
               {tx(
                 'No completed sessions match this filter.',
                 'لا توجد جلسات مكتملة مطابقة للتصفية.'
@@ -667,11 +754,11 @@ export function CashierView({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#E4EAE6] dark:divide-[#36504A] max-h-[560px] overflow-y-auto">
+          <div className="divide-y divide-line dark:divide-line max-h-[560px] overflow-y-auto">
             {queueItems.map(({ session, invoice, remainingDue: itemDue }) => {
               const pat = patientsById[session.patientId];
               const isSelected = selectedSession?.id === session.id;
-              const invCurr: CurrencyCode = invoice?.currency ?? activeCurrency;
+              const invCurr: CurrencyCode = resolveInvoiceCurrency(invoice);
               return (
                 <button
                   key={session.id}
@@ -679,23 +766,23 @@ export function CashierView({
                   onClick={() => onSelectSession(session.id)}
                   className={`typo-btn w-full px-4 py-3 text-start transition-colors ${
                     isSelected
-                      ? 'bg-[#E8F0E8]/75 dark:bg-[#1D3732]'
-                      : 'hover:bg-[#F7F9F7] dark:hover:bg-[#29423D]/60'
+                      ? 'bg-success-bg/75 dark:bg-success-bg'
+                      : 'hover:bg-canvas dark:hover:bg-surface-elevated/60'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4] truncate">
+                    <span className="typo-body font-semibold text-ink dark:text-ink truncate">
                       {pat?.name ?? tx('Patient', 'مريض')}
                     </span>
                     <span
                       className={`typo-label rounded border px-1.5 py-0.5 font-semibold shrink-0 ${
                         !invoice
-                          ? 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]'
+                          ? 'bg-warning-bg border-warning-line text-warning dark:bg-warning-bg dark:text-warning'
                           : invoice.status === 'Paid'
-                            ? 'bg-[#E8F0E8] border-[#A8BDA8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
+                            ? 'bg-success-bg border-line-strong text-accent-text dark:bg-success-bg dark:text-accent-text'
                             : invoice.status === 'Partial'
-                              ? 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]'
-                              : 'bg-[#FEF2F2] border-[#F87171] text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]'
+                              ? 'bg-warning-bg border-warning-line text-warning dark:bg-warning-bg dark:text-warning'
+                              : 'bg-danger-bg border-danger-line text-danger dark:bg-danger-bg dark:text-danger'
                       }`}
                     >
                       {invoice
@@ -704,11 +791,11 @@ export function CashierView({
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between gap-2">
-                    <span className="typo-helper font-mono-data ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+                    <span className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
                       {pat?.patientCode} · {session.date} · {session.startTime}
                     </span>
                     {invoice && itemDue !== null && toCents(itemDue) > 0 && (
-                      <span className="typo-helper font-mono-data font-semibold text-[#991B1B] dark:text-[#FCA5A5] ltr-isolate">
+                      <span className="typo-helper font-mono-data font-semibold text-danger dark:text-danger ltr-isolate">
                         {formatCurrency(itemDue, invCurr, locale)}
                       </span>
                     )}
@@ -723,11 +810,11 @@ export function CashierView({
       {/* Right: Cashier Settlement Workspace */}
       <div className="xl:col-span-8 space-y-5">
         {!selectedSession ? (
-          <div className="rounded-xl border border-[#E4EAE6] bg-white p-8 text-center dark:border-[#36504A] dark:bg-[#213633]">
-            <p className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+          <div className="rounded-xl border border-line bg-white p-8 text-center dark:border-line dark:bg-surface">
+            <p className="typo-section-title text-ink dark:text-ink">
               {tx('Select a Completed Session', 'اختر جلسة مكتملة')}
             </p>
-            <p className="typo-body mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-body mt-1 text-ink-muted dark:text-ink-muted">
               {tx(
                 'Choose a completed physiotherapy session from the queue to inspect billing and collect payment.',
                 'اختر جلسة علاج طبيعي مكتملة من القائمة لمراجعة الفاتورة وتحصيل الدفعة.'
@@ -737,33 +824,33 @@ export function CashierView({
         ) : (
           <>
             {/* Patient, Session & Treatment Plan Details */}
-            <section className="rounded-xl border border-[#E4EAE6] bg-white p-5 sm:p-6 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
-              <div className="flex flex-col gap-3 border-b border-[#E4EAE6] pb-4 sm:flex-row sm:items-start sm:justify-between dark:border-[#36504A]">
+            <section className="rounded-xl border border-line bg-white p-5 sm:p-6 space-y-4 dark:border-line dark:bg-surface">
+              <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between dark:border-line">
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                    <h2 className="typo-section-title text-ink dark:text-ink">
                       {selectedPatient?.name ?? tx('Patient', 'مريض')}
                     </h2>
-                    <span className="typo-helper font-mono-data ltr-isolate rounded border border-[#E4EAE6] bg-[#F7F9F7] px-2 py-0.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]">
+                    <span className="typo-helper font-mono-data ltr-isolate rounded border border-line bg-canvas px-2 py-0.5 text-ink dark:border-line dark:bg-canvas dark:text-ink">
                       {selectedPatient?.patientCode}
                     </span>
                   </div>
-                  <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+                  <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
                     {selectedPatient?.diagnosis}
                   </p>
                 </div>
-                <span className="typo-label inline-flex items-center gap-1.5 rounded-lg border border-[#A8BDA8] bg-[#E8F0E8] px-2.5 py-1 font-semibold text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4] self-start">
+                <span className="typo-label inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-success-bg px-2.5 py-1 font-semibold text-accent-text dark:border-line dark:bg-success-bg dark:text-accent-text self-start">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>{tx('Completed Session', 'جلسة مكتملة')}</span>
                 </span>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3 dark:border-[#36504A] dark:bg-[#172927]">
-                  <p className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+                <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
+                  <p className="typo-label text-ink-muted dark:text-ink-muted">
                     {tx('Session Date & Time', 'تاريخ ووقت الجلسة')}
                   </p>
-                  <p className="typo-body mt-1 font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                  <p className="typo-body mt-1 font-mono-data font-semibold text-ink dark:text-ink">
                     <span className="ltr-isolate">
                       {selectedSession.date} · {selectedSession.startTime}
                       {selectedSession.endTime ? `–${selectedSession.endTime}` : ''}
@@ -771,20 +858,20 @@ export function CashierView({
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3 dark:border-[#36504A] dark:bg-[#172927]">
-                  <p className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+                <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
+                  <p className="typo-label text-ink-muted dark:text-ink-muted">
                     {tx('Treating Physiotherapist', 'أخصائي العلاج الطبيعي')}
                   </p>
-                  <p className="typo-body mt-1 font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                  <p className="typo-body mt-1 font-semibold text-ink dark:text-ink">
                     {selectedTherapist?.name ?? tx('Assigned PT', 'الأخصائي المعين')}
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3 dark:border-[#36504A] dark:bg-[#172927]">
-                  <p className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+                <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
+                  <p className="typo-label text-ink-muted dark:text-ink-muted">
                     {tx('Room / Visit Type', 'الغرفة / نوع الزيارة')}
                   </p>
-                  <p className="typo-body mt-1 font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                  <p className="typo-body mt-1 font-semibold text-ink dark:text-ink">
                     {translateRoom(selectedSession.room, locale)} ·{' '}
                     {translateVisitType(selectedSession.visitType, locale)}
                   </p>
@@ -792,18 +879,18 @@ export function CashierView({
               </div>
 
               {selectedPlan && selectedPlanProgress && (
-                <div className="rounded-lg border border-[#A8BDA8] bg-[#E8F0E8]/60 px-4 py-3 dark:border-[#36504A] dark:bg-[#1D3732]/60">
+                <div className="rounded-lg border border-line-strong bg-success-bg/60 px-4 py-3 dark:border-line dark:bg-success-bg/60">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="typo-label text-[#176B67] dark:text-[#75C5B4]">
+                      <p className="typo-label text-accent-text dark:text-accent-text">
                         {tx('Related Treatment Plan / Package', 'خطة العلاج / الباقة المرتبطة')}
                       </p>
-                      <p className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                      <p className="typo-body font-semibold text-ink dark:text-ink">
                         {selectedPlan.title} ·{' '}
                         {translatePackageName(selectedPlan.packageName, locale)}
                       </p>
                     </div>
-                    <span className="typo-label font-mono-data font-semibold text-[#176B67] dark:text-[#75C5B4]">
+                    <span className="typo-label font-mono-data font-semibold text-accent-text dark:text-accent-text">
                       {tx(
                         `${selectedPlanProgress.completedCount} completed · ${selectedPlanProgress.remainingCount} remaining`,
                         `مكتمل ${selectedPlanProgress.completedCount} · متبقي ${selectedPlanProgress.remainingCount}`
@@ -819,17 +906,17 @@ export function CashierView({
               <section
                 data-testid="cashier-receipt-card"
                 aria-label={tx('Payment receipt', 'إيصال الدفع')}
-                className="rounded-xl border border-[#168C83] bg-[#E8F0E8]/80 p-5 space-y-3 dark:border-[#75C5B4] dark:bg-[#1D3732]"
+                className="rounded-xl border border-primary bg-success-bg/80 p-5 space-y-3 dark:border-accent-text dark:bg-success-bg"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[#176B67] dark:text-[#75C5B4]">
+                  <div className="flex items-center gap-2 text-accent-text dark:text-accent-text">
                     <Receipt className="h-5 w-5" />
                     <h3 className="typo-section-title">
                       {tx('Payment Persisted — Unified 80mm Receipt', 'تم حفظ الدفعة — إيصال موحد 80mm')}
                     </h3>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="typo-body font-mono-data font-bold text-[#176B67] dark:text-[#75C5B4] ltr-isolate">
+                    <span className="typo-body font-mono-data font-bold text-accent-text dark:text-accent-text ltr-isolate">
                       {latestReceipt.receiptNumber}
                     </span>
                     {onPrintReceipt && (
@@ -837,7 +924,7 @@ export function CashierView({
                         type="button"
                         data-testid="print-latest-receipt-btn"
                         onClick={() => onPrintReceipt(latestReceipt)}
-                        className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#168C83] px-3 text-white hover:bg-[#176B67]"
+                        className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
                       >
                         <Printer className="h-3.5 w-3.5" />
                         <span>{tx('Print 80mm Receipt', 'طباعة إيصال 80mm')}</span>
@@ -847,10 +934,10 @@ export function CashierView({
                 </div>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 typo-helper">
                   <div>
-                    <span className="block text-[#64748B] dark:text-[#B3C3BD]">
+                    <span className="block text-ink-muted dark:text-ink-muted">
                       {tx('Amount Paid', 'المبلغ المدفوع')}
                     </span>
-                    <span className="typo-body font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4] ltr-isolate">
+                    <span className="typo-body font-mono-data font-semibold text-ink dark:text-ink ltr-isolate">
                       {formatCurrencyAmount(
                         latestReceipt.amount,
                         latestReceipt.currency ?? invoiceCurrency,
@@ -859,10 +946,10 @@ export function CashierView({
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[#64748B] dark:text-[#B3C3BD]">
+                    <span className="block text-ink-muted dark:text-ink-muted">
                       {tx('Method Breakdown', 'تفاصيل الدفع')}
                     </span>
-                    <span className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                    <span className="typo-body font-semibold text-ink dark:text-ink">
                       {latestReceipt.allocations && latestReceipt.allocations.length > 0
                         ? latestReceipt.allocations
                             .map((a: PaymentAllocation) =>
@@ -877,18 +964,18 @@ export function CashierView({
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[#64748B] dark:text-[#B3C3BD]">
+                    <span className="block text-ink-muted dark:text-ink-muted">
                       {tx('Date & Time', 'التاريخ والوقت')}
                     </span>
-                    <span className="typo-body font-mono-data text-[#202B2A] dark:text-[#F2F7F4] ltr-isolate">
+                    <span className="typo-body font-mono-data text-ink dark:text-ink ltr-isolate">
                       {latestReceipt.date} · {latestReceipt.timestamp}
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[#64748B] dark:text-[#B3C3BD]">
+                    <span className="block text-ink-muted dark:text-ink-muted">
                       {tx('Remaining Balance', 'الرصيد المتبقي')}
                     </span>
-                    <span className="typo-body font-mono-data font-semibold text-[#176B67] dark:text-[#75C5B4] ltr-isolate">
+                    <span className="typo-body font-mono-data font-semibold text-accent-text dark:text-accent-text ltr-isolate">
                       {formatCurrencyAmount(remainingDue, invoiceCurrency, locale)}
                     </span>
                   </div>
@@ -897,20 +984,20 @@ export function CashierView({
             )}
 
             {/* Linked Invoice, Manual Discount & Multi-Method Split Payment Form */}
-            <section className="rounded-xl border border-[#E4EAE6] bg-white p-5 sm:p-6 space-y-5 dark:border-[#36504A] dark:bg-[#213633]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4EAE6] pb-4 dark:border-[#36504A]">
+            <section className="rounded-xl border border-line bg-white p-5 sm:p-6 space-y-5 dark:border-line dark:bg-surface">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4 dark:border-line">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                    <h3 className="typo-section-title text-ink dark:text-ink">
                       {tx('Invoice & Split Payment POS', 'ملخص الفاتورة ونقطة الدفع المقسم')}
                     </h3>
                     {linkedInvoice && (
-                      <span className="typo-label rounded border border-[#E4EAE6] bg-[#F7F9F7] px-2 py-0.5 font-mono-data font-semibold text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]">
-                        {invoiceCurrency === 'USD' ? 'USD (Legacy)' : 'EGP'}
+                      <span className="typo-label rounded border border-line bg-canvas px-2 py-0.5 font-mono-data font-semibold text-ink dark:border-line dark:bg-canvas dark:text-ink">
+                        {invoiceCurrency}
                       </span>
                     )}
                   </div>
-                  <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                  <p className="typo-helper text-ink-muted dark:text-ink-muted">
                     {linkedInvoice
                       ? `${linkedInvoice.invoiceNumber} · ${translatePackageName(
                           linkedInvoice.description,
@@ -935,7 +1022,7 @@ export function CashierView({
                             setDiscountOpen((v) => !v);
                             setDiscountError(null);
                           }}
-                          className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-[#168C83] px-2.5 text-[#168C83] hover:bg-[#E8F0E8] dark:border-[#75C5B4] dark:text-[#75C5B4]"
+                          className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-primary px-2.5 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text"
                         >
                           <Percent className="h-3.5 w-3.5" />
                           <span>
@@ -948,12 +1035,12 @@ export function CashierView({
                     <span
                       className={`typo-label rounded border px-2.5 py-1 font-semibold ${
                         linkedInvoice.status === 'Paid'
-                          ? 'bg-[#E8F0E8] border-[#A8BDA8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
+                          ? 'bg-success-bg border-line-strong text-accent-text dark:bg-success-bg dark:text-accent-text'
                           : linkedInvoice.status === 'Partial'
-                            ? 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]'
+                            ? 'bg-warning-bg border-warning-line text-warning dark:bg-warning-bg dark:text-warning'
                             : linkedInvoice.status === 'Refunded'
-                              ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#475569] dark:bg-[#243336] dark:text-[#94A3B8]'
-                              : 'bg-[#FEF2F2] border-[#F87171] text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]'
+                              ? 'bg-canvas border-line-strong text-ink-muted dark:bg-surface dark:text-ink-faint'
+                              : 'bg-danger-bg border-danger-line text-danger dark:bg-danger-bg dark:text-danger'
                       }`}
                     >
                       {translateInvoiceStatus(linkedInvoice.status, locale)}
@@ -963,14 +1050,14 @@ export function CashierView({
               </div>
 
               {!linkedInvoice ? (
-                <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#36504A] dark:bg-[#172927]">
+                <div className="rounded-xl border border-line bg-canvas p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between dark:border-line dark:bg-canvas">
                   <div>
-                    <p className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                    <p className="typo-body font-semibold text-ink dark:text-ink">
                       {singlePackage
                         ? translatePackageName(singlePackage.name, locale)
                         : tx('Single Physiotherapy Session', 'جلسة علاج طبيعي فردية')}
                     </p>
-                    <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                    <p className="typo-helper text-ink-muted dark:text-ink-muted">
                       {tx(
                         'Issue a single-session invoice so payment can be collected and receipted.',
                         'أصدر فاتورة للجلسة الفردية لتتمكن من تحصيل الدفعة وإصدار الإيصال.'
@@ -981,7 +1068,7 @@ export function CashierView({
                     <button
                       type="button"
                       onClick={handleCreateStandaloneInvoice}
-                      className="typo-btn typo-control inline-flex h-11 sm:h-10 items-center gap-2 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] shrink-0"
+                      className="typo-btn typo-control inline-flex h-11 sm:h-10 items-center gap-2 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover shrink-0"
                     >
                       <FilePlus2 className="h-4 w-4" />
                       <span>
@@ -1005,54 +1092,54 @@ export function CashierView({
                 <>
                   {/* Totals Summary Grid */}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-                    <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 dark:border-[#36504A] dark:bg-[#172927]">
-                      <p className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+                    <div className="rounded-lg border border-line bg-canvas p-3.5 dark:border-line dark:bg-canvas">
+                      <p className="typo-label text-ink-muted dark:text-ink-muted">
                         {tx('Original Subtotal', 'المجموع قبل الخصم')}
                       </p>
-                      <p className="mt-1 font-mono-data text-lg font-bold text-[#202B2A] dark:text-[#F2F7F4]">
+                      <p className="mt-1 font-mono-data text-lg font-bold text-ink dark:text-ink">
                         <span className="ltr-isolate">
                           {formatCurrencyAmount(originalSubtotal, invoiceCurrency, locale)}
                         </span>
                       </p>
                     </div>
-                    <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 dark:border-[#36504A] dark:bg-[#172927]">
-                      <p className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+                    <div className="rounded-lg border border-line bg-canvas p-3.5 dark:border-line dark:bg-canvas">
+                      <p className="typo-label text-ink-muted dark:text-ink-muted">
                         {tx('Manual Discount', 'الخصم اليدوي')}
                       </p>
-                      <p className="mt-1 font-mono-data text-lg font-bold text-[#92400E] dark:text-[#FCD34D]">
+                      <p className="mt-1 font-mono-data text-lg font-bold text-warning dark:text-warning">
                         <span className="ltr-isolate">
                           -{formatCurrencyAmount(linkedInvoice.discountAmount ?? 0, invoiceCurrency, locale)}
                         </span>
                       </p>
                       {linkedInvoice.discountReason && (
-                        <p className="typo-helper mt-0.5 truncate text-[#64748B] dark:text-[#B3C3BD]">
+                        <p className="typo-helper mt-0.5 truncate text-ink-muted dark:text-ink-muted">
                           {linkedInvoice.discountReason}
                         </p>
                       )}
                     </div>
-                    <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 dark:border-[#36504A] dark:bg-[#172927]">
-                      <p className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+                    <div className="rounded-lg border border-line bg-canvas p-3.5 dark:border-line dark:bg-canvas">
+                      <p className="typo-label text-ink-muted dark:text-ink-muted">
                         {tx('Final Total / Paid', 'الصافي / المدفوع')}
                       </p>
-                      <p className="mt-1 font-mono-data text-lg font-bold text-[#176B67] dark:text-[#75C5B4]">
+                      <p className="mt-1 font-mono-data text-lg font-bold text-accent-text dark:text-accent-text">
                         <span className="ltr-isolate">
                           {formatCurrencyAmount(linkedInvoice.totalAmount, invoiceCurrency, locale)}
                         </span>
                       </p>
-                      <p className="typo-helper font-mono-data ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+                      <p className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
                         {tx('Paid:', 'المدفوع:')}{' '}
                         {formatCurrencyAmount(linkedInvoice.paidAmount, invoiceCurrency, locale)}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 dark:border-[#36504A] dark:bg-[#172927]">
-                      <p className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+                    <div className="rounded-lg border border-line bg-canvas p-3.5 dark:border-line dark:bg-canvas">
+                      <p className="typo-label text-ink-muted dark:text-ink-muted">
                         {tx('Remaining Due', 'المتبقي المستحق')}
                       </p>
                       <p
                         className={`mt-1 font-mono-data text-lg font-bold ${
                           toCents(remainingDue) > 0
-                            ? 'text-[#991B1B] dark:text-[#FCA5A5]'
-                            : 'text-[#176B67] dark:text-[#75C5B4]'
+                            ? 'text-danger dark:text-danger'
+                            : 'text-accent-text dark:text-accent-text'
                         }`}
                       >
                         <span className="ltr-isolate">
@@ -1066,13 +1153,13 @@ export function CashierView({
                   {discountOpen && allowDiscount && onApplyDiscount && (
                     <form
                       onSubmit={(e) => void handleApplyDiscountSubmit(e)}
-                      className="rounded-xl border border-[#168C83]/40 bg-[#F7F9F7] p-4 space-y-3 dark:border-[#36504A] dark:bg-[#172927]"
+                      className="rounded-xl border border-primary/40 bg-canvas p-4 space-y-3 dark:border-line dark:bg-canvas"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                        <h4 className="typo-body font-semibold text-ink dark:text-ink">
                           {tx('Apply Manual Invoice Discount', 'تطبيق خصم يدوي على الفاتورة')}
                         </h4>
-                        <span className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                        <span className="typo-helper text-ink-muted dark:text-ink-muted">
                             {currentRole === 'owner'
                               ? tx('Owner: unlimited cap', 'المالك: صلاحية خصم غير محدودة')
                               : tx(
@@ -1083,21 +1170,21 @@ export function CashierView({
                       </div>
 
                       {discountError && (
-                        <p role="alert" className="typo-helper text-[#991B1B] dark:text-[#FCA5A5]">
+                        <p role="alert" className="typo-helper text-danger dark:text-danger">
                           {discountError}
                         </p>
                       )}
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
-                          <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                          <label className="typo-label block text-ink dark:text-ink">
                             {tx('Discount Type', 'نوع الخصم')}
                           </label>
                           <select
                             data-testid="discount-type-select"
                             value={discountType}
                             onChange={(e) => setDiscountType(e.target.value as 'fixed' | 'percent')}
-                            className="typo-control mt-1 h-9 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 dark:border-[#36504A] dark:bg-[#213633]"
+                            className="typo-control mt-1 h-9 w-full rounded-lg border border-line bg-white px-2.5 dark:border-line dark:bg-surface"
                           >
                             <option value="fixed">
                               {tx(`Fixed (${invoiceCurrency})`, `مبلغ ثابت (${invoiceCurrency})`)}
@@ -1108,7 +1195,7 @@ export function CashierView({
                           </select>
                         </div>
                         <div>
-                          <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                          <label className="typo-label block text-ink dark:text-ink">
                             {discountType === 'percent'
                               ? tx('Percent (0–100)', 'النسبة %')
                               : tx(`Amount (${invoiceCurrency})`, `قيمة الخصم (${invoiceCurrency})`)}
@@ -1124,11 +1211,11 @@ export function CashierView({
                               setDiscountValue(e.target.value);
                               setDiscountError(null);
                             }}
-                            className="typo-control mt-1 h-9 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data dark:border-[#36504A] dark:bg-[#213633]"
+                            className="typo-control mt-1 h-9 w-full rounded-lg border border-line bg-white px-2.5 font-mono-data dark:border-line dark:bg-surface"
                           />
                         </div>
                         <div>
-                          <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                          <label className="typo-label block text-ink dark:text-ink">
                             {tx('Mandatory Reason *', 'سبب الخصم (إلزامي) *')}
                           </label>
                           <input
@@ -1140,23 +1227,23 @@ export function CashierView({
                               setDiscountError(null);
                             }}
                             placeholder={tx('e.g. Loyalty / Medical Courtesy', 'مثال: خصم ولاء / متابعة')}
-                            className="typo-control mt-1 h-9 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 dark:border-[#36504A] dark:bg-[#213633]"
+                            className="typo-control mt-1 h-9 w-full rounded-lg border border-line bg-white px-2.5 dark:border-line dark:bg-surface"
                           />
                         </div>
                       </div>
 
                       {discountPreview && (
-                        <div className="typo-helper flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4EAE6] bg-white px-3 py-2 dark:border-[#36504A] dark:bg-[#213633]">
+                        <div className="typo-helper flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-white px-3 py-2 dark:border-line dark:bg-surface">
                           {discountPreview.valid ? (
                             <>
-                              <span className="text-[#176B67] dark:text-[#75C5B4]">
+                              <span className="text-accent-text dark:text-accent-text">
                                 {tx('Discount:', 'الخصم:')}{' '}
                                 <span className="font-mono-data ltr-isolate font-semibold">
                                   -{formatCurrencyAmount(discountPreview.discountAmount, invoiceCurrency, locale)}
                                 </span>{' '}
                                 ({discountPreview.effectivePercent}%)
                               </span>
-                              <span className="font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                              <span className="font-semibold text-ink dark:text-ink">
                                 {tx('New Final Total:', 'الإجمالي النهائي الجديد:')}{' '}
                                 <span className="font-mono-data ltr-isolate">
                                   {formatCurrencyAmount(discountPreview.finalTotal, invoiceCurrency, locale)}
@@ -1164,7 +1251,7 @@ export function CashierView({
                               </span>
                             </>
                           ) : (
-                            <span className="text-[#991B1B] dark:text-[#FCA5A5]">
+                            <span className="text-danger dark:text-danger">
                               {discountPreview.error}
                             </span>
                           )}
@@ -1175,7 +1262,7 @@ export function CashierView({
                         <button
                           type="button"
                           onClick={() => setDiscountOpen(false)}
-                          className="typo-btn typo-label h-9 rounded-lg border border-[#E4EAE6] px-3 dark:border-[#36504A]"
+                          className="typo-btn typo-label h-9 rounded-lg border border-line px-3 dark:border-line"
                         >
                           {tx('Cancel', 'إلغاء')}
                         </button>
@@ -1183,7 +1270,7 @@ export function CashierView({
                           type="submit"
                           data-testid="apply-discount-submit-btn"
                           disabled={applyingDiscount}
-                          className="typo-btn typo-label h-9 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] disabled:opacity-50"
+                          className="typo-btn typo-label h-9 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover disabled:opacity-50"
                         >
                           {applyingDiscount
                             ? tx('Applying...', 'جارٍ التطبيق...')
@@ -1197,17 +1284,17 @@ export function CashierView({
                   {toCents(remainingDue) > 0 && linkedInvoice.status !== 'Refunded' ? (
                     <form
                       onSubmit={(e) => void handleCollectSubmit(e)}
-                      className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-5 space-y-4 dark:border-[#36504A] dark:bg-[#172927]"
+                      className="rounded-xl border border-line bg-canvas p-5 space-y-4 dark:border-line dark:bg-canvas"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <h4 className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                          <h4 className="typo-body font-semibold text-ink dark:text-ink">
                             {tx(
                               'Collect Payment (Single or Multi-Method Split)',
                               'تحصيل الدفعة (طريقة واحدة أو دفع مقسم متعدد الوسائل)'
                             )}
                           </h4>
-                          <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                          <p className="typo-helper text-ink-muted dark:text-ink-muted">
                             {tx(
                               'Combine Cash, Card, InstaPay, or custom methods on one unified receipt.',
                               'اجمع بين النقدي والبطاقة وإنستاباي أو أي وسيلة معتمدة في إيصال واحد.'
@@ -1215,7 +1302,7 @@ export function CashierView({
                           </p>
                         </div>
                         {needsCashDrawer && activeEmployeeDrawer && (
-                          <span className="typo-helper font-mono-data text-[#176B67] dark:text-[#75C5B4]">
+                          <span className="typo-helper font-mono-data text-accent-text dark:text-accent-text">
                             {tx('Open Drawer:', 'الدرج المفتوح:')}{' '}
                             <span className="ltr-isolate">
                               {formatCurrencyAmount(
@@ -1229,7 +1316,7 @@ export function CashierView({
                       </div>
 
                       {needsCashDrawer && !activeEmployeeDrawer && (
-                        <div className="flex flex-col gap-2 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] p-3 text-[#92400E] sm:flex-row sm:items-center sm:justify-between dark:border-[#FCD34D]/40 dark:bg-[#382A13] dark:text-[#FCD34D]">
+                        <div className="flex flex-col gap-2 rounded-lg border border-warning-line bg-warning-bg p-3 text-warning sm:flex-row sm:items-center sm:justify-between dark:border-warning-line/40 dark:bg-warning-bg dark:text-warning">
                           <div className="flex items-center gap-2 typo-helper">
                             <Wallet className="h-4 w-4 shrink-0" />
                             <span>
@@ -1244,7 +1331,7 @@ export function CashierView({
                               type="button"
                               disabled={openingDrawer}
                               onClick={() => void handleOpenMyDrawer()}
-                              className="typo-btn h-9 rounded-lg bg-[#168C83] px-3 typo-label text-white hover:bg-[#176B67] shrink-0"
+                              className="typo-btn h-9 rounded-lg bg-primary px-3 typo-label text-white hover:bg-primary-hover shrink-0"
                             >
                               {openingDrawer
                                 ? tx('Opening...', 'جارٍ الفتح...')
@@ -1257,7 +1344,7 @@ export function CashierView({
                       {(submitError || payErrors.total || payErrors.custody || payErrors.allocations) && (
                         <div
                           role="alert"
-                          className="flex items-center gap-2 rounded-lg border border-[#F87171] bg-[#FEF2F2] px-3 py-2 typo-helper text-[#991B1B] dark:border-[#F87171]/40 dark:bg-[#3B1C1D] dark:text-[#FCA5A5]"
+                          className="flex items-center gap-2 rounded-lg border border-danger-line bg-danger-bg px-3 py-2 typo-helper text-danger dark:border-danger-line/40 dark:bg-danger-bg dark:text-danger"
                         >
                           <AlertTriangle className="h-4 w-4 shrink-0" />
                           <span>
@@ -1269,6 +1356,18 @@ export function CashierView({
                         </div>
                       )}
 
+                      {!allowCollect && (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-danger-line bg-danger-bg px-3 py-2 typo-helper text-danger dark:border-danger-line/40 dark:bg-danger-bg dark:text-danger"
+                        >
+                          {getPaymentErrorMessage('ERR_FORBIDDEN_PAYMENT', {
+                            locale,
+                            currency: invoiceCurrency,
+                          })}
+                        </div>
+                      )}
+
                       {/* Dynamic Split Allocation Rows */}
                       <div className="space-y-2.5">
                         {splitRows.map((row, idx) => {
@@ -1276,11 +1375,11 @@ export function CashierView({
                           return (
                             <div
                               key={row.rowKey}
-                              className="rounded-lg border border-[#E4EAE6] bg-white p-3 dark:border-[#36504A] dark:bg-[#213633]"
+                              className="rounded-lg border border-line bg-white p-3 dark:border-line dark:bg-surface"
                             >
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
                                 <div className="sm:col-span-6">
-                                  <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                                  <label className="typo-label block text-ink dark:text-ink">
                                     {tx(`Payment Method #${idx + 1}`, `وسيلة الدفع #${idx + 1}`)}
                                   </label>
                                   <select
@@ -1296,8 +1395,9 @@ export function CashierView({
                                         )
                                       );
                                       setPayErrors({});
+                                      setSubmitError(null);
                                     }}
-                                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-canvas px-3 text-ink dark:border-line dark:bg-canvas dark:text-ink"
                                   >
                                     {activeMethods.map((m) => (
                                       <option key={m.id} value={m.code}>
@@ -1311,7 +1411,7 @@ export function CashierView({
                                 </div>
 
                                 <div className="sm:col-span-4">
-                                  <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                                  <label className="typo-label block text-ink dark:text-ink">
                                     {tx(`Amount (${invoiceCurrency})`, `المبلغ (${invoiceCurrency})`)}
                                   </label>
                                   <input
@@ -1331,7 +1431,7 @@ export function CashierView({
                                       setPayErrors({});
                                       setSubmitError(null);
                                     }}
-                                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-canvas px-3 font-mono-data text-ink dark:border-line dark:bg-canvas dark:text-ink"
                                   />
                                 </div>
 
@@ -1341,7 +1441,7 @@ export function CashierView({
                                       type="button"
                                       onClick={() => removeSplitRow(row.rowKey)}
                                       aria-label={tx('Remove split payment row', 'إزالة صف الدفع')}
-                                      className="typo-btn inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#991B1B] hover:bg-[#FEF2F2] dark:border-[#36504A] dark:text-[#FCA5A5]"
+                                      className="typo-btn inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-danger hover:bg-danger-bg dark:border-line dark:text-danger"
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </button>
@@ -1349,12 +1449,12 @@ export function CashierView({
                                 </div>
                               </div>
                               {payErrors[`row_${idx}`] && (
-                                <p className="typo-helper mt-1 text-[#991B1B] dark:text-[#FCA5A5]">
+                                <p className="typo-helper mt-1 text-danger dark:text-danger">
                                   {payErrors[`row_${idx}`]}
                                 </p>
                               )}
                               {selectedCfg && (
-                                <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+                                <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
                                   {selectedCfg.isCash
                                     ? tx(
                                         'Cash Custody Impact: Increases active employee cash drawer.',
@@ -1375,20 +1475,20 @@ export function CashierView({
                             type="button"
                             data-testid="add-split-payment-row-btn"
                             onClick={addSplitRow}
-                            className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#168C83] bg-white px-3 text-[#168C83] hover:bg-[#E8F0E8] dark:bg-[#213633] dark:text-[#75C5B4]"
+                            className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-white px-3 text-primary hover:bg-success-bg dark:bg-surface dark:text-accent-text"
                           >
                             <Plus className="h-3.5 w-3.5" />
                             <span>{tx('Add Split Payment Method', 'إضافة وسيلة دفع أخرى (تقسيم)')}</span>
                           </button>
 
                           <div className="typo-helper flex flex-wrap items-center gap-4 font-mono-data">
-                            <span className="text-[#202B2A] dark:text-[#F2F7F4]">
+                            <span className="text-ink dark:text-ink">
                               {tx('Total Tendered:', 'إجمالي المدفوع:')}{' '}
                               <strong className="ltr-isolate">
                                 {formatCurrencyAmount(liveTotalTendered, invoiceCurrency, locale)}
                               </strong>
                             </span>
-                            <span className="text-[#176B67] dark:text-[#75C5B4]">
+                            <span className="text-accent-text dark:text-accent-text">
                               {tx('Custody Cash +:', 'إضافة للعهدة:')}{' '}
                               <strong className="ltr-isolate">
                                 {formatCurrencyAmount(liveCashPortion, invoiceCurrency, locale)}
@@ -1401,7 +1501,7 @@ export function CashierView({
                       <div>
                         <label
                           htmlFor="cashier-notes"
-                          className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                          className="typo-label block text-ink dark:text-ink"
                         >
                           {tx('Receipt Notes (Optional)', 'ملاحظات الإيصال (اختياري)')}
                         </label>
@@ -1414,7 +1514,7 @@ export function CashierView({
                             'Split or full settlement at cashier desk',
                             'دفعة مقسمة أو سداد كامل في الكاشير'
                           )}
-                          className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-ink dark:border-line dark:bg-surface dark:text-ink"
                         />
                       </div>
 
@@ -1422,8 +1522,8 @@ export function CashierView({
                         <button
                           type="submit"
                           data-testid="cashier-submit-payment-btn"
-                          disabled={submitting}
-                          className="typo-btn typo-control inline-flex h-11 sm:h-10 items-center gap-2 rounded-lg bg-[#168C83] px-5 text-white hover:bg-[#176B67] disabled:opacity-50"
+                          disabled={submitting || !allowCollect}
+                          className="typo-btn typo-control inline-flex h-11 sm:h-10 items-center gap-2 rounded-lg bg-primary px-5 text-white hover:bg-primary-hover disabled:opacity-50"
                         >
                           <CreditCard className="h-4 w-4" />
                           <span>
@@ -1438,7 +1538,7 @@ export function CashierView({
                       </div>
                     </form>
                   ) : (
-                    <div className="rounded-xl border border-[#A8BDA8] bg-[#E8F0E8]/60 p-4 flex items-center gap-2.5 text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+                    <div className="rounded-xl border border-line-strong bg-success-bg/60 p-4 flex items-center gap-2.5 text-accent-text dark:border-line dark:bg-success-bg dark:text-accent-text">
                       <CheckCircle2 className="h-5 w-5 shrink-0" />
                       <span className="typo-body font-medium">
                         {linkedInvoice.status === 'Refunded'
@@ -1457,13 +1557,13 @@ export function CashierView({
                   {/* Invoice Payment History */}
                   {invoiceTransactions.length > 0 && (
                     <div className="space-y-2 pt-2">
-                      <h4 className="typo-label font-semibold text-[#64748B] dark:text-[#B3C3BD]">
+                      <h4 className="typo-label font-semibold text-ink-muted dark:text-ink-muted">
                         {tx('Recorded Receipts for this Invoice', 'الإيصالات المسجلة لهذه الفاتورة')}
                       </h4>
-                      <div className="overflow-x-auto rounded-lg border border-[#E4EAE6] dark:border-[#36504A]">
+                      <div className="overflow-x-auto rounded-lg border border-line dark:border-line">
                         <table className="w-full border-collapse text-start">
                           <thead>
-                            <tr className="typo-label border-b border-[#E4EAE6] bg-[#F7F9F7] text-[#64748B] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#B3C3BD]">
+                            <tr className="typo-label border-b border-line bg-canvas text-ink-muted dark:border-line dark:bg-canvas dark:text-ink-muted">
                               <th className="py-2.5 px-3 text-start font-medium">
                                 {tx('Receipt #', 'رقم الإيصال')}
                               </th>
@@ -1483,27 +1583,27 @@ export function CashierView({
                               )}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#E4EAE6] dark:divide-[#36504A]">
+                          <tbody className="divide-y divide-line dark:divide-line">
                             {invoiceTransactions.map((item) => {
                               const txCurr: CurrencyCode = item.currency ?? invoiceCurrency;
                               return (
                                 <tr key={item.id} className="typo-helper">
-                                  <td className="py-2.5 px-3 font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                                  <td className="py-2.5 px-3 font-mono-data font-semibold text-ink dark:text-ink">
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="ltr-isolate">{item.receiptNumber}</span>
                                       {(item.reprintCount ?? 0) > 0 && (
-                                        <span className="rounded border border-[#FCD34D] bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-semibold text-[#92400E] dark:border-[#FCD34D]/40 dark:bg-[#382A13] dark:text-[#FCD34D]">
+                                        <span className="rounded border border-warning-line bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning dark:border-warning-line/40 dark:bg-warning-bg dark:text-warning">
                                           {tx(`Reprint #${item.reprintCount}`, `إعادة طباعة #${item.reprintCount}`)}
                                         </span>
                                       )}
                                     </div>
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                                  <td className="py-2.5 px-3 font-mono-data text-ink-muted dark:text-ink-muted">
                                     <span className="ltr-isolate">
                                       {item.date} · {item.timestamp}
                                     </span>
                                   </td>
-                                  <td className="py-2.5 px-3 text-[#202B2A] dark:text-[#F2F7F4]">
+                                  <td className="py-2.5 px-3 text-ink dark:text-ink">
                                     {item.type === 'Refund' && item.refundChannel === 'InstaPay'
                                       ? 'InstaPay'
                                       : item.allocations && item.allocations.length > 1
@@ -1517,8 +1617,8 @@ export function CashierView({
                                   <td
                                     className={`py-2.5 px-3 text-end font-mono-data font-semibold ${
                                       item.type === 'Refund'
-                                        ? 'text-[#991B1B] dark:text-[#FCA5A5]'
-                                        : 'text-[#176B67] dark:text-[#75C5B4]'
+                                        ? 'text-danger dark:text-danger'
+                                        : 'text-accent-text dark:text-accent-text'
                                     }`}
                                   >
                                     <span className="ltr-isolate">
@@ -1531,7 +1631,7 @@ export function CashierView({
                                       <button
                                         type="button"
                                         onClick={() => onPrintReceipt(item)}
-                                        className="typo-btn inline-flex h-8 items-center gap-1 rounded border border-[#E4EAE6] px-2 text-xs text-[#168C83] hover:border-[#168C83] dark:border-[#36504A] dark:text-[#75C5B4]"
+                                        className="typo-btn inline-flex h-8 items-center gap-1 rounded border border-line px-2 text-xs text-primary hover:border-primary dark:border-line dark:text-accent-text"
                                       >
                                         <Printer className="h-3 w-3" />
                                         <span>{tx('Print 80mm', 'طباعة')}</span>

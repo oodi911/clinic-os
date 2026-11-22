@@ -11,9 +11,9 @@ import type {
  */
 
 export const CONTROL_CLASSES = [
-  'typo-control w-full rounded-control border border-line bg-surface px-3 py-2',
-  'text-ink placeholder:text-ink-faint',
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-mint',
+  'typo-control min-h-10 w-full rounded-control border border-line bg-surface px-3 py-2 shadow-card',
+  'text-ink placeholder:text-ink-faint transition-colors',
+  'hover:border-line-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-teal/25',
   'disabled:cursor-not-allowed disabled:opacity-50',
 ].join(' ');
 

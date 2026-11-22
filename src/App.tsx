@@ -13,6 +13,7 @@ import {
   CashHandover,
   ClinicSettings,
   ClinicalProgressNote,
+  CollectionRequest,
   CurrencyCode,
   DensityMode,
   Invoice,
@@ -64,6 +65,8 @@ import {
   filterAppointments,
   findActiveOpenCustodyAccount,
   formatHourTime,
+  getPaymentErrorMessage,
+  resolveInvoiceCurrency,
 } from './utils/clinicLogic';
 import {
   addCurrency,
@@ -107,6 +110,7 @@ import {
 import { I18nProvider } from './i18n/I18nContext';
 import { AppLocale, SCREEN_TITLES_BY_LOCALE } from './i18n/translations';
 import { AuthGate } from './components/AuthGate';
+import { PhysioFullscreenLoader } from './components/ui/PhysioLoaders';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
 import { OverviewView } from './components/OverviewView';
@@ -197,6 +201,7 @@ export default function App() {
     []
   );
   const [handovers, setHandovers] = useState<CashHandover[]>([]);
+  const [collectionRequests, setCollectionRequests] = useState<CollectionRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [pendingOperations, setPendingOperations] = useState<
     PendingSyncOperation[]
@@ -225,11 +230,17 @@ export default function App() {
   const pendingOpsRef = useRef(pendingOperations);
   pendingOpsRef.current = pendingOperations;
   const processedFinancialKeysRef = useRef<Set<string>>(new Set());
+  const processedPaymentResultsRef = useRef<Map<string, PaymentTransaction>>(new Map());
   const syncInFlightRef = useRef(false);
   const reportingErrorRef = useRef(false);
 
   const currentUser = authSession?.user ?? null;
   const currentRole = currentUser?.role ?? 'therapist';
+  const canCollect = canCollectPayments(
+    currentRole,
+    clinicSettings.paymentPermissions,
+    currentUser?.id
+  );
 
   const captureTechnicalIssue = useCallback(
     (params: {
@@ -300,6 +311,7 @@ export default function App() {
           transactions: allowFinancial ? serverData.transactions : [],
           custodyAccounts: allowFinancial ? serverData.custodyAccounts : [],
           handovers: allowFinancial ? serverData.handovers : [],
+          collectionRequests: serverData.collectionRequests ?? [],
           technicalIssues: canAccessTechnicalMonitoring(role)
             ? serverData.technicalIssues
             : [],
@@ -322,6 +334,7 @@ export default function App() {
         }
         setCustodyAccounts(sanitized.custodyAccounts);
         setHandovers(sanitized.handovers);
+        setCollectionRequests(sanitized.collectionRequests);
         setAuditLogs(sanitized.auditLogs);
         setTechnicalIssues(sanitized.technicalIssues);
         if (sanitized.settings) {
@@ -456,6 +469,7 @@ export default function App() {
             : DEFAULT_PAYMENT_METHODS
         );
         setAuditLogs(snapshot.auditLogs);
+        setCollectionRequests(snapshot.collectionRequests ?? []);
         setPendingOperations(snapshot.pendingOperations);
         pendingOpsRef.current = snapshot.pendingOperations;
         setClinicSettings(snapshot.settings);
@@ -1966,7 +1980,7 @@ export default function App() {
   };
 
   const handleCreateInvoice = async (invoice: Invoice) => {
-    if (!canCreateInvoices(currentRole)) {
+    if (!canCreateInvoices(currentRole) || !canCollect) {
       return;
     }
     if (
@@ -1999,6 +2013,146 @@ export default function App() {
     );
   };
 
+  /**
+   * Therapist clinical closeout hand-off. Creates ONLY a collection request.
+   * No invoice, payment, refund or revenue record is created or modified.
+   * Runs through the existing outbox so it stays safe while offline.
+   */
+  const handleSubmitCollectionRequest = async (payload: {
+    sessionId: string;
+    amountDue: number;
+    note: string;
+  }): Promise<CollectionRequest | null> => {
+    if (currentRole !== 'therapist' || !currentUser?.therapistId) {
+      captureTechnicalIssue({
+        category: 'Auth',
+        severity: 'High',
+        module: 'handleSubmitCollectionRequest',
+        description: `Only an assigned therapist may submit a collection request (role ${currentRole})`,
+        errorCode: 'ERR_FORBIDDEN_ROLE',
+      });
+      throw new Error(
+        locale === 'ar'
+          ? 'فقط الأخصائي المعالج يمكنه إرسال طلب تحصيل.'
+          : 'Only the assigned therapist may submit a collection request.'
+      );
+    }
+
+    const session = sessions.find((item) => item.id === payload.sessionId);
+    if (
+      !session ||
+      session.status !== 'completed' ||
+      session.therapistId !== currentUser.therapistId
+    ) {
+      throw new Error(
+        locale === 'ar'
+          ? 'الجلسة غير مكتملة أو غير مسندة إليك.'
+          : 'Session is not completed or is not assigned to you.'
+      );
+    }
+    if (
+      collectionRequests.some(
+        (request) => request.sessionId === session.id && request.status === 'pending'
+      )
+    ) {
+      throw new Error(
+        locale === 'ar'
+          ? 'يوجد طلب تحصيل قيد الانتظار لهذه الجلسة بالفعل.'
+          : 'A collection request is already pending for this session.'
+      );
+    }
+
+    const amountDue = Math.round((Number(payload.amountDue) + Number.EPSILON) * 100) / 100;
+    if (!Number.isFinite(amountDue) || amountDue <= 0) {
+      throw new Error(
+        locale === 'ar' ? 'مبلغ التحصيل غير صالح.' : 'Invalid collection amount.'
+      );
+    }
+    const note = payload.note.trim();
+    if (note.length < 3 || note.length > 500) {
+      throw new Error(
+        locale === 'ar'
+          ? 'الملاحظة يجب أن تكون بين 3 و500 حرف.'
+          : 'Note must be between 3 and 500 characters.'
+      );
+    }
+
+    const request: CollectionRequest = {
+      id: `cr-${crypto.randomUUID()}`,
+      sessionId: session.id,
+      patientId: session.patientId,
+      therapistId: session.therapistId,
+      amountDue,
+      note,
+      status: 'pending',
+      requestedByName: currentUser.displayName,
+      requestedAt: new Date().toISOString(),
+      deviceId: deviceIdRef.current,
+    };
+
+    const outcomes = await recordAuditAndOutbox(
+      {
+        actor: currentUser.displayName,
+        entityType: 'collection_request',
+        entityId: request.id,
+        action: 'create',
+        summary: `Therapist submitted collection request ${amountDue.toFixed(2)} for session ${session.id.slice(0, 12)}`,
+        result: 'Success',
+      },
+      [
+        {
+          entityType: 'collection_request',
+          entityId: request.id,
+          operationType: 'create',
+          payload: { request },
+          idempotencyKey: `cr:${request.id}`,
+        },
+      ]
+    );
+    const rejected = outcomes.find((outcome) => outcome.status === 'rejected');
+    if (rejected) {
+      throw new Error(
+        ('error' in rejected ? rejected.error : null) ||
+          (locale === 'ar' ? 'تم رفض طلب التحصيل.' : 'Collection request was rejected.')
+      );
+    }
+
+    setCollectionRequests((prev) => [request, ...prev]);
+    await putEntityRecord(STORES.COLLECTION_REQUESTS, request).catch(() => {});
+    return request;
+  };
+
+  const handleCancelCollectionRequest = async (requestId: string): Promise<void> => {
+    if (!canCollect || !currentUser) return;
+    const res = await fetch(
+      `/api/collection-requests/${encodeURIComponent(requestId)}/cancel`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-device-id': deviceIdRef.current,
+        },
+        body: JSON.stringify({ deviceId: deviceIdRef.current }),
+      }
+    );
+    const data = (await res.json()) as {
+      ok?: boolean;
+      request?: CollectionRequest;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.request) {
+      throw new Error(
+        data.error ||
+          (locale === 'ar' ? 'تعذر إلغاء طلب التحصيل.' : 'Could not cancel the collection request.')
+      );
+    }
+    setCollectionRequests((prev) =>
+      prev.map((item) => (item.id === requestId ? data.request! : item))
+    );
+    await putEntityRecord(STORES.COLLECTION_REQUESTS, data.request).catch(() => {});
+  };
+
   const handleApplyDiscount = async (payload: {
     invoiceId: string;
     discountType: 'fixed' | 'percent';
@@ -2007,7 +2161,7 @@ export default function App() {
   }): Promise<Invoice | null> => {
     const policy = clinicSettings.discountPolicy;
     const allowed =
-      canCollectPayments(currentRole) &&
+      canCollect &&
       (policy?.allowCashierDiscount !== false || currentRole === 'owner');
     if (!allowed || !currentUser) {
       captureTechnicalIssue({
@@ -2163,6 +2317,19 @@ export default function App() {
     return updatedInv;
   };
 
+  const resolveReplayedPayment = (idemKey: string): PaymentTransaction | null => {
+    if (!processedFinancialKeysRef.current.has(idemKey)) return null;
+    const replayed =
+      processedPaymentResultsRef.current.get(idemKey) ??
+      transactions.find((tx) => tx.idempotencyKey === idemKey) ??
+      null;
+    if (replayed) {
+      processedPaymentResultsRef.current.set(idemKey, replayed);
+      setReceiptModalTx(replayed);
+    }
+    return replayed;
+  };
+
   const handleRecordSplitPayment = async (payload: {
     invoiceId: string;
     patientId: string;
@@ -2170,7 +2337,7 @@ export default function App() {
     notes: string;
     idempotencyKey?: string;
   }): Promise<PaymentTransaction | null> => {
-    if (!canCollectPayments(currentRole) || !currentUser) {
+    if (!canCollect || !currentUser) {
       captureTechnicalIssue({
         category: 'Auth',
         severity: 'High',
@@ -2194,7 +2361,7 @@ export default function App() {
       );
     }
 
-    const invoiceCurrency: CurrencyCode = targetInvoice.currency ?? 'USD';
+    const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(targetInvoice);
     const remainingCents =
       toCents(targetInvoice.totalAmount) - toCents(targetInvoice.paidAmount);
     const totalAllocCents = payload.allocations.reduce(
@@ -2211,9 +2378,8 @@ export default function App() {
 
     const idemKey =
       payload.idempotencyKey ?? createEntityId(`idem-split-${payload.invoiceId}`);
-    if (processedFinancialKeysRef.current.has(idemKey)) {
-      return null;
-    }
+    const replayed = resolveReplayedPayment(idemKey);
+    if (replayed) return replayed;
 
     const shouldTryServer = typeof navigator === 'undefined' || navigator.onLine;
     if (shouldTryServer) {
@@ -2244,16 +2410,13 @@ export default function App() {
         };
         if (!res.ok || !data.ok || !data.transaction || !data.invoice) {
           const errCode = data.errorCode || 'ERR_PAYMENT_REJECTED';
-          const readable =
-            errCode === 'ERR_NO_OPEN_CUSTODY_DRAWER'
-              ? locale === 'ar'
-                ? `يجب فتح درج عهدة نقدية بعملة ${invoiceCurrency} للموظف قبل تحصيل الدفع النقدي.`
-                : `Open a Cash Custody drawer in ${invoiceCurrency} for your account before collecting Cash.`
-              : data.error || errCode;
-          throw new Error(readable);
+          throw new Error(
+            getPaymentErrorMessage(errCode, { locale, currency: invoiceCurrency })
+          );
         }
 
         processedFinancialKeysRef.current.add(idemKey);
+        processedPaymentResultsRef.current.set(idemKey, data.transaction);
         await atomicFinancialCommit({
           payments: [data.transaction],
           invoices: [data.invoice],
@@ -2391,6 +2554,7 @@ export default function App() {
     });
 
     processedFinancialKeysRef.current.add(idemKey);
+    processedPaymentResultsRef.current.set(idemKey, newTx);
     setTransactions((prev) => [newTx, ...prev]);
     setInvoices((prev) =>
       prev.map((inv) => (inv.id === nextInvoice.id ? nextInvoice : inv))
@@ -2419,7 +2583,7 @@ export default function App() {
     notes: string;
     idempotencyKey?: string;
   }): Promise<PaymentTransaction | null> => {
-    if (!canCollectPayments(currentRole) || !currentUser) {
+    if (!canCollect || !currentUser) {
       captureTechnicalIssue({
         category: 'Auth',
         severity: 'High',
@@ -2443,7 +2607,7 @@ export default function App() {
       );
     }
 
-    const invoiceCurrency: CurrencyCode = targetInvoice.currency ?? 'USD';
+    const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(targetInvoice);
     const amountCents = toCents(payload.amount);
     const remainingCents =
       toCents(targetInvoice.totalAmount) - toCents(targetInvoice.paidAmount);
@@ -2457,9 +2621,8 @@ export default function App() {
 
     const idemKey =
       payload.idempotencyKey ?? createEntityId(`idem-pay-${payload.invoiceId}`);
-    if (processedFinancialKeysRef.current.has(idemKey)) {
-      return null;
-    }
+    const replayed = resolveReplayedPayment(idemKey);
+    if (replayed) return replayed;
 
     const shouldTryServer = typeof navigator === 'undefined' || navigator.onLine;
     if (shouldTryServer) {
@@ -2493,16 +2656,13 @@ export default function App() {
 
         if (!res.ok || !data.ok || !data.transaction || !data.invoice) {
           const errCode = data.errorCode || 'ERR_PAYMENT_REJECTED';
-          const readable =
-            errCode === 'ERR_NO_OPEN_CUSTODY_DRAWER'
-              ? locale === 'ar'
-                ? `يجب فتح درج عهدة نقدية بعملة ${invoiceCurrency} للموظف قبل تحصيل الدفع النقدي.`
-                : `Open a Cash Custody drawer in ${invoiceCurrency} for your account before collecting Cash.`
-              : data.error || errCode;
-          throw new Error(readable);
+          throw new Error(
+            getPaymentErrorMessage(errCode, { locale, currency: invoiceCurrency })
+          );
         }
 
         processedFinancialKeysRef.current.add(idemKey);
+        processedPaymentResultsRef.current.set(idemKey, data.transaction);
         await atomicFinancialCommit({
           payments: [data.transaction],
           invoices: [data.invoice],
@@ -2624,6 +2784,7 @@ export default function App() {
     });
 
     processedFinancialKeysRef.current.add(idemKey);
+    processedPaymentResultsRef.current.set(idemKey, newTx);
     setTransactions((prev) => [newTx, ...prev]);
     setInvoices((prev) =>
       prev.map((inv) => (inv.id === nextInvoice.id ? nextInvoice : inv))
@@ -2752,6 +2913,7 @@ export default function App() {
         }
 
         processedFinancialKeysRef.current.add(idemKey);
+        processedPaymentResultsRef.current.set(idemKey, data.transaction);
         await atomicFinancialCommit({
           payments: [data.transaction],
           invoices: [data.invoice],
@@ -2820,7 +2982,7 @@ export default function App() {
     }
 
     // Offline atomic IDB refund commit path
-    const invoiceCurrency: CurrencyCode = targetInvoice.currency ?? 'USD';
+    const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(targetInvoice);
     const actorEmployeeId = currentUser.employeeId || 'emp-1';
     let updatedCustody: CashCustodyAccount | undefined;
     if (payload.refundChannel === 'Cash') {
@@ -2933,6 +3095,7 @@ export default function App() {
     });
 
     processedFinancialKeysRef.current.add(idemKey);
+    processedPaymentResultsRef.current.set(idemKey, newTx);
     setTransactions((prev) => [newTx, ...prev]);
     setInvoices((prev) =>
       prev.map((inv) => (inv.id === nextInvoice.id ? nextInvoice : inv))
@@ -3420,12 +3583,12 @@ export default function App() {
   // Fail-closed local crypto/IDB protection notice
   if (persistenceError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F9F7] p-6 text-[#202B2A] dark:bg-[#172927] dark:text-[#F2F7F4]">
+      <div className="flex min-h-screen items-center justify-center bg-canvas p-6 text-ink dark:bg-canvas dark:text-ink">
         <div
           role="alert"
-          className="max-w-lg rounded-2xl border border-[#FCA5A5] bg-white p-6 shadow-md space-y-3 dark:border-[#F87171]/40 dark:bg-[#213633]"
+          className="glass-panel-strong max-w-lg rounded-2xl border border-danger-line bg-white p-6 shadow-md space-y-3 dark:border-danger-line/40 dark:bg-surface"
         >
-          <div className="flex items-center gap-2.5 text-[#991B1B] dark:text-[#FCA5A5]">
+          <div className="flex items-center gap-2.5 text-danger dark:text-danger">
             <ShieldAlert className="h-6 w-6 shrink-0" />
             <h1 className="typo-section-title">
               {locale === 'ar'
@@ -3433,10 +3596,10 @@ export default function App() {
                 : 'Fail-Closed Encrypted Storage Error'}
             </h1>
           </div>
-          <p className="typo-body text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="typo-body text-ink-muted dark:text-ink-muted">
             {persistenceError.message}
           </p>
-          <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="typo-helper text-ink-muted dark:text-ink-muted">
             {locale === 'ar'
               ? 'يرجى التحقق من سياق التصفح الآمن (Web Crypto HTTPS/localhost) وعدم تعطيل IndexedDB.'
               : 'Clinic OS refuses to store unencrypted PHI or financial data. Ensure Web Crypto & IndexedDB are available.'}
@@ -3447,15 +3610,7 @@ export default function App() {
   }
 
   if (!isHydrated || !authChecked) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F9F7] text-[#202B2A] dark:bg-[#172927] dark:text-[#F2F7F4]">
-        <div className="rounded-xl border border-[#E4EAE6] bg-white px-6 py-4 typo-control shadow-xs dark:border-[#36504A] dark:bg-[#213633]">
-          {locale === 'ar'
-            ? 'جارٍ التحقق من الجلسة وتحميل قاعدة بيانات Clinic OS المشفرة...'
-            : 'Verifying staff session and loading encrypted Clinic OS database...'}
-        </div>
-      </div>
-    );
+    return <PhysioFullscreenLoader locale={locale} />;
   }
 
   // Real Password-Verified Authentication Gate
@@ -3500,7 +3655,7 @@ export default function App() {
 
   return (
     <I18nProvider locale={locale} setLocale={setLocale}>
-      <div className="flex min-h-screen bg-canvas text-ink">
+      <div className="app-shell flex text-ink">
         <Sidebar
           activeScreen={activeScreen}
           onSelectScreen={handleSelectScreen}
@@ -3511,7 +3666,7 @@ export default function App() {
           waitingCount={summary.waitingCount}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
           <TopHeader
             searchQuery={searchQuery}
             onChangeSearch={setSearchQuery}
@@ -3538,7 +3693,7 @@ export default function App() {
             onOpenSyncDrawer={() => setSyncDrawerOpen(true)}
           />
 
-          <main className="min-w-0 flex-1 p-4 lg:p-6">
+          <main className="app-main min-w-0 flex-1 p-4 lg:p-6">
             <div className="mx-auto w-full max-w-[1600px] space-y-5">
             {/* Multi-device Conflict Banner */}
             {conflictCount > 0 && (
@@ -3557,7 +3712,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSyncDrawerOpen(true)}
-                  className="typo-btn typo-control h-8 rounded-control bg-danger px-3 text-white hover:bg-danger/90 self-start sm:self-auto dark:bg-[#991B1B]"
+                  className="typo-btn typo-control h-8 rounded-control bg-danger px-3 text-white hover:bg-danger/90 self-start sm:self-auto dark:bg-danger"
                 >
                   {locale === 'ar' ? 'حل التعارض' : 'Resolve Conflict'}
                 </button>
@@ -3666,7 +3821,9 @@ export default function App() {
                   onOpenSessionWorkspace={handleOpenSessionWorkspace}
                   canManageFlow={canManageAppointmentFlow(currentRole)}
                   canOpenCashier={canAccessCashier(currentRole)}
+                  collectionRequests={collectionRequests}
                   onOpenCashier={handleOpenCashier}
+                  onCancelCollectionRequest={handleCancelCollectionRequest}
                   onUpdateTherapistStatus={handleUpdateTherapistStatus}
                   onClearFilters={() => {
                     setStatusFilter('all');
@@ -3727,6 +3884,7 @@ export default function App() {
 
             {activeScreen === 'sessions' && (
               <TreatmentSessionsView
+                currentRole={currentRole}
                 sessions={sessions}
                 selectedSessionId={selectedSessionId}
                 onSelectSession={setSelectedSessionId}
@@ -3739,6 +3897,8 @@ export default function App() {
                 onUpdateSession={handleUpdateSession}
                 canOpenCashier={canAccessCashier(currentRole)}
                 onOpenCashier={handleOpenCashier}
+                collectionRequests={collectionRequests}
+                onSubmitCollectionRequest={handleSubmitCollectionRequest}
               />
             )}
 
@@ -3747,6 +3907,7 @@ export default function App() {
                 <CashierView
                   currentRole={currentRole}
                   currentUserEmployeeId={currentUser.employeeId}
+                  canCollect={canCollect}
                   sessions={sessions}
                   patients={patients}
                   therapists={therapists}
@@ -3790,6 +3951,7 @@ export default function App() {
                 <FinancialsView
                   currentRole={currentRole}
                   currentUserEmployeeId={currentUser.employeeId}
+                  canCollect={canCollect}
                   invoices={invoices}
                   transactions={transactions}
                   packages={EGP_TREATMENT_PACKAGES}

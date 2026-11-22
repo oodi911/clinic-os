@@ -131,8 +131,17 @@ export interface ClinicSettings {
   enableLifestyleIntake?: boolean;
   discountPolicy?: DiscountPolicy;
   printerConfig?: PrinterConfig;
+  paymentPermissions?: PaymentPermissionState;
   updatedAt: string;
   updatedBy: string;
+}
+
+/**
+ * Explicit collection-rights grant. Owners and receptionists are implicit;
+ * Admins are only permitted when their user id appears in this list.
+ */
+export interface PaymentPermissionState {
+  adminPaymentCollectorUserIds: string[];
 }
 
 export interface PaymentMethodConfig {
@@ -391,6 +400,28 @@ export interface PaymentTransaction {
   authorizedByName?: string;
 }
 
+/**
+ * A clinical-to-reception hand-off note. It is NOT a financial instrument:
+ * it never creates an invoice, never counts as revenue, and cannot settle a payment.
+ */
+export type CollectionRequestStatus = 'pending' | 'fulfilled' | 'cancelled';
+
+export interface CollectionRequest {
+  id: string;
+  sessionId: string;
+  patientId: string;
+  therapistId: string;
+  amountDue: number;
+  note: string;
+  status: CollectionRequestStatus;
+  requestedByName: string;
+  requestedAt: string;
+  deviceId?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  linkedPaymentId?: string;
+}
+
 export interface ClinicEmployee {
   id: string;
   name: string;
@@ -459,6 +490,7 @@ export type AuditEntityType =
   | 'printer'
   | 'cash_custody'
   | 'cash_handover'
+  | 'collection_request'
   | 'sync'
   | 'auth'
   | 'rbac'
@@ -510,6 +542,7 @@ export type SyncEntityType =
   | 'payment_method'
   | 'cash_custody'
   | 'cash_handover'
+  | 'collection_request'
   | 'clinic_settings';
 
 export interface PatientRegistrationPayload {

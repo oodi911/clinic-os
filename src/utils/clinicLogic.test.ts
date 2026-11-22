@@ -713,4 +713,20 @@ test('admin role permissions bridge operations without crossing Super Admin boun
   assert.equal(canManageSuperAdminBillingSettings('owner'), true);
 });
 
+test('canCollectPayments fails closed for Admin unless explicitly granted per user', () => {
+  const granted = { adminPaymentCollectorUserIds: ['admin-1'] };
 
+  assert.equal(canCollectPayments('owner'), true);
+  assert.equal(canCollectPayments('receptionist'), true);
+  assert.equal(canCollectPayments('therapist'), false);
+
+  // Admin never inherits collection rights from role membership alone.
+  assert.equal(canCollectPayments('admin'), false);
+  assert.equal(canCollectPayments('admin', granted), false);
+  assert.equal(canCollectPayments('admin', granted, 'admin-2'), false);
+  assert.equal(canCollectPayments('admin', granted, 'admin-1'), true);
+  assert.equal(
+    canCollectPayments('admin', { adminPaymentCollectorUserIds: [] }, 'admin-1'),
+    false
+  );
+});

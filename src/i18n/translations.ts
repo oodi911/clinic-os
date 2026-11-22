@@ -265,10 +265,12 @@ export function translatePaymentMethod(
   method: PaymentMethod | string,
   locale: AppLocale
 ): string {
-  if (locale === 'en') return method;
+  if (locale === 'en') {
+    return method === 'Card' ? 'Card / POS' : method;
+  }
   const map: Record<string, string> = {
     Cash: 'نقدي',
-    Card: 'بطاقة',
+    Card: 'بطاقة بنكية',
     'Bank Transfer': 'تحويل بنكي',
     Insurance: 'تأمين طبي',
     InstaPay: 'إنستاباي',
@@ -471,6 +473,7 @@ export function translateSyncEntityAction(
     payment_method: 'طريقة دفع',
     cash_custody: 'عهدة نقدية',
     cash_handover: 'تسليم نقدي',
+    collection_request: 'طلب تحصيل',
     clinic_settings: 'إعدادات العيادة',
   };
   const ops: Record<SyncOperationType, string> = {

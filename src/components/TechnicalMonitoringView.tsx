@@ -18,6 +18,7 @@ import {
   TechnicalIssueStatus,
 } from '../types/clinic';
 import { useI18n } from '../i18n/I18nContext';
+import { PhysioButtonLoader } from './ui/PhysioLoaders';
 import { getIndexedDbHealth } from '../db/indexedDb';
 import { getActiveAccountId, getAccountKeyId } from '../db/accountContext';
 import { getWebCryptoHealthStatus } from '../security/localCrypto';
@@ -173,12 +174,12 @@ export function TechnicalMonitoringView({
     <div className="space-y-6" data-testid="technical-monitoring-view">
       {/* Live Runtime Health Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-[#E4EAE6] bg-white p-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-xl border border-line bg-white p-4 dark:border-line dark:bg-surface">
           <div className="flex items-center justify-between">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-label text-ink-muted dark:text-ink-muted">
               {isAr ? 'خادم SQLite & API' : 'Express API & SQLite WAL'}
             </span>
-            <Database className="h-4 w-4 text-[#168C83]" />
+            <Database className="h-4 w-4 text-primary" />
           </div>
           <p className="mt-2 typo-section-title">
             {health.apiOk && health.sqliteOk
@@ -189,17 +190,17 @@ export function TechnicalMonitoringView({
                 ? 'غير متصل'
                 : 'Degraded / Offline'}
           </p>
-          <p className="mt-1 typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="mt-1 typo-helper text-ink-muted dark:text-ink-muted">
             {isAr ? 'آخر فحص:' : 'Checked:'} {health.checkedAt || '—'}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#E4EAE6] bg-white p-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-xl border border-line bg-white p-4 dark:border-line dark:bg-surface">
           <div className="flex items-center justify-between">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-label text-ink-muted dark:text-ink-muted">
               {isAr ? 'IndexedDB والتشفير' : 'IndexedDB & AES-GCM Crypto'}
             </span>
-            <ShieldCheck className="h-4 w-4 text-[#168C83]" />
+            <ShieldCheck className="h-4 w-4 text-primary" />
           </div>
           <p className="mt-2 typo-section-title">
             {health.idbOk && health.cryptoOk
@@ -210,57 +211,61 @@ export function TechnicalMonitoringView({
                 ? 'تنبيه أمني'
                 : 'Integrity Warning'}
           </p>
-          <p className="mt-1 typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="mt-1 typo-helper text-ink-muted dark:text-ink-muted">
             Web Crypto AES-256-GCM • PWA SW: {health.swRegistered ? 'Active' : 'Standard'}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#E4EAE6] bg-white p-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-xl border border-line bg-white p-4 dark:border-line dark:bg-surface">
           <div className="flex items-center justify-between">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-label text-ink-muted dark:text-ink-muted">
               {isAr ? 'حالة المزامنة والشبكة' : 'Sync Outbox & Connectivity'}
             </span>
-            <Wifi className="h-4 w-4 text-[#168C83]" />
+            <Wifi className="h-4 w-4 text-primary" />
           </div>
           <p className="mt-2 typo-section-title">
             {isOnline ? (isAr ? 'متصل' : 'Online') : isAr ? 'غير متصل' : 'Offline'} (
             {connectivityStatus})
           </p>
-          <p className="mt-1 font-mono-data typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="mt-1 font-mono-data typo-helper text-ink-muted dark:text-ink-muted">
             Pending: {pendingCount} • Conflicts: {conflictCount}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#E4EAE6] bg-white p-4 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-xl border border-line bg-white p-4 dark:border-line dark:bg-surface">
           <div className="flex items-center justify-between">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-label text-ink-muted dark:text-ink-muted">
               {isAr ? 'البلاغات التقنية المفتوحة' : 'Active Technical Issues'}
             </span>
-            <AlertTriangle className="h-4 w-4 text-[#D97706]" />
+            <AlertTriangle className="h-4 w-4 text-warning" />
           </div>
           <p className="mt-2 font-mono-data typo-kpi">{openIssueCount}</p>
           <button
             type="button"
             disabled={checkingHealth}
             onClick={() => void runHealthDiagnostics()}
-            className="mt-1 inline-flex items-center gap-1 typo-helper text-[#168C83] hover:underline"
+            className="mt-1 inline-flex items-center gap-1 typo-helper text-primary hover:underline"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${checkingHealth ? 'animate-spin' : ''}`} />
+            {checkingHealth ? (
+              <PhysioButtonLoader />
+            ) : (
+              <RefreshCw className="h-4 w-4" />
+            )}
             <span>{isAr ? 'تحديث الفحص الحي' : 'Run live diagnostics'}</span>
           </button>
         </div>
       </div>
 
       {/* Filters & Redacted Telemetry Log */}
-      <div className="rounded-2xl border border-[#E4EAE6] bg-white p-5 space-y-4 dark:border-[#36504A] dark:bg-[#213633]">
+      <div className="rounded-2xl border border-line bg-white p-5 space-y-4 dark:border-line dark:bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Activity className="h-5 w-5 text-[#168C83]" />
+            <Activity className="h-5 w-5 text-primary" />
             <div>
               <h2 className="typo-section-title">
                 {isAr ? 'سجل الأعطال التقنية والمعالجة' : 'Runtime & Persistence Issue Tracker'}
               </h2>
-              <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper text-ink-muted dark:text-ink-muted">
                 {isAr
                   ? 'مجهول الهوية تلقائياً — لا يتم تخزين بيانات مرضى أو رموز سرية'
                   : 'Automatically scrubbed of PHI, credentials, tokens, and image payloads'}
@@ -270,13 +275,13 @@ export function TechnicalMonitoringView({
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <Search className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-ink-muted" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={isAr ? 'بحث في الوصف أو الكود...' : 'Search description or code...'}
-                className="h-10 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] ps-9 pe-3 typo-label dark:border-[#36504A] dark:bg-[#172927]"
+                className="h-10 rounded-lg border border-line bg-canvas ps-9 pe-3 typo-label dark:border-line dark:bg-canvas"
               />
             </div>
 
@@ -286,7 +291,7 @@ export function TechnicalMonitoringView({
                 setCategoryFilter(e.target.value as TechnicalIssueCategory | 'all')
               }
               aria-label={isAr ? 'تصفية حسب الفئة' : 'Filter by category'}
-              className="h-10 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-2.5 typo-label dark:border-[#36504A] dark:bg-[#172927]"
+              className="h-10 rounded-lg border border-line bg-canvas px-2.5 typo-label dark:border-line dark:bg-canvas"
             >
               <option value="all">{isAr ? 'كل الفئات' : 'All Categories'}</option>
               <option value="Runtime">Runtime</option>
@@ -304,7 +309,7 @@ export function TechnicalMonitoringView({
                 setSeverityFilter(e.target.value as TechnicalIssueSeverity | 'all')
               }
               aria-label={isAr ? 'تصفية حسب الخطورة' : 'Filter by severity'}
-              className="h-10 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-2.5 typo-label dark:border-[#36504A] dark:bg-[#172927]"
+              className="h-10 rounded-lg border border-line bg-canvas px-2.5 typo-label dark:border-line dark:bg-canvas"
             >
               <option value="all">{isAr ? 'كل المستويات' : 'All Severities'}</option>
               <option value="Critical">Critical</option>
@@ -319,7 +324,7 @@ export function TechnicalMonitoringView({
                 setStatusFilter(e.target.value as TechnicalIssueStatus | 'all')
               }
               aria-label={isAr ? 'تصفية حسب الحالة' : 'Filter by status'}
-              className="h-10 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-2.5 typo-label dark:border-[#36504A] dark:bg-[#172927]"
+              className="h-10 rounded-lg border border-line bg-canvas px-2.5 typo-label dark:border-line dark:bg-canvas"
             >
               <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
               <option value="Open">Open</option>
@@ -331,8 +336,8 @@ export function TechnicalMonitoringView({
         </div>
 
         {filteredIssues.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#E4EAE6] py-10 text-center dark:border-[#36504A]">
-            <CheckCircle2 className="h-8 w-8 text-[#168C83]" />
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line py-10 text-center dark:border-line">
+            <CheckCircle2 className="h-8 w-8 text-primary" />
             <p className="mt-2 typo-control font-medium">
               {isAr
                 ? 'لا توجد أعطال تقنية مطابقة للتصفية الحالية'
@@ -344,7 +349,7 @@ export function TechnicalMonitoringView({
             {filteredIssues.map((issue) => (
               <div
                 key={issue.id}
-                className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 dark:border-[#36504A] dark:bg-[#172927]"
+                className="rounded-xl border border-line bg-canvas p-4 dark:border-line dark:bg-canvas"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
@@ -352,29 +357,29 @@ export function TechnicalMonitoringView({
                       <span
                         className={`rounded px-2 py-0.5 text-xs font-semibold ${
                           issue.severity === 'Critical' || issue.severity === 'High'
-                            ? 'bg-[#FEE2E2] text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]'
-                            : 'bg-[#FEF3C7] text-[#92400E] dark:bg-[#422006] dark:text-[#FCD34D]'
+                            ? 'bg-danger-bg text-danger dark:bg-danger-bg dark:text-danger'
+                            : 'bg-warning-bg text-warning dark:bg-warning-bg dark:text-warning'
                         }`}
                       >
                         {issue.severity}
                       </span>
-                      <span className="rounded bg-[#E6F4F2] px-2 py-0.5 text-xs font-medium text-[#176B67] dark:bg-[#168C83]/20 dark:text-[#75C5B4]">
+                      <span className="rounded bg-primary/12 px-2 py-0.5 text-xs font-medium text-accent-text dark:bg-primary/20 dark:text-accent-text">
                         {issue.category}
                       </span>
-                      <span className="font-mono-data ltr-isolate typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                      <span className="font-mono-data ltr-isolate typo-helper text-ink-muted dark:text-ink-muted">
                         {issue.errorCode}
                       </span>
-                      <span className="font-mono-data ltr-isolate typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                      <span className="font-mono-data ltr-isolate typo-helper text-ink-muted dark:text-ink-muted">
                         {issue.timestamp.slice(0, 19).replace('T', ' ')}
                       </span>
                     </div>
                     <p className="typo-control font-medium">{issue.description}</p>
-                    <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                    <p className="typo-helper text-ink-muted dark:text-ink-muted">
                       {isAr ? 'الوحدة:' : 'Module:'} {issue.module} •{' '}
                       {isAr ? 'المسؤول:' : 'Assignee:'} {issue.assignee}
                     </p>
                     {issue.resolutionNotes && (
-                      <p className="typo-helper text-[#168C83]">
+                      <p className="typo-helper text-primary">
                         {isAr ? 'ملاحظات الحل:' : 'Resolution:'} {issue.resolutionNotes}
                       </p>
                     )}
@@ -384,10 +389,10 @@ export function TechnicalMonitoringView({
                     <span
                       className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
                         issue.status === 'Resolved' || issue.status === 'Closed'
-                          ? 'bg-[#DCFCE7] text-[#166534] dark:bg-[#14532D] dark:text-[#86EFAC]'
+                          ? 'bg-success-bg text-success dark:bg-success-bg dark:text-success'
                           : issue.status === 'Investigating'
-                            ? 'bg-[#DBEAFE] text-[#1E40AF] dark:bg-[#1E3A8A] dark:text-[#93C5FD]'
-                            : 'bg-[#FEE2E2] text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]'
+                            ? 'bg-info-bg text-info dark:bg-info-bg dark:text-info'
+                            : 'bg-danger-bg text-danger dark:bg-danger-bg dark:text-danger'
                       }`}
                     >
                       {issue.status}
@@ -395,7 +400,7 @@ export function TechnicalMonitoringView({
                     <button
                       type="button"
                       onClick={() => startEdit(issue)}
-                      className="typo-btn h-9 rounded-lg border border-[#E4EAE6] bg-white px-3 typo-label hover:border-[#168C83] dark:border-[#36504A] dark:bg-[#213633]"
+                      className="typo-btn h-9 rounded-lg border border-line bg-white px-3 typo-label hover:border-primary dark:border-line dark:bg-surface"
                     >
                       {isAr ? 'تحديث الحالة' : 'Manage Status'}
                     </button>
@@ -403,14 +408,14 @@ export function TechnicalMonitoringView({
                 </div>
 
                 {editingId === issue.id && (
-                  <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#E4EAE6] pt-3 md:grid-cols-4 dark:border-[#36504A]">
+                  <div className="mt-3 grid grid-cols-1 gap-3 border-t border-line pt-3 md:grid-cols-4 dark:border-line">
                     <select
                       value={draftStatus}
                       onChange={(e) =>
                         setDraftStatus(e.target.value as TechnicalIssueStatus)
                       }
                       aria-label={isAr ? 'حالة البلاغ' : 'Issue status'}
-                      className="h-10 rounded-lg border border-[#E4EAE6] bg-white px-2.5 typo-label dark:border-[#36504A] dark:bg-[#213633]"
+                      className="h-10 rounded-lg border border-line bg-white px-2.5 typo-label dark:border-line dark:bg-surface"
                     >
                       <option value="Open">Open</option>
                       <option value="Investigating">Investigating</option>
@@ -422,28 +427,28 @@ export function TechnicalMonitoringView({
                       value={draftAssignee}
                       onChange={(e) => setDraftAssignee(e.target.value)}
                       placeholder={isAr ? 'اسم المسؤول' : 'Assignee'}
-                      className="h-10 rounded-lg border border-[#E4EAE6] bg-white px-3 typo-label dark:border-[#36504A] dark:bg-[#213633]"
+                      className="h-10 rounded-lg border border-line bg-white px-3 typo-label dark:border-line dark:bg-surface"
                     />
                     <input
                       type="text"
                       value={draftNotes}
                       onChange={(e) => setDraftNotes(e.target.value)}
                       placeholder={isAr ? 'ملاحظات المعالجة' : 'Resolution notes'}
-                      className="h-10 rounded-lg border border-[#E4EAE6] bg-white px-3 typo-label dark:border-[#36504A] dark:bg-[#213633]"
+                      className="h-10 rounded-lg border border-line bg-white px-3 typo-label dark:border-line dark:bg-surface"
                     />
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         disabled={savingIssue}
                         onClick={() => void handleSaveIssue(issue.id)}
-                        className="typo-btn h-10 flex-1 rounded-lg bg-[#168C83] px-3 typo-label text-white hover:bg-[#176B67]"
+                        className="typo-btn h-10 flex-1 rounded-lg bg-primary px-3 typo-label text-white hover:bg-primary-hover"
                       >
                         {isAr ? 'حفظ' : 'Save'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        className="typo-btn h-10 rounded-lg border border-[#E4EAE6] bg-white px-3 typo-label dark:border-[#36504A] dark:bg-[#213633]"
+                        className="typo-btn h-10 rounded-lg border border-line bg-white px-3 typo-label dark:border-line dark:bg-surface"
                       >
                         {isAr ? 'إلغاء' : 'Cancel'}
                       </button>

@@ -2,54 +2,94 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ------------------------------------------------------------------------- */
-/* Modern Clinical Precision — design tokens (additive layer)                 */
-/* Consumed by src/components/ui/*; existing arbitrary utilities are untouched */
+/* Clinic OS — Midnight Glass design system                                  */
+/* Dark-first glassmorphism with a frosted-white light theme. All colours     */
+/* are token-driven; existing semantic class names keep working.              */
+/* Appointment status tokens retain their clinical meaning in both themes.    */
 /* ------------------------------------------------------------------------- */
 @theme {
-  /* Brand — fixed in both themes */
-  --color-clinical-teal: #168C83;
-  --color-deep-teal: #176B67;
-  --color-navy-green: #183B3A;
-  --color-cloud-white: #F7F9F7;
-  --color-accent-mint: #75C5B4;
-  --color-tint-teal: #E8F0E8;
-  --color-tint-teal-deep: #1D3732;
-  --color-primary: #168C83;
-  --color-primary-hover: #176B67;
-  --color-sidebar: #183B3A;
-  --color-viewport: #F0F6F5;
+  /* Brand / ambient accents */
+  --color-clinical-teal: #3F5BD8;
+  --color-deep-teal: #5B4BD6;
+  --color-navy-green: #33418F;
+  --color-cloud-white: #EEF4FB;
+  --color-soft-surface: #FFFFFF;
+  --color-soft-sage: #E4ECFF;
+  --color-muted-sage: #9FB1CC;
+  --color-deep-text: #16233A;
+  --color-secondary-text: #53657F;
+  --color-subtle-border: rgba(168, 190, 225, 0.18);
+  --color-accent-mint: #91EFD9;
+  --color-tint-teal: rgba(88, 201, 216, 0.14);
+  --color-tint-teal-deep: rgba(124, 108, 242, 0.2);
+  --color-primary: #3F5BD8;
+  --color-primary-hover: #3350C4;
+  --color-violet-accent: #8B7CFF;
+  --color-violet-bg: rgba(124, 108, 242, 0.16);
+  --color-violet-line: rgba(139, 124, 255, 0.36);
+  --color-overlay-base: #030612;
+  --color-viewport: #070C1C;
+
+  /* Shell tokens (light values; dark values overridden under .dark) */
+  --color-sidebar: #F8FAFE;
+  --color-sidebar-line: #DCE5F1;
+  --color-sidebar-muted: #64748B;
+  --color-sidebar-active: #E4ECFF;
+  --color-sidebar-active-ink: #3F5BD8;
 
   /* Surfaces and ink — light values; dark values overridden under .dark */
-  --color-canvas: #F7F9F7;
-  --color-surface: #FFFFFF;
-  --color-surface-elevated: #FFFFFF;
-  --color-ink: #202B2A;
-  --color-ink-muted: #64748B;
-  --color-ink-faint: #94A3B8;
-  --color-line: #E4EAE6;
-  --color-line-strong: #CBD5E1;
-  --color-scrollbar: #CBD5E1;
-  --color-accent-text: #176B67;
-  --color-selected: #E8F0E8;
-  --color-selected-ink: #176B67;
-  --color-scrim: #183B3A73;
+  --color-canvas: #EEF3FA;
+  --color-surface: rgba(255, 255, 255, 0.5);
+  --color-surface-elevated: rgba(255, 255, 255, 0.7);
+  --color-ink: #16233A;
+  --color-ink-muted: #53657F;
+  --color-ink-faint: #7E90AA;
+  --color-line: rgba(91, 117, 157, 0.22);
+  --color-line-strong: rgba(91, 117, 157, 0.36);
+  --color-scrollbar: #A9B8CE;
+  --color-accent-text: #3F5BD8;
+  --color-selected: rgba(63, 91, 216, 0.1);
+  --color-selected-ink: #3F5BD8;
+  --color-scrim: rgba(7, 12, 28, 0.42);
+
+  /* Glass layers — alpha is intentionally low so backdrop blur is visible. */
+  --color-glass-bg: rgba(255, 255, 255, 0.46);
+  --color-glass-strong: rgba(255, 255, 255, 0.66);
+  --color-glass-control: rgba(255, 255, 255, 0.58);
+  --color-glass-sidebar: rgba(248, 250, 254, 0.52);
+  --color-glass-border: rgba(255, 255, 255, 0.62);
+  --color-glass-border-soft: rgba(91, 117, 157, 0.2);
+  --color-glass-highlight: rgba(255, 255, 255, 0.9);
+  --color-glass-fallback: rgba(255, 255, 255, 0.86);
+  --blur-glass: 18px;
+  --blur-glass-strong: 28px;
+  --blur-glass-control: 10px;
+
+  /* Navigation chrome glass — lighter than dashboard panels so the sidebar,
+     icon rail and header stay frosted without hiding dense clinical content. */
+  --color-nav-glass: rgba(255, 255, 255, 0.34);
+  --color-nav-glass-hover: rgba(255, 255, 255, 0.58);
+  --color-nav-glass-active: rgba(99, 102, 241, 0.18);
+  --color-nav-glass-border: rgba(255, 255, 255, 0.58);
+  --color-nav-glow: rgba(63, 91, 216, 0.2);
+  --blur-nav: 12px;
 
   /* Semantic triples — light values */
-  --color-success: #166534;
-  --color-success-bg: #DCFCE7;
-  --color-success-line: #86EFAC;
-  --color-warning: #92400E;
-  --color-warning-bg: #FFFBEB;
-  --color-warning-line: #FCD34D;
-  --color-danger: #991B1B;
-  --color-danger-bg: #FEF2F2;
-  --color-danger-line: #FCA5A5;
-  --color-info: #0369A1;
-  --color-info-bg: #E0F2FE;
-  --color-info-line: #7DD3FC;
-  --color-critical: #E11D48;
-  --color-critical-bg: #FFE4E6;
-  --color-critical-line: #FB7185;
+  --color-success: #087F6B;
+  --color-success-bg: rgba(16, 185, 129, 0.14);
+  --color-success-line: rgba(16, 185, 129, 0.34);
+  --color-warning: #A35B00;
+  --color-warning-bg: rgba(245, 158, 11, 0.14);
+  --color-warning-line: rgba(245, 158, 11, 0.36);
+  --color-danger: #C22E4A;
+  --color-danger-bg: rgba(239, 68, 68, 0.12);
+  --color-danger-line: rgba(239, 68, 68, 0.34);
+  --color-info: #2563C7;
+  --color-info-bg: rgba(59, 130, 246, 0.13);
+  --color-info-line: rgba(59, 130, 246, 0.34);
+  --color-critical: #C2266B;
+  --color-critical-bg: rgba(225, 29, 72, 0.12);
+  --color-critical-line: rgba(225, 29, 72, 0.34);
 
   /* Appointment status palette — fixed meaning in both themes.
      blue: awaiting reception confirmation; green: confirmed; yellow: arriving
@@ -75,16 +115,16 @@
   --color-appt-teal-line: #5EEAD4;
 
   /* Radii */
-  --radius-control: 6px;
-  --radius-card: 8px;
-  --radius-section: 12px;
-  --radius-modal: 16px;
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-section: 18px;
+  --radius-modal: 22px;
 
   /* Elevation */
-  --shadow-card: 0 1px 2px rgba(24, 59, 58, 0.04);
-  --shadow-menu: 0 4px 16px -2px rgba(24, 59, 58, 0.08);
-  --shadow-modal: 0 20px 25px -5px rgba(24, 59, 58, 0.16);
-  --shadow-focus: 0 0 0 2px #75C5B4;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 30px -18px rgba(30, 64, 175, 0.18);
+  --shadow-menu: 0 18px 40px -18px rgba(15, 23, 42, 0.28);
+  --shadow-modal: 0 28px 70px -24px rgba(15, 23, 42, 0.42);
+  --shadow-focus: 0 0 0 3px rgba(88, 201, 216, 0.42);
 }
 
 @layer base {
@@ -92,6 +132,9 @@
     --font-english: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --font-arabic: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, Tahoma, Arial, sans-serif;
     --font-sans: var(--font-english);
+    --glass-tint-a: rgba(63, 91, 216, 0.1);
+    --glass-tint-b: rgba(34, 211, 238, 0.08);
+    --glass-tint-c: rgba(124, 108, 242, 0.08);
 
     /* Official Desktop Typography Scale — English (LTR) */
     --typo-page-title-size: 22px;
@@ -144,12 +187,45 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    background-color: #EEF3FA;
+  }
+
+  html.dark {
+    background-color: #050917;
   }
 
   body {
     font-family: var(--font-sans);
     font-size: var(--typo-body-size);
     line-height: var(--typo-body-leading);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    min-height: 100vh;
+    background-repeat: no-repeat;
+  }
+
+  /* Ambient light canvas — light theme */
+  html:not(.dark) body {
+    background-color: #EEF3FA;
+    background-image:
+      radial-gradient(circle at 8% 6%, rgba(99, 102, 241, 0.22), transparent 30rem),
+      radial-gradient(circle at 90% 2%, rgba(34, 211, 238, 0.2), transparent 34rem),
+      radial-gradient(circle at 72% 94%, rgba(139, 124, 255, 0.18), transparent 38rem),
+      radial-gradient(circle at 22% 78%, rgba(14, 165, 233, 0.1), transparent 32rem),
+      linear-gradient(145deg, #E8EFFC 0%, #F5F8FD 45%, #E7EEFB 100%);
+    background-attachment: fixed;
+  }
+
+  /* Ambient midnight canvas — dark theme (primary) */
+  html.dark body {
+    background-color: #050917;
+    background-image:
+      radial-gradient(circle at 10% 2%, rgba(67, 56, 202, 0.44), transparent 38rem),
+      radial-gradient(circle at 92% 4%, rgba(14, 116, 144, 0.34), transparent 34rem),
+      radial-gradient(circle at 78% 94%, rgba(124, 58, 237, 0.3), transparent 42rem),
+      radial-gradient(circle at 28% 82%, rgba(37, 99, 235, 0.2), transparent 36rem),
+      linear-gradient(155deg, #0A1230 0%, #070C1C 48%, #050917 100%);
+    background-attachment: fixed;
   }
 
   /* Preserve Arabic ligatures/connections and prohibit italic or negative letter-spacing in RTL */
@@ -186,54 +262,97 @@
 
   /* Dark theme token overrides. Sidebar and 3D viewport stay invariant. */
   :root.dark {
-    --color-canvas: #172927;
-    --color-surface: #213633;
-    --color-surface-elevated: #29423D;
-    --color-ink: #F2F7F4;
-    --color-ink-muted: #B3C3BD;
-    --color-ink-faint: #A8BDA8;
-    --color-line: #36504A;
-    --color-line-strong: #4A6A62;
-    --color-scrollbar: #36504A;
-    --color-accent-text: #75C5B4;
-    --color-selected: #1D3732;
-    --color-selected-ink: #75C5B4;
-    --color-scrim: #183B3A8C;
+    --color-clinical-teal: #58C9D8;
+    --color-deep-teal: #8B7CFF;
+    --color-primary: #58C9D8;
+    --color-primary-hover: #7C6CF2;
+    --color-violet-accent: #A5B4FC;
+    --color-canvas: #070C1C;
+    --color-surface: rgba(15, 25, 51, 0.5);
+    --color-surface-elevated: rgba(20, 32, 62, 0.72);
+    --color-ink: #EEF4FF;
+    --color-ink-muted: #B4C2D9;
+    --color-ink-faint: #8497B5;
+    --color-line: rgba(150, 175, 220, 0.16);
+    --color-line-strong: rgba(150, 175, 220, 0.3);
+    --color-scrollbar: #4A5F86;
+    --color-accent-mint: #91EFD9;
+    --color-accent-text: #7DD3FC;
+    --color-selected: rgba(88, 201, 216, 0.14);
+    --color-selected-ink: #A5F3FC;
+    --color-scrim: rgba(3, 6, 18, 0.68);
+    --color-sidebar: rgba(12, 20, 41, 0.76);
+    --color-sidebar-line: rgba(150, 175, 220, 0.14);
+    --color-sidebar-muted: #94A6C2;
+    --color-sidebar-active: rgba(88, 201, 216, 0.14);
+    --color-sidebar-active-ink: #A5F3FC;
 
-    --color-success: #86EFAC;
-    --color-success-bg: #14532D;
-    --color-success-line: #166534;
+    --color-cloud-white: #EEF4FB;
+    --color-soft-surface: rgba(25, 37, 66, 0.88);
+    --color-soft-sage: rgba(124, 108, 242, 0.2);
+    --color-muted-sage: #94A6C2;
+    --color-deep-text: #EEF4FF;
+    --color-secondary-text: #B4C2D9;
+    --color-subtle-border: rgba(150, 175, 220, 0.18);
+    --color-tint-teal: rgba(88, 201, 216, 0.14);
+    --color-tint-teal-deep: rgba(124, 108, 242, 0.22);
+
+    --color-glass-bg: rgba(14, 24, 50, 0.44);
+    --color-glass-strong: rgba(16, 27, 54, 0.68);
+    --color-glass-control: rgba(18, 29, 56, 0.58);
+    --color-glass-sidebar: rgba(9, 16, 36, 0.56);
+    --color-glass-border: rgba(176, 203, 255, 0.16);
+    --color-glass-border-soft: rgba(150, 175, 220, 0.14);
+    --color-glass-highlight: rgba(255, 255, 255, 0.1);
+    --color-glass-fallback: rgba(16, 27, 54, 0.9);
+    --color-nav-glass: rgba(15, 25, 51, 0.36);
+    --color-nav-glass-hover: rgba(34, 51, 88, 0.56);
+    --color-nav-glass-active: rgba(88, 201, 216, 0.17);
+    --color-nav-glass-border: rgba(176, 203, 255, 0.2);
+    --color-nav-glow: rgba(88, 201, 216, 0.22);
+    --glass-tint-a: rgba(67, 56, 202, 0.16);
+    --glass-tint-b: rgba(14, 116, 144, 0.14);
+    --glass-tint-c: rgba(124, 58, 237, 0.12);
+
+    --color-success: #6EE7B7;
+    --color-success-bg: rgba(16, 185, 129, 0.16);
+    --color-success-line: rgba(52, 211, 153, 0.32);
     --color-warning: #FCD34D;
-    --color-warning-bg: #382A13;
-    --color-warning-line: #92400E;
-    --color-danger: #FCA5A5;
-    --color-danger-bg: #3B1C1D;
-    --color-danger-line: #991B1B;
+    --color-warning-bg: rgba(245, 158, 11, 0.14);
+    --color-warning-line: rgba(245, 158, 11, 0.3);
+    --color-danger: #FDA4AF;
+    --color-danger-bg: rgba(244, 63, 94, 0.13);
+    --color-danger-line: rgba(244, 63, 94, 0.3);
     --color-info: #7DD3FC;
-    --color-info-bg: #152E3D;
-    --color-info-line: #0369A1;
-    --color-critical: #FB7185;
-    --color-critical-bg: #4C0519;
-    --color-critical-line: #E11D48;
+    --color-info-bg: rgba(56, 189, 248, 0.13);
+    --color-info-line: rgba(56, 189, 248, 0.3);
+    --color-critical: #F9A8D4;
+    --color-critical-bg: rgba(225, 29, 72, 0.13);
+    --color-critical-line: rgba(244, 63, 94, 0.3);
 
     --color-appt-blue: #BFDBFE;
-    --color-appt-blue-bg: #172A46;
-    --color-appt-blue-line: #1D4ED8;
+    --color-appt-blue-bg: rgba(30, 64, 175, 0.3);
+    --color-appt-blue-line: rgba(96, 165, 250, 0.42);
     --color-appt-green: #86EFAC;
-    --color-appt-green-bg: #14532D;
-    --color-appt-green-line: #166534;
+    --color-appt-green-bg: rgba(22, 101, 52, 0.36);
+    --color-appt-green-line: rgba(74, 222, 128, 0.38);
     --color-appt-yellow: #FDE68A;
-    --color-appt-yellow-bg: #3B2F12;
-    --color-appt-yellow-line: #92400E;
+    --color-appt-yellow-bg: rgba(133, 77, 14, 0.34);
+    --color-appt-yellow-line: rgba(250, 204, 21, 0.4);
     --color-appt-red: #FCA5A5;
-    --color-appt-red-bg: #3B1C1D;
-    --color-appt-red-line: #991B1B;
+    --color-appt-red-bg: rgba(153, 27, 27, 0.34);
+    --color-appt-red-line: rgba(248, 113, 113, 0.4);
     --color-appt-gray: #CBD5E1;
-    --color-appt-gray-bg: #1E293B;
-    --color-appt-gray-line: #475569;
+    --color-appt-gray-bg: rgba(51, 65, 85, 0.44);
+    --color-appt-gray-line: rgba(148, 163, 184, 0.36);
     --color-appt-teal: #99F6E4;
-    --color-appt-teal-bg: #134E4A;
-    --color-appt-teal-line: #0F766E;
+    --color-appt-teal-bg: rgba(15, 118, 110, 0.34);
+    --color-appt-teal-line: rgba(45, 212, 191, 0.4);
+
+    --shadow-card: 0 1px 1px rgba(0, 0, 0, 0.2), 0 14px 38px -22px rgba(0, 0, 0, 0.72);
+    --shadow-menu: 0 22px 50px -18px rgba(0, 0, 0, 0.65);
+    --shadow-modal: 0 34px 80px -24px rgba(0, 0, 0, 0.72);
+    --shadow-focus: 0 0 0 3px rgba(125, 211, 252, 0.44);
   }
 }
 
@@ -305,6 +424,332 @@
   font-feature-settings: "tnum" 1;
 }
 
+/* ------------------------------------------------------------------------- */
+/* Real glass primitives: translucent background + backdrop blur are both      */
+/* required. Blur alone on an opaque card produces a flat surface.             */
+/* ------------------------------------------------------------------------- */
+.glass-panel {
+  background-color: var(--color-glass-bg);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: var(--shadow-card), inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass)) saturate(155%);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(155%);
+}
+
+.glass-panel-strong {
+  background-color: var(--color-glass-strong);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: var(--shadow-modal), inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(165%);
+}
+
+.glass-control {
+  background-color: var(--color-glass-control);
+  border: 1px solid var(--color-glass-border-soft);
+  box-shadow: inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass-control)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-control)) saturate(145%);
+}
+
+.glass-sidebar {
+  background-color: var(--color-glass-sidebar);
+  border-right-color: var(--color-glass-border-soft);
+  border-left-color: var(--color-glass-border-soft);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    inset -1px 0 0 var(--color-glass-highlight),
+    0 0 44px -30px var(--color-nav-glow);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(155%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(155%);
+}
+
+html[dir="rtl"] .glass-sidebar {
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    inset 1px 0 0 var(--color-glass-highlight),
+    0 0 44px -30px var(--color-nav-glow);
+}
+
+.glass-header {
+  background: linear-gradient(180deg, var(--color-glass-strong), var(--color-glass-bg));
+  border-bottom-color: var(--color-glass-border-soft);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    inset 0 -1px 0 var(--color-glass-highlight),
+    0 12px 34px -28px var(--color-nav-glow),
+    var(--shadow-card);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(155%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(155%);
+}
+
+/* Sidebar chrome: brand, footer, grouped nav and the collapsed icon rail use
+   lighter glass levels than dashboard panels. Header controls and popovers
+   use the same token set so both navigation surfaces read as frosted. */
+.nav-glass-panel,
+.header-glass-tray {
+  background-color: var(--color-nav-glass);
+  border-color: var(--color-nav-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    0 10px 28px -22px var(--color-nav-glow);
+  backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+}
+
+.nav-glass-item {
+  background-color: transparent;
+  border: 1px solid transparent;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.nav-glass-item[data-rail="true"] {
+  background-color: var(--color-nav-glass);
+  border-color: var(--color-nav-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    0 8px 22px -18px var(--color-nav-glow);
+  backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+}
+
+.nav-glass-item[data-active="true"] {
+  background-color: var(--color-nav-glass-active);
+  border-color: var(--color-nav-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    0 0 20px -10px var(--color-nav-glow);
+  backdrop-filter: blur(var(--blur-nav)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--blur-nav)) saturate(160%);
+}
+
+.header-glass-control,
+.header-glass-segment {
+  background-color: var(--color-nav-glass);
+  border: 1px solid var(--color-nav-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    0 8px 20px -18px var(--color-nav-glow);
+  backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+}
+
+.header-glass-segment[data-active="true"] {
+  background-color: var(--color-nav-glass-hover);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    0 0 16px -8px var(--color-nav-glow);
+}
+
+.header-glass-popover {
+  background-color: var(--color-glass-strong);
+  border-color: var(--color-glass-border);
+  box-shadow:
+    var(--shadow-modal),
+    inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(160%);
+  isolation: isolate;
+}
+
+.header-glass-inset {
+  background-color: var(--color-nav-glass);
+  border: 1px solid var(--color-nav-glass-border);
+  box-shadow: inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--blur-nav)) saturate(150%);
+}
+
+.header-glass-row {
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+@media (hover: hover) {
+  .nav-glass-item:hover:not([data-active="true"]),
+  .header-glass-control:hover,
+  .header-glass-row:hover:not([data-active="true"]) {
+    background-color: var(--color-nav-glass-hover);
+    border-color: var(--color-nav-glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--color-glass-highlight),
+      0 10px 24px -18px var(--color-nav-glow);
+    backdrop-filter: blur(var(--blur-nav)) saturate(155%);
+    -webkit-backdrop-filter: blur(var(--blur-nav)) saturate(155%);
+  }
+}
+
+.nav-glass-item:focus-visible,
+.header-glass-control:focus-visible,
+.header-glass-segment:focus-visible,
+.header-glass-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Normalise the hand-rolled card/input surfaces used across the legacy views.
+   Wrapped in :where() so explicit .glass-* levels keep cascade priority.
+   Only neutral surfaces are affected; semantic status backgrounds are left alone. */
+:where(
+  :is(
+    .rounded-card,
+    .rounded-section,
+    .rounded-modal,
+    .rounded-xl,
+    .rounded-2xl,
+    .rounded-3xl,
+    .rounded-lg,
+    .rounded-md,
+    .rounded-\[12px\],
+    .rounded-\[14px\],
+    .rounded-\[16px\],
+    .rounded-\[18px\],
+    .rounded-\[20px\],
+    .rounded-\[24px\],
+    .rounded-\[26px\]
+  ):where(
+    [class*="bg-white"],
+    [class*="bg-surface"],
+    [class*="bg-canvas"],
+    [class*="bg-soft-surface"]
+  ):not([id="clinic-receipt-printable"]):not([id="clinic-receipt-printable"] *)
+) {
+  background-color: var(--color-glass-bg);
+  border-color: var(--color-glass-border-soft);
+  box-shadow: var(--shadow-card), inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(150%);
+}
+
+/* Dense data panels keep a stronger, more readable glass layer. */
+:where(
+  :is(
+    .rounded-card,
+    .rounded-section,
+    .rounded-modal,
+    .rounded-xl,
+    .rounded-2xl,
+    .rounded-3xl,
+    .rounded-lg,
+    .rounded-md
+  ):where([class*="bg-surface-elevated"]):not([id="clinic-receipt-printable"]):not([id="clinic-receipt-printable"] *)
+) {
+  background-color: var(--color-glass-strong);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(155%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(155%);
+}
+
+/* Native controls need their own lighter glass level for input legibility. */
+:is(
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea
+):where([class*="bg-white"], [class*="bg-surface"], [class*="bg-canvas"]) {
+  background-color: var(--color-glass-control);
+  border-color: var(--color-glass-border-soft);
+  box-shadow: inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass-control)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-control)) saturate(145%);
+}
+
+/* Graceful fallback when backdrop filters are unavailable. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-panel,
+  .glass-panel-strong,
+  .glass-control,
+  .glass-sidebar,
+  .glass-header,
+  .nav-glass-panel,
+  .nav-glass-item[data-rail="true"],
+  .header-glass-tray,
+  .header-glass-control,
+  .header-glass-segment,
+  .header-glass-popover,
+  .header-glass-inset,
+  :where(
+    :is(
+      .rounded-card,
+      .rounded-section,
+      .rounded-modal,
+      .rounded-xl,
+      .rounded-2xl,
+      .rounded-3xl,
+      .rounded-lg,
+      .rounded-md
+    ):where(
+      [class*="bg-white"],
+      [class*="bg-surface"],
+      [class*="bg-canvas"],
+      [class*="bg-soft-surface"]
+    ):not([id="clinic-receipt-printable"]):not([id="clinic-receipt-printable"] *)
+  ) {
+    background-color: var(--color-glass-fallback);
+  }
+
+  .nav-glass-item[data-active="true"],
+  .header-glass-segment[data-active="true"] {
+    background-color: var(--color-nav-glass-active);
+  }
+}
+
+/* Soft ambient wash inside scrollable content regions. */
+.app-main {
+  background: linear-gradient(180deg, var(--glass-tint-a), transparent 16rem),
+    linear-gradient(0deg, var(--glass-tint-b), transparent 20rem);
+}
+
+/* Application shell: transparent so the ambient body gradient is the backdrop
+   that frosted panels actually blur. */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  animation: physio-content-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.app-main {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.calendar-scroll {
+  overscroll-behavior-inline: contain;
+  scrollbar-gutter: stable;
+}
+
+input[type="date"],
+input[type="number"],
+input[type="time"] {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Cyan primary surfaces in dark mode need dark ink, not white. */
+html.dark .bg-primary.text-white,
+html.dark .bg-clinical-teal.text-white,
+html.dark .bg-accent-text.text-white,
+html.dark .bg-danger.text-white,
+html.dark .bg-critical.text-white,
+html.dark .bg-success.text-white,
+html.dark .bg-warning.text-white {
+  color: #061225;
+}
+
+/* Strong, visible keyboard focus in both themes. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 /* Custom subtle clinical scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -329,6 +774,569 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Physiotherapy motion identity                                              */
+/* Original, token-driven line-art body used for boot, inline, button, sync    */
+/* and data-loading states. No external animation assets or dependencies.      */
+/* ------------------------------------------------------------------------- */
+
+.physio-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: hidden;
+  color: var(--color-ink);
+  background:
+    radial-gradient(circle at 18% 12%, var(--glass-tint-a), transparent 34rem),
+    radial-gradient(circle at 84% 8%, var(--glass-tint-b), transparent 32rem),
+    radial-gradient(circle at 72% 92%, var(--glass-tint-c), transparent 38rem),
+    var(--color-canvas);
+}
+
+.physio-screen-aura {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(64px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.physio-screen-aura-a {
+  top: -14%;
+  start: -10%;
+  width: 42vw;
+  height: 42vw;
+  min-width: 320px;
+  min-height: 320px;
+  background: var(--glass-tint-a);
+  animation: physio-aura-drift-a 9s ease-in-out infinite;
+}
+
+.physio-screen-aura-b {
+  bottom: -18%;
+  end: -8%;
+  width: 46vw;
+  height: 46vw;
+  min-width: 340px;
+  min-height: 340px;
+  background: var(--glass-tint-c);
+  animation: physio-aura-drift-b 11s ease-in-out infinite;
+}
+
+.physio-screen-card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 420px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 30px 28px 28px;
+  text-align: center;
+  border-radius: 28px;
+  animation: physio-card-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.physio-orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 184px;
+  height: 184px;
+}
+
+.physio-orbit::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, var(--glass-tint-b), transparent 68%);
+  border: 1px solid var(--color-glass-border-soft);
+  box-shadow: inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(150%);
+}
+
+.physio-orbit-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--color-glass-highlight),
+    0 0 36px -20px var(--color-primary);
+  animation: physio-ring-breathe 4.8s ease-in-out infinite;
+}
+
+.physio-figure {
+  position: relative;
+  z-index: 1;
+  width: 118px;
+  height: 148px;
+  overflow: visible;
+}
+
+.physio-figure-compact {
+  width: 44px;
+  height: 56px;
+}
+
+.physio-figure-float {
+  transform-box: view-box;
+  transform-origin: 80px 100px;
+  animation: physio-float 4.6s ease-in-out infinite;
+}
+
+.physio-trace {
+  fill: none;
+  stroke: var(--physio-gradient);
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.physio-trace-glow {
+  stroke-width: 7;
+  opacity: 0.16;
+}
+
+.physio-trace-soft {
+  stroke-width: 1.6;
+  opacity: 0.62;
+}
+
+.physio-arm-left,
+.physio-arm-right,
+.physio-leg-left,
+.physio-leg-right {
+  transform-box: view-box;
+}
+
+.physio-arm-left {
+  transform-origin: 56px 62px;
+  animation: physio-reach-left 5.2s ease-in-out infinite;
+}
+
+.physio-arm-right {
+  transform-origin: 104px 62px;
+  animation: physio-reach-right 5.2s ease-in-out infinite;
+}
+
+.physio-leg-left {
+  transform-origin: 66px 114px;
+  animation: physio-step-left 5.6s ease-in-out infinite;
+}
+
+.physio-leg-right {
+  transform-origin: 94px 114px;
+  animation: physio-step-right 5.6s ease-in-out infinite;
+}
+
+.physio-joint-halo,
+.physio-joint {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: physio-joint-pulse 2.8s ease-in-out infinite;
+}
+
+.physio-joint-halo {
+  fill: var(--color-clinical-teal);
+  opacity: 0.16;
+}
+
+.physio-joint {
+  fill: var(--color-ink);
+  opacity: 0.9;
+}
+
+.physio-energy-line {
+  fill: none;
+  stroke: var(--color-clinical-teal);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 5 15;
+  opacity: 0.78;
+  animation: physio-wave 2.8s linear infinite;
+}
+
+.physio-energy {
+  fill: var(--color-clinical-teal);
+  filter: drop-shadow(0 0 6px var(--color-primary));
+  animation: physio-energy-travel 2.8s ease-in-out infinite;
+}
+
+.physio-wordmark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.physio-wordmark-mark {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: linear-gradient(140deg, var(--color-clinical-teal), var(--color-primary));
+  color: var(--color-canvas);
+  box-shadow: 0 8px 24px -14px var(--color-primary);
+}
+
+.physio-wordmark-mark svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.physio-wordmark-text {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.physio-screen-message {
+  max-width: 30ch;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--color-ink-muted);
+}
+
+.physio-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  color: var(--color-ink);
+  background: var(--color-glass-bg);
+  border: 1px solid var(--color-glass-border-soft);
+  box-shadow: inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass-control)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-control)) saturate(150%);
+}
+
+.physio-inline-compact {
+  min-height: 34px;
+  gap: 7px;
+  padding-block: 4px;
+}
+
+.physio-inline-label {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--color-ink-muted);
+}
+
+.physio-button-loader {
+  display: inline-flex;
+  flex: 0 0 1rem;
+  width: 1rem;
+  height: 1rem;
+}
+
+.physio-button-loader svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.physio-mini-trace {
+  fill: none;
+  stroke: var(--color-clinical-teal);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.physio-mini-trace-soft {
+  opacity: 0.5;
+}
+
+.physio-mini-joint {
+  fill: var(--color-ink);
+  opacity: 0.85;
+}
+
+.physio-mini-pulse {
+  fill: var(--color-primary);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: physio-mini-pulse 1.8s ease-in-out infinite;
+}
+
+.physio-sync-glyph {
+  --physio-sync-size: 1rem;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: var(--physio-sync-size);
+  height: var(--physio-sync-size);
+  overflow: visible;
+}
+
+.physio-sync-glyph-compact {
+  --physio-sync-size: 0.875rem;
+}
+
+@media (min-width: 640px) {
+  .physio-sync-glyph:not(.physio-sync-glyph-compact) {
+    --physio-sync-size: 0.875rem;
+  }
+}
+
+.physio-sync-track,
+.physio-sync-arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.physio-sync-track {
+  stroke-width: 1.4;
+  opacity: 0.22;
+}
+
+.physio-sync-arc {
+  stroke-width: 1.8;
+  stroke-dasharray: 6 6;
+}
+
+.physio-sync-arc-muted {
+  opacity: 0.45;
+}
+
+.physio-sync-glyph.is-active .physio-sync-arc {
+  animation: physio-sync-dash 2.2s linear infinite;
+}
+
+.physio-sync-node {
+  fill: var(--color-clinical-teal);
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  opacity: 0.35;
+}
+
+.physio-sync-glyph.is-active .physio-sync-node {
+  opacity: 1;
+  animation: physio-sync-orbit 2.2s linear infinite;
+}
+
+.physio-sync-loader {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: var(--color-ink-muted);
+}
+
+.physio-sync-count {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 5px;
+  border-radius: 9999px;
+  background: var(--color-glass-bg);
+  border: 1px solid var(--color-glass-border-soft);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.physio-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-glass-bg);
+  border: 1px solid var(--color-glass-border-soft);
+  box-shadow: inset 0 1px 0 var(--color-glass-highlight);
+  backdrop-filter: blur(var(--blur-glass-control)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-control)) saturate(145%);
+}
+
+.physio-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--color-glass-highlight), transparent);
+  transform: translateX(-100%);
+  opacity: 0.45;
+  animation: physio-shimmer 1.9s ease-in-out infinite;
+}
+
+.physio-skeleton-text {
+  height: 0.75rem;
+  border-radius: 9999px;
+}
+
+.physio-skeleton-card {
+  min-height: 132px;
+  border-radius: 16px;
+}
+
+.physio-skeleton-table {
+  min-height: 220px;
+  border-radius: 16px;
+}
+
+.physio-skeleton-patient {
+  min-height: 240px;
+  border-radius: 18px;
+}
+
+.physio-skeleton-metric {
+  min-height: 104px;
+  border-radius: 16px;
+}
+
+.physio-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.physio-skeleton-grid {
+  display: grid;
+  gap: 12px;
+}
+
+@keyframes physio-card-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes physio-content-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes physio-aura-drift-a {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(4%, 6%, 0); }
+}
+
+@keyframes physio-aura-drift-b {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-5%, -4%, 0); }
+}
+
+@keyframes physio-ring-breathe {
+  0%, 100% { transform: scale(0.965); opacity: 0.68; }
+  50% { transform: scale(1.02); opacity: 1; }
+}
+
+@keyframes physio-float {
+  0%, 100% { transform: translateY(2px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes physio-reach-left {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@keyframes physio-reach-right {
+  0%, 100% { transform: rotate(2.5deg); }
+  50% { transform: rotate(-3.5deg); }
+}
+
+@keyframes physio-step-left {
+  0%, 100% { transform: rotate(1deg); }
+  50% { transform: rotate(-2deg); }
+}
+
+@keyframes physio-step-right {
+  0%, 100% { transform: rotate(-1deg); }
+  50% { transform: rotate(2deg); }
+}
+
+@keyframes physio-joint-pulse {
+  0%, 100% { opacity: 0.5; transform: scale(0.86); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+
+@keyframes physio-wave {
+  to { stroke-dashoffset: -40; }
+}
+
+@keyframes physio-energy-travel {
+  0% { transform: translateY(0); opacity: 0; }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateY(50px); opacity: 0; }
+}
+
+@keyframes physio-mini-pulse {
+  0%, 100% { transform: translateY(0); opacity: 0.45; }
+  50% { transform: translateY(12px); opacity: 1; }
+}
+
+@keyframes physio-sync-dash {
+  to { stroke-dashoffset: -24; }
+}
+
+@keyframes physio-sync-orbit {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes physio-shimmer {
+  to { transform: translateX(100%); }
+}
+
+/* Static fallback: animation is removed but every loader stays legible. */
+@media (prefers-reduced-motion: reduce) {
+  .physio-screen-card,
+  .physio-screen-aura,
+  .physio-orbit-ring,
+  .physio-figure-float,
+  .physio-arm-left,
+  .physio-arm-right,
+  .physio-leg-left,
+  .physio-leg-right,
+  .physio-joint-halo,
+  .physio-joint,
+  .physio-energy-line,
+  .physio-energy,
+  .physio-mini-pulse,
+  .physio-sync-arc,
+  .physio-sync-node,
+  .physio-skeleton::after {
+    animation: none !important;
+  }
+
+  .physio-energy {
+    opacity: 0.72;
+    transform: translateY(26px);
+  }
+
+  .physio-joint {
+    opacity: 0.9;
+    transform: none;
+  }
+
+  .physio-joint-halo {
+    opacity: 0.22;
+    transform: none;
+  }
+
+  .physio-sync-node {
+    opacity: 1;
+  }
+
+  .physio-skeleton::after {
+    opacity: 0.18;
+    transform: none;
   }
 }
 

@@ -64,13 +64,13 @@ export function MetricTiles({ summary }: MetricTilesProps) {
         return (
           <div
             key={tile.id}
-            className="flex min-h-[148px] flex-col rounded-card border border-line bg-surface p-3.5 shadow-card sm:p-4"
+            className="glass-panel flex min-h-[148px] flex-col rounded-section border border-line bg-surface p-3.5 shadow-card sm:p-4"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="typo-label min-w-0 text-start leading-tight font-medium text-ink-muted">
+              <span className="typo-label min-w-0 text-start leading-tight font-medium text-secondary-text">
                 {tile.label}
               </span>
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-selected text-accent-text">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-soft-sage text-deep-teal">
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
