@@ -7,6 +7,7 @@ import {
   Patient,
   PaymentAllocation,
   PaymentMethod,
+  PaymentMethodConfig,
   PaymentPermissionState,
   PaymentTransaction,
   RefundChannel,
@@ -145,6 +146,7 @@ type PaymentErrorCode =
   | 'ERR_OVERPAYMENT_REJECTED'
   | 'ERR_INVALID_PAYMENT_AMOUNT'
   | 'ERR_INVOICE_NOT_FOUND'
+  | 'ERR_INVOICE_ALREADY_PAID'
   | 'ERR_INVOICE_REFUNDED'
   | 'ERR_PAYMENT_METHOD_INACTIVE'
   | 'ERR_PAYMENT_METHOD_NOT_FOUND'
@@ -170,6 +172,10 @@ const PAYMENT_ERROR_MESSAGES: Record<
   ERR_INVOICE_NOT_FOUND: {
     en: 'The selected invoice could not be found. Refresh and select it again.',
     ar: 'تعذر العثور على الفاتورة المحددة. حدّث الصفحة ثم اخترها مرة أخرى.',
+  },
+  ERR_INVOICE_ALREADY_PAID: {
+    en: 'This invoice is fully paid. View its receipt or payment history instead.',
+    ar: 'هذه الفاتورة مدفوعة بالكامل. اعرض الإيصال أو سجل المدفوعات بدلاً من التحصيل.',
   },
   ERR_INVOICE_REFUNDED: {
     en: 'This invoice has been fully refunded and cannot receive payments.',
@@ -209,6 +215,94 @@ export function getPaymentErrorMessage(
   return code === 'ERR_NO_OPEN_CUSTODY_DRAWER'
     ? `${message} (${options.currency ?? LEGACY_INVOICE_CURRENCY})`
     : message;
+}
+
+export type InvoiceCollectionBlockReason =
+  | 'permission'
+  | 'refunded'
+  | 'paid'
+  | null;
+
+export interface InvoiceCollectionUiState {
+  remainingCents: number;
+  remainingAmount: number;
+  isSettled: boolean;
+  canCollect: boolean;
+  canViewReceipt: boolean;
+  canViewHistory: boolean;
+  blockedReason: InvoiceCollectionBlockReason;
+  blockedErrorCode: string | null;
+}
+
+/**
+ * Single source of truth for invoice-row and invoice-detail actions. It keeps
+ * collection fail-closed while giving settled invoices a receipt/history path
+ * instead of a misleading disabled Collect button.
+ */
+export function getInvoiceCollectionUiState(
+  invoice: Invoice,
+  options: { canCollect: boolean; hasPaymentHistory: boolean }
+): InvoiceCollectionUiState {
+  const remainingCents = Math.max(
+    0,
+    toCents(invoice.totalAmount) - toCents(invoice.paidAmount)
+  );
+  const isSettled = remainingCents === 0;
+  const isRefunded = invoice.status === 'Refunded';
+
+  let blockedReason: InvoiceCollectionBlockReason = null;
+  if (!options.canCollect) blockedReason = 'permission';
+  else if (isRefunded) blockedReason = 'refunded';
+  else if (isSettled) blockedReason = 'paid';
+
+  const blockedErrorCode =
+    blockedReason === 'permission'
+      ? 'ERR_FORBIDDEN_PAYMENT'
+      : blockedReason === 'refunded'
+        ? 'ERR_INVOICE_REFUNDED'
+        : blockedReason === 'paid'
+          ? 'ERR_INVOICE_ALREADY_PAID'
+          : null;
+
+  return {
+    remainingCents,
+    remainingAmount: fromCents(remainingCents),
+    isSettled,
+    canCollect: options.canCollect && !isRefunded && !isSettled,
+    canViewReceipt: options.hasPaymentHistory,
+    canViewHistory: options.hasPaymentHistory,
+    blockedReason,
+    blockedErrorCode,
+  };
+}
+
+/** Returns payment/refund records for one invoice, newest first. */
+export function listInvoiceTransactions(
+  transactions: PaymentTransaction[],
+  invoiceId: string
+): PaymentTransaction[] {
+  return transactions
+    .filter((tx) => tx.invoiceId === invoiceId)
+    .slice()
+    .sort((a, b) => (b.timestamp || b.date).localeCompare(a.timestamp || a.date));
+}
+
+/** Receipt actions should never point at a refund record. */
+export function getLatestInvoicePaymentReceipt(
+  transactions: PaymentTransaction[],
+  invoiceId: string
+): PaymentTransaction | null {
+  return (
+    listInvoiceTransactions(transactions, invoiceId).find((tx) => tx.type === 'Payment') ?? null
+  );
+}
+
+/** Cash is the only configured method that depends on an open cash drawer. */
+export function methodRequiresCashDrawer(
+  methodCode: string,
+  methods: PaymentMethodConfig[]
+): boolean {
+  return methods.find((method) => method.code === methodCode)?.isCash ?? methodCode === 'Cash';
 }
 
 export interface SplitAdditionPlan {

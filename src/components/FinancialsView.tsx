@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   Banknote,
   CreditCard,
+  Eye,
+  History,
   ImagePlus,
   Percent,
+  Receipt,
   Plus,
   Printer,
   RotateCcw,
@@ -38,7 +41,11 @@ import {
   computeFinancialSummaryByCurrency,
   computeInvoiceDiscount,
   findActiveOpenCustodyAccount,
+  getInvoiceCollectionUiState,
+  getLatestInvoicePaymentReceipt,
   getPaymentErrorMessage,
+  listInvoiceTransactions,
+  methodRequiresCashDrawer,
   planSplitRowAddition,
   resolveInvoiceCurrency,
   validateRefundInput,
@@ -172,6 +179,7 @@ export function FinancialsView({
   const [activeTab, setActiveTab] = useState<FinanceTab>('invoices');
   const [paymentTargetId, setPaymentTargetId] = useState<string | null>(null);
   const [detailTargetId, setDetailTargetId] = useState<string | null>(null);
+  const [historyTargetId, setHistoryTargetId] = useState<string | null>(null);
   const [discountTarget, setDiscountTarget] = useState<Invoice | null>(null);
   const [refundTarget, setRefundTarget] = useState<Invoice | null>(null);
   const [newInvoiceOpen, setNewInvoiceOpen] = useState(false);
@@ -221,6 +229,21 @@ export function FinancialsView({
   const detailRemaining = detailInvoice
     ? Math.max(0, subtractCurrency(detailInvoice.totalAmount, detailInvoice.paidAmount))
     : 0;
+  const detailCollectionState = detailInvoice
+    ? getInvoiceCollectionUiState(detailInvoice, {
+        canCollect: allowCollect,
+        hasPaymentHistory: listInvoiceTransactions(transactions, detailInvoice.id).length > 0,
+      })
+    : null;
+  const detailReceipt = detailInvoice
+    ? getLatestInvoicePaymentReceipt(transactions, detailInvoice.id)
+    : null;
+  const historyInvoice = historyTargetId
+    ? invoices.find((inv) => inv.id === historyTargetId) ?? null
+    : null;
+  const historyTransactions = historyInvoice
+    ? listInvoiceTransactions(transactions, historyInvoice.id)
+    : [];
 
   const activeMethods = useMemo(
     () =>
@@ -334,6 +357,11 @@ export function FinancialsView({
 
   const openInvoiceDetails = (inv: Invoice) => {
     setDetailTargetId(inv.id);
+  };
+
+  const openPaymentHistory = (inv: Invoice) => {
+    setDetailTargetId(null);
+    setHistoryTargetId(inv.id);
   };
 
   const openDiscountModal = (inv: Invoice) => {
@@ -461,7 +489,7 @@ export function FinancialsView({
       methodCode: cfg?.code ?? r.methodCode,
       methodNameEn: cfg?.nameEn ?? r.methodCode,
       methodNameAr: cfg?.nameAr ?? r.methodCode,
-      isCash: cfg ? cfg.isCash : r.methodCode === 'Cash',
+      isCash: methodRequiresCashDrawer(cfg?.code ?? r.methodCode, paymentMethods),
       amount: Math.max(0, fromCents(toCents(r.amount || 0))),
     };
   });
@@ -891,6 +919,11 @@ export function FinancialsView({
                   const pat = patientsById[inv.patientId];
                   const invCurr: CurrencyCode = resolveInvoiceCurrency(inv);
                   const balance = Math.max(0, subtractCurrency(inv.totalAmount, inv.paidAmount));
+                  const collectionState = getInvoiceCollectionUiState(inv, {
+                    canCollect: allowCollect,
+                    hasPaymentHistory: listInvoiceTransactions(transactions, inv.id).length > 0,
+                  });
+                  const latestReceipt = getLatestInvoicePaymentReceipt(transactions, inv.id);
                   return (
                     <tr
                       key={inv.id}
@@ -978,8 +1011,62 @@ export function FinancialsView({
                           {translateInvoiceStatus(inv.status, locale)}
                         </span>
                       </td>
-                      <td className="py-3.5 ps-3 pe-5 text-end whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                      <td className="py-3.5 ps-3 pe-5 text-end">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            data-testid={`invoice-view-btn-${inv.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openInvoiceDetails(inv);
+                            }}
+                            className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-line px-2.5 text-ink hover:border-primary dark:border-line dark:text-ink"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-primary" />
+                            <span>{i18nTx('View Invoice', 'عرض الفاتورة')}</span>
+                          </button>
+                          {collectionState.canCollect && (
+                            <button
+                              type="button"
+                              data-testid={`collect-btn-${inv.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openPaymentModal(inv);
+                              }}
+                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg bg-primary px-2.5 text-white hover:bg-primary-hover"
+                            >
+                              <CreditCard className="h-3.5 w-3.5" />
+                              <span>{i18nTx('Collect Payment', 'تحصيل الدفعة')}</span>
+                            </button>
+                          )}
+                          {collectionState.canViewReceipt && latestReceipt && (
+                            <button
+                              type="button"
+                              data-testid={`invoice-receipt-btn-${inv.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPrintReceipt(latestReceipt);
+                              }}
+                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-line px-2.5 text-ink hover:border-primary dark:border-line dark:text-ink"
+                            >
+                              <Printer className="h-3.5 w-3.5 text-primary" />
+                              <span>{i18nTx('View Receipt', 'عرض الإيصال')}</span>
+                            </button>
+                          )}
+                          {collectionState.canViewHistory && (
+                            <button
+                              type="button"
+                              data-testid={`invoice-history-btn-${inv.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openPaymentHistory(inv);
+                              }}
+                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-line px-2.5 text-ink hover:border-primary dark:border-line dark:text-ink"
+                            >
+                              <History className="h-3.5 w-3.5 text-primary" />
+                              <span>{i18nTx('Payment History', 'سجل المدفوعات')}</span>
+                            </button>
+                          )}
                           {allowDiscount && onApplyDiscount && inv.status !== 'Refunded' && (
                             <button
                               type="button"
@@ -991,20 +1078,6 @@ export function FinancialsView({
                             >
                               <Percent className="h-3.5 w-3.5 text-primary" />
                               <span>{i18nTx('Discount', 'خصم')}</span>
-                            </button>
-                          )}
-                          {allowCollect && toCents(balance) > 0 && inv.status !== 'Refunded' && (
-                            <button
-                              type="button"
-                              data-testid={`collect-btn-${inv.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openPaymentModal(inv);
-                              }}
-                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg bg-primary px-2.5 text-white hover:bg-primary-hover"
-                            >
-                              <CreditCard className="h-3.5 w-3.5" />
-                              <span>{i18nTx('Collect', 'تحصيل')}</span>
                             </button>
                           )}
                           {allowRefund && toCents(inv.paidAmount) > 0 && inv.status !== 'Refunded' && (
@@ -1391,7 +1464,29 @@ export function FinancialsView({
                 >
                   {translateInvoiceStatus(detailInvoice.status, locale)}
                 </span>
-                <div className="inline-flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {detailCollectionState?.canViewReceipt && detailReceipt && (
+                    <button
+                      type="button"
+                      data-testid="invoice-detail-receipt-btn"
+                      onClick={() => onPrintReceipt(detailReceipt)}
+                      className="typo-btn typo-label inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-ink dark:border-line dark:text-ink"
+                    >
+                      <Printer className="h-4 w-4 text-primary" />
+                      {i18nTx('View Receipt', 'عرض الإيصال')}
+                    </button>
+                  )}
+                  {detailCollectionState?.canViewHistory && (
+                    <button
+                      type="button"
+                      data-testid="invoice-detail-history-btn"
+                      onClick={() => openPaymentHistory(detailInvoice)}
+                      className="typo-btn typo-label inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-ink dark:border-line dark:text-ink"
+                    >
+                      <History className="h-4 w-4 text-primary" />
+                      {i18nTx('Payment History', 'سجل المدفوعات')}
+                    </button>
+                  )}
                   {allowDiscount && onApplyDiscount && detailInvoice.status !== 'Refunded' && (
                     <button
                       type="button"
@@ -1405,26 +1500,106 @@ export function FinancialsView({
                       {i18nTx('Discount', 'خصم')}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    data-testid="invoice-detail-collect-btn"
-                    disabled={
-                      !allowCollect ||
-                      toCents(detailRemaining) <= 0 ||
-                      detailInvoice.status === 'Refunded'
-                    }
-                    onClick={() => openPaymentModal(detailInvoice)}
-                    className="typo-btn typo-label inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <CreditCard className="h-4 w-4" />
-                    {i18nTx('Collect Payment', 'تحصيل الدفعة')}
-                  </button>
+                  {detailCollectionState?.canCollect && (
+                    <button
+                      type="button"
+                      data-testid="invoice-detail-collect-btn"
+                      onClick={() => openPaymentModal(detailInvoice)}
+                      className="typo-btn typo-label inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover"
+                    >
+                      <CreditCard className="h-4 w-4" />
+                      {i18nTx('Collect Payment', 'تحصيل الدفعة')}
+                    </button>
+                  )}
                 </div>
               </div>
-              {!allowCollect && (
-                <p className="typo-helper text-danger dark:text-danger">
-                  {getPaymentErrorMessage('ERR_FORBIDDEN_PAYMENT', { locale })}
+              {detailCollectionState?.blockedErrorCode && (
+                <p role="status" className="typo-helper text-ink-muted dark:text-ink-muted">
+                  {getPaymentErrorMessage(detailCollectionState.blockedErrorCode, {
+                    locale,
+                    currency: resolveInvoiceCurrency(detailInvoice),
+                  })}
                 </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Invoice Payment History */}
+      {historyInvoice && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-overlay-base/40 p-4 backdrop-blur-[8px] overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="invoice-history-title"
+          data-testid="invoice-payment-history-modal"
+        >
+          <div className="glass-panel-strong w-full max-w-xl rounded-2xl border border-line/20 shadow-modal max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-line px-6 py-4 dark:border-line">
+              <div>
+                <h2
+                  id="invoice-history-title"
+                  className="typo-section-title text-ink dark:text-ink"
+                >
+                  {i18nTx('Payment History', 'سجل المدفوعات')}
+                </h2>
+                <p className="typo-helper mt-0.5 font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
+                  {historyInvoice.invoiceNumber}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryTargetId(null)}
+                aria-label={i18nTx('Close payment history', 'إغلاق سجل المدفوعات')}
+                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-line text-ink-muted dark:border-line"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2 p-6">
+              {historyTransactions.length === 0 ? (
+                <p className="typo-body rounded-lg border border-line bg-canvas p-4 text-ink-muted dark:border-line dark:bg-canvas dark:text-ink-muted">
+                  {i18nTx(
+                    'No payments or refunds have been recorded for this invoice yet.',
+                    'لم يتم تسجيل أي مدفوعات أو استردادات لهذه الفاتورة بعد.'
+                  )}
+                </p>
+              ) : (
+                historyTransactions.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/70 p-3 dark:border-line dark:bg-surface/70"
+                  >
+                    <div className="min-w-0">
+                      <p className="typo-label font-mono-data ltr-isolate font-semibold text-ink dark:text-ink">
+                        {tx.receiptNumber}
+                      </p>
+                      <p className="typo-helper text-ink-muted dark:text-ink-muted">
+                        {tx.date} · {translateTxType(tx.type, locale)} ·{' '}
+                        {translatePaymentMethod(tx.method, locale)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="typo-body font-mono-data ltr-isolate font-semibold text-ink dark:text-ink">
+                        {tx.type === 'Refund' ? '-' : '+'}
+                        {formatCurrencyAmount(
+                          tx.amount,
+                          tx.currency ?? resolveInvoiceCurrency(historyInvoice),
+                          locale
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onPrintReceipt(tx)}
+                        className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-line px-2.5 text-ink hover:border-primary dark:border-line dark:text-ink"
+                      >
+                        <Printer className="h-3.5 w-3.5 text-primary" />
+                        {i18nTx('View Receipt', 'عرض الإيصال')}
+                      </button>
+                    </div>
+                  </div>
+                ))
               )}
             </div>
           </div>
@@ -1465,18 +1640,22 @@ export function FinancialsView({
                 <p className="typo-body font-semibold text-ink dark:text-ink">
                   {patientsById[paymentTarget.patientId]?.name}
                 </p>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="mt-2 grid grid-cols-2 gap-2 xl:grid-cols-4">
                   {[
                     {
-                      label: i18nTx('Outstanding Balance', 'الرصيد المستحق'),
-                      value: paymentRemaining,
+                      label: i18nTx('Invoice Total', 'إجمالي الفاتورة'),
+                      value: paymentTarget.totalAmount,
                     },
                     {
-                      label: i18nTx('Total Tendered', 'إجمالي المدفوع'),
+                      label: i18nTx('Already Paid', 'المدفوع سابقاً'),
+                      value: paymentTarget.paidAmount,
+                    },
+                    {
+                      label: i18nTx('Collecting Now', 'المبلغ المحصّل الآن'),
                       value: liveTotalTendered,
                     },
                     {
-                      label: i18nTx('Remaining After This', 'المتبقي بعد هذه الدفعة'),
+                      label: i18nTx('Remaining Balance', 'الرصيد المتبقي'),
                       value: liveRemainingAfterTender,
                     },
                   ].map((item) => (
@@ -1493,6 +1672,23 @@ export function FinancialsView({
                     </div>
                   ))}
                 </div>
+                <p className="typo-helper mt-2 text-ink-muted dark:text-ink-muted">
+                  {i18nTx('Outstanding before this payment:', 'المستحق قبل هذه الدفعة:')}{' '}
+                  <span className="font-mono-data ltr-isolate font-semibold text-ink dark:text-ink">
+                    {formatCurrencyAmount(paymentRemaining, paymentCurrency, locale)}
+                  </span>
+                </p>
+              </div>
+
+              <div
+                role="note"
+                data-testid="collection-method-guidance"
+                className="rounded-lg border border-line bg-canvas px-3 py-2 typo-helper text-ink-muted dark:border-line dark:bg-canvas dark:text-ink-muted"
+              >
+                {i18nTx(
+                  `Cash requires an active ${paymentCurrency} Cash Drawer. Card / POS and InstaPay do not require a cash drawer.`,
+                  `يتطلب الدفع النقدي درج عهدة نشط بعملة ${paymentCurrency}. لا تتطلب البطاقة البنكية أو إنستاباي درجاً نقدياً.`
+                )}
               </div>
 
               {toCents(liveCashPortion) > 0 && !activePaymentDrawer && (
