@@ -9,6 +9,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Appointment,
@@ -350,6 +351,28 @@ export function ReceptionBoard({
         className="rounded-lg border border-line bg-white shadow-card dark:border-line dark:bg-surface"
       >
         <div className="flex flex-col gap-3 border-b border-line p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between dark:border-line">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p
+              aria-live="polite"
+              className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted"
+            >
+              {tx(
+                `Showing ${appointments.length} of ${summary.todaysTotal} appointments`,
+                `عرض ${appointments.length} من ${summary.todaysTotal} موعد`
+              )}
+            </p>
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={onClearFilters}
+                className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-primary px-2.5 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                {tx('Clear Filters', 'مسح التصفية')}
+              </button>
+            ) : null}
+          </div>
+
           <div
             role="tablist"
             aria-label={tx("Filter today's reception queue", 'تصفية قائمة استقبال اليوم')}

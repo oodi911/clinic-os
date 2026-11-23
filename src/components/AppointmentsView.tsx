@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Filter,
   Info,
   MoveRight,
   X,
@@ -168,6 +169,13 @@ function toolbarSelectClass(): string {
   return compose(CONTROL_CLASSES, 'h-10 w-auto px-3');
 }
 
+function compactFilterSelectClass(): string {
+  return compose(
+    CONTROL_CLASSES,
+    'h-8 w-auto min-w-[104px] max-w-[180px] px-2.5 py-1'
+  );
+}
+
 export function AppointmentsView({
   role,
   currentUser,
@@ -229,6 +237,13 @@ export function AppointmentsView({
     writeCalendarPreference({ view, anchorDate });
   }, [view, anchorDate]);
 
+  // Success confirmations stay brief; validation errors remain until dismissed.
+  useEffect(() => {
+    if (!feedback?.ok) return;
+    const timer = window.setTimeout(() => setFeedback(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
   const patientsById = useMemo(
     () => Object.fromEntries(patients.map((patient) => [patient.id, patient])),
     [patients]
@@ -259,6 +274,20 @@ export function AppointmentsView({
       }),
     [scopedAppointments, therapistFilter, roomFilter, statusFilter, visitFilter]
   );
+
+  const activeFilterCount = [
+    therapistFilter !== 'all',
+    roomFilter !== 'all',
+    statusFilter !== 'all',
+    visitFilter !== 'all',
+  ].filter(Boolean).length;
+
+  const clearFilters = useCallback(() => {
+    setTherapistFilter('all');
+    setRoomFilter('all');
+    setStatusFilter('all');
+    setVisitFilter('all');
+  }, []);
 
   const days = useMemo(
     () => getCalendarDates(view, anchorDate),
@@ -907,16 +936,21 @@ export function AppointmentsView({
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
-          <span className="typo-helper text-ink-muted">
+        <div
+          role="group"
+          aria-label={tx('Calendar filters', 'تصفية التقويم')}
+          className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2"
+        >
+          <span className="typo-helper inline-flex items-center gap-1.5 text-ink-muted">
+            <Filter className="h-3.5 w-3.5" aria-hidden="true" />
             {formatCalendarRangeLabel(view, anchorDate, locale)}
           </span>
-          <span className="typo-helper text-accent-text">·</span>
+          <span className="typo-helper text-accent-text" aria-hidden="true">·</span>
           <select
             aria-label={tx('Filter by therapist', 'تصفية حسب الأخصائي')}
             value={therapistFilter}
             onChange={(event) => setTherapistFilter(event.target.value)}
-            className={toolbarSelectClass()}
+            className={compactFilterSelectClass()}
           >
             <option value="all">{tx('All Therapists', 'جميع الأخصائيين')}</option>
             {therapists.map((therapist) => (
@@ -929,7 +963,7 @@ export function AppointmentsView({
             aria-label={tx('Filter by room', 'تصفية حسب الغرفة')}
             value={roomFilter}
             onChange={(event) => setRoomFilter(event.target.value as RoomFilter)}
-            className={toolbarSelectClass()}
+            className={compactFilterSelectClass()}
           >
             <option value="all">{tx('All Rooms', 'كل الغرف')}</option>
             {(['Room 1', 'Room 2', 'Home Visit'] as TreatmentRoom[]).map((room) => (
@@ -942,7 +976,7 @@ export function AppointmentsView({
             aria-label={tx('Filter by status', 'تصفية حسب الحالة')}
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            className={toolbarSelectClass()}
+            className={compactFilterSelectClass()}
           >
             <option value="all">{tx('All Statuses', 'كل الحالات')}</option>
             {STATUS_OPTIONS.map((status) => (
@@ -955,12 +989,22 @@ export function AppointmentsView({
             aria-label={tx('Filter by visit type', 'تصفية حسب نوع الزيارة')}
             value={visitFilter}
             onChange={(event) => setVisitFilter(event.target.value as VisitFilter)}
-            className={toolbarSelectClass()}
+            className={compactFilterSelectClass()}
           >
             <option value="all">{tx('All Visits', 'كل الزيارات')}</option>
             <option value="In-Clinic">{tx('In-Clinic', 'داخل العيادة')}</option>
             <option value="Home Visit">{tx('Home Visit', 'زيارة منزلية')}</option>
           </select>
+          {activeFilterCount > 0 ? (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-control border border-primary px-2 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+              {tx(`Clear (${activeFilterCount})`, `مسح (${activeFilterCount})`)}
+            </button>
+          ) : null}
           {!isOnline ? (
             <StatusPill
               tone="warning"
@@ -997,8 +1041,10 @@ export function AppointmentsView({
       {feedback ? (
         <div
           role="status"
+          aria-live="polite"
+          aria-atomic="true"
           className={compose(
-            'flex items-start gap-2 rounded-card border px-3 py-2.5 typo-label',
+            'flex items-center gap-2 rounded-control border px-3 py-1.5 typo-helper',
             feedback.ok
               ? 'border-success-line bg-success-bg text-success'
               : 'border-danger-line bg-danger-bg text-danger'

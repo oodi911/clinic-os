@@ -58,6 +58,17 @@ import {
   type AppointmentTone,
 } from '../utils/appointmentStatus';
 import { buildDashboardModel } from '../utils/dashboardData';
+import {
+  buildCollectionHistogram,
+  buildDashboardRangeSummary,
+  buildDashboardRangeWindow,
+  buildRecordCountHistogram,
+  formatRangeLabel,
+  isHistogramEmpty,
+  type DashboardHistogramBucket,
+  type DashboardRangeKey,
+} from '../utils/dashboardRanges';
+import { formatCurrency } from '../utils/money';
 import { TODAY_DATE } from '../data/clinicSeed';
 import { useI18n } from '../i18n/I18nContext';
 import {
@@ -503,6 +514,55 @@ function BarStrip({
   );
 }
 
+function Histogram({
+  buckets,
+  valueFormatter,
+  emptyLabel,
+  ariaLabel,
+}: {
+  buckets: DashboardHistogramBucket[];
+  valueFormatter: (value: number) => string;
+  emptyLabel: string;
+  ariaLabel: string;
+}) {
+  if (isHistogramEmpty(buckets)) {
+    return <EmptyState title={emptyLabel} />;
+  }
+
+  const max = Math.max(...buckets.map((bucket) => bucket.value), 1);
+  return (
+    <div
+      role="img"
+      aria-label={ariaLabel}
+      className="flex h-44 items-end gap-1.5 overflow-x-auto pb-1"
+    >
+      {buckets.map((bucket) => {
+        const height = Math.max(bucket.value > 0 ? 4 : 0, (bucket.value / max) * 100);
+        return (
+          <div
+            key={bucket.key}
+            className="flex min-w-[34px] flex-1 flex-col items-center gap-1"
+            title={`${bucket.startDate}: ${valueFormatter(bucket.value)}`}
+          >
+            <span className="typo-helper h-4 text-center font-mono-data ltr-isolate text-ink">
+              {bucket.count > 0 ? valueFormatter(bucket.value) : ''}
+            </span>
+            <div className="flex h-24 w-full items-end">
+              <div
+                className="w-full rounded-t-md bg-primary transition-[height] duration-300"
+                style={{ height: `${height}%` }}
+              />
+            </div>
+            <span className="typo-helper max-w-[54px] truncate font-mono-data text-ink-muted">
+              {bucket.label}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function OverviewView({
   role,
   currentUser,
@@ -535,6 +595,7 @@ export function OverviewView({
 }: OverviewViewProps) {
   const { locale, tx } = useI18n();
   const [selectedDate, setSelectedDate] = useState(TODAY_DATE);
+  const [rangeKey, setRangeKey] = useState<DashboardRangeKey>('week');
   const clinicNow = useMemo(() => getOperationalNow(TODAY_DATE), []);
 
   const model = useMemo(
@@ -584,6 +645,35 @@ export function OverviewView({
   const therapistsById = useMemo(
     () => Object.fromEntries(therapists.map((t) => [t.id, t])),
     [therapists]
+  );
+
+  const rangeWindow = useMemo(
+    () => buildDashboardRangeWindow(rangeKey, TODAY_DATE),
+    [rangeKey]
+  );
+  const collectionBuckets = useMemo(
+    () =>
+      canAccessFinancials(role)
+        ? buildCollectionHistogram(transactions, invoices, rangeWindow, 'EGP', locale)
+        : [],
+    [role, transactions, invoices, rangeWindow, locale]
+  );
+  const appointmentBuckets = useMemo(
+    () => buildRecordCountHistogram(appointments, rangeWindow, locale),
+    [appointments, rangeWindow, locale]
+  );
+  const rangeSummary = useMemo(
+    () =>
+      buildDashboardRangeSummary({
+        appointments,
+        sessions,
+        patients,
+        transactions,
+        invoices,
+        window: rangeWindow,
+        currency: 'EGP',
+      }),
+    [appointments, sessions, patients, transactions, invoices, rangeWindow]
   );
 
   const selectedAppointments = useMemo(
@@ -653,9 +743,38 @@ export function OverviewView({
     ],
   };
 
+  const rangeOptions: Array<{ key: DashboardRangeKey; label: string }> = [
+    { key: 'week', label: tx('Week', 'أسبوع') },
+    { key: 'month', label: tx('Month', 'شهر') },
+    { key: 'four-months', label: tx('Last 4 months', 'آخر 4 أشهر') },
+  ];
+  const rangeSelector = (
+    <div
+      role="group"
+      aria-label={tx('Analytics range', 'نطاق التحليلات')}
+      className="inline-flex flex-wrap items-center gap-1 rounded-control border border-line bg-canvas p-1"
+    >
+      {rangeOptions.map((option) => (
+        <button
+          key={option.key}
+          type="button"
+          aria-pressed={rangeKey === option.key}
+          onClick={() => setRangeKey(option.key)}
+          className={`typo-btn typo-label h-8 rounded-control px-3 transition-colors ${
+            rangeKey === option.key
+              ? 'bg-primary text-white shadow-sm'
+              : 'text-ink-muted hover:bg-surface hover:text-ink'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+
   const dateFilter = (
     <label className="flex items-center gap-2 typo-label text-ink-muted">
-      {tx('Date', 'التاريخ')}
+      {tx('Schedule date', 'تاريخ الجدول')}
       <input
         type="date"
         value={selectedDate}
@@ -888,12 +1007,78 @@ export function OverviewView({
         </>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="typo-helper text-ink-muted">
-              {tx('Dashboard date', 'تاريخ اللوحة')}: {selectedDate}
-            </p>
-            {dateFilter}
+          <div className="flex flex-col gap-3 rounded-card border border-line bg-soft-surface/60 p-3 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <p className="typo-label text-ink">
+                {tx('Analytics range', 'نطاق التحليلات')}
+              </p>
+              <p className="typo-helper mt-0.5 font-mono-data ltr-isolate text-ink-muted">
+                {formatRangeLabel(rangeWindow, locale)}
+              </p>
+              <p className="typo-helper mt-0.5 text-ink-muted">
+                {tx(
+                  'All figures are derived from recorded clinic activity.',
+                  'جميع الأرقام مستمدة من نشاط العيادة المسجل.'
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {rangeSelector}
+              {dateFilter}
+            </div>
           </div>
+
+          <Panel
+            title={tx('Range Snapshot', 'ملخص الفترة')}
+            description={tx(
+              'Counts from the selected range, never estimates.',
+              'عد من الفترة المحددة دون تقديرات.'
+            )}
+          >
+            <MetricGrid
+              items={[
+                ...(showFinancials
+                  ? [
+                      {
+                        id: 'range-collected',
+                        label: tx('Actual Collections', 'التحصيل الفعلي'),
+                        value: (
+                          <Money
+                            amount={rangeSummary.collected}
+                            currency="EGP"
+                            locale={locale}
+                          />
+                        ),
+                        hint: tx(
+                          `${rangeSummary.paymentCount} recorded payment(s)`,
+                          `${rangeSummary.paymentCount} دفعة مسجلة`
+                        ),
+                        icon: CircleDollarSign,
+                        tone: 'positive' as const,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'range-appointments',
+                  label: tx('Appointments', 'المواعيد'),
+                  value: String(rangeSummary.appointments),
+                  icon: CalendarCheck,
+                },
+                {
+                  id: 'range-sessions',
+                  label: tx('Completed Sessions', 'الجلسات المكتملة'),
+                  value: String(rangeSummary.completedSessions),
+                  icon: CheckCircle2,
+                },
+                {
+                  id: 'range-new-patients',
+                  label: tx('New Patients', 'مرضى جدد'),
+                  value: String(rangeSummary.newPatients),
+                  icon: UserPlus,
+                },
+              ]}
+            />
+          </Panel>
 
           {role === 'owner' ? (
             <MetricGrid
@@ -1036,20 +1221,46 @@ export function OverviewView({
 
           {role === 'owner' ? (
             <>
-              <div className="grid gap-3 xl:grid-cols-2">
+              <div className="grid gap-3 xl:grid-cols-3">
                 <Panel
-                  title={tx('Recorded Collections Trend', 'اتجاه التحصيل المسجل')}
+                  title={tx('Collections Histogram', 'مدرج التحصيلات')}
                   description={tx(
-                    'Five-day series from recorded payment transactions',
-                    'سلسلة خمسة أيام من معاملات التحصيل المسجلة'
+                    'Recorded EGP payments in the selected range',
+                    'مدفوعات الجنيه المسجلة في الفترة المحددة'
                   )}
                 >
-                  <BarStrip
-                    items={(model.financial?.dailyCollections ?? []).map((entry) => ({
-                      label: entry.date.slice(5),
-                      value: entry.amount,
-                    }))}
-                    emptyLabel={tx('No recorded payments', 'لا توجد مدفوعات مسجلة')}
+                  <Histogram
+                    buckets={collectionBuckets}
+                    valueFormatter={(value) => formatCurrency(value, 'EGP', locale)}
+                    emptyLabel={tx(
+                      'No recorded payments in this range.',
+                      'لا توجد مدفوعات مسجلة في هذه الفترة.'
+                    )}
+                    ariaLabel={tx(
+                      'Histogram of collected payments by date',
+                      'مدرج المدفوعات المحصلة حسب التاريخ'
+                    )}
+                  />
+                </Panel>
+
+                <Panel
+                  title={tx('Appointment Volume', 'حجم المواعيد')}
+                  description={tx(
+                    'Scheduled appointments in the selected range',
+                    'المواعيد المجدولة في الفترة المحددة'
+                  )}
+                >
+                  <Histogram
+                    buckets={appointmentBuckets}
+                    valueFormatter={(value) => String(value)}
+                    emptyLabel={tx(
+                      'No appointments in this range.',
+                      'لا توجد مواعيد في هذه الفترة.'
+                    )}
+                    ariaLabel={tx(
+                      'Histogram of appointments by date',
+                      'مدرج المواعيد حسب التاريخ'
+                    )}
                   />
                 </Panel>
 

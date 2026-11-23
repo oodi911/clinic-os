@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -29,6 +30,7 @@ import { useI18n } from '../i18n/I18nContext';
 import {
   canAccessTechnicalMonitoring,
 } from '../utils/clinicLogic';
+import { isListNavigationKey, moveListIndex } from '../utils/listNavigation';
 import {
   getTherapistStatusHelper,
   translateConnectivityShort,
@@ -92,6 +94,7 @@ export function TopHeader({
   const [notifOpen, setNotifOpen] = useState(false);
   const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [activeQuickIndex, setActiveQuickIndex] = useState(-1);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
@@ -147,6 +150,34 @@ export function TopHeader({
           .slice(0, 5)
       : [];
 
+  useEffect(() => {
+    setActiveQuickIndex(-1);
+  }, [searchQuery, quickMatches.length]);
+
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      if (searchQuery) onChangeSearch('');
+      setActiveQuickIndex(-1);
+      setSearchFocused(false);
+      return;
+    }
+
+    if (event.key === 'Enter' && activeQuickIndex >= 0) {
+      const match = quickMatches[activeQuickIndex];
+      if (match) {
+        event.preventDefault();
+        onJumpToPatient(match.id);
+        setSearchFocused(false);
+      }
+      return;
+    }
+
+    if (!isListNavigationKey(event.key)) return;
+    const nextIndex = moveListIndex(activeQuickIndex, quickMatches.length, event.key);
+    setActiveQuickIndex(nextIndex);
+    if (nextIndex >= 0) event.preventDefault();
+  };
+
   return (
     <header
       data-testid="clinic-top-header"
@@ -176,10 +207,21 @@ export function TopHeader({
             ref={searchInputRef}
             id="global-clinic-search"
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={searchFocused && quickMatches.length > 0}
+            aria-controls="global-clinic-search-results"
+            aria-activedescendant={
+              activeQuickIndex >= 0
+                ? `global-clinic-search-option-${activeQuickIndex}`
+                : undefined
+            }
+            autoComplete="off"
             value={searchQuery}
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 160)}
             onChange={(e) => onChangeSearch(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
             placeholder={tx(
               'Search patient, ID, or diagnosis...',
               'ابحث عن مريض، رقم ملف، أو تشخيص...'
@@ -202,20 +244,37 @@ export function TopHeader({
           )}
 
           {searchFocused && quickMatches.length > 0 && (
-            <div className="header-glass-popover glass-panel-strong absolute start-0 end-0 mt-1.5 rounded-lg border border-line bg-white p-1.5 shadow-card dark:border-line dark:bg-surface-elevated">
+            <div
+              id="global-clinic-search-results"
+              role="listbox"
+              aria-label={tx('Patient search results', 'نتائج البحث عن المرضى')}
+              className="header-glass-popover glass-panel-strong absolute start-0 end-0 mt-1.5 rounded-lg border border-line bg-white p-1.5 shadow-card dark:border-line dark:bg-surface-elevated"
+            >
               <p className="typo-label px-2.5 py-1 text-ink-muted dark:text-ink-muted">
                 {tx('Open Patient EMR', 'فتح السجل الطبي للمريض')}
+                <span className="ms-2 font-mono-data text-ink-faint">
+                  ↑↓ {tx('to navigate', 'للتنقل')}
+                </span>
               </p>
-              {quickMatches.map((match) => (
+              {quickMatches.map((match, index) => (
                 <button
                   key={match.id}
+                  id={`global-clinic-search-option-${index}`}
                   type="button"
+                  role="option"
+                  aria-selected={activeQuickIndex === index}
+                  onMouseEnter={() => setActiveQuickIndex(index)}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     onJumpToPatient(match.id);
+                    setActiveQuickIndex(-1);
                     setSearchFocused(false);
                   }}
-                  className="header-glass-row flex w-full items-center justify-between rounded-md px-2.5 py-2 text-start hover:bg-canvas dark:hover:bg-surface"
+                  className={`header-glass-row flex w-full items-center justify-between rounded-md px-2.5 py-2 text-start ${
+                    activeQuickIndex === index
+                      ? 'bg-success-bg dark:bg-success-bg'
+                      : 'hover:bg-canvas dark:hover:bg-surface'
+                  }`}
                 >
                   <div className="min-w-0">
                     <span className="typo-control text-ink dark:text-ink">

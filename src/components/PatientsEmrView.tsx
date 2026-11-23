@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Box,
@@ -10,6 +10,7 @@ import {
   History,
   Paperclip,
   Plus,
+  Search,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ import {
   getRemainingPlanSessions,
 } from '../utils/clinicLogic';
 import { formatCurrency } from '../utils/money';
+import { isListNavigationKey, moveListIndex } from '../utils/listNavigation';
 import { createEntityId } from '../utils/syncEngine';
 import { EGP_TREATMENT_PACKAGES, TODAY_DATE } from '../data/clinicSeed';
 import { getRegionLabel } from '../data/bodyModels';
@@ -114,6 +116,8 @@ export function PatientsEmrView({
   const { locale, tx } = useI18n();
   const notDoc = tx('Not documented', 'غير موثق');
   const [directoryQuery, setDirectoryQuery] = useState('');
+  const [activeDirectoryIndex, setActiveDirectoryIndex] = useState(-1);
+  const directoryOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [activeTab, setActiveTab] = useState<PatientEmrTab>('overview');
 
   const [noteContent, setNoteContent] = useState('');
@@ -171,6 +175,44 @@ export function PatientsEmrView({
       p.patientCode.toLowerCase().includes(directoryQuery.toLowerCase()) ||
       p.diagnosis.toLowerCase().includes(directoryQuery.toLowerCase())
   );
+
+  useEffect(() => {
+    setActiveDirectoryIndex((current) =>
+      current >= filteredDirectory.length ? -1 : current
+    );
+  }, [directoryQuery, filteredDirectory.length]);
+
+  useEffect(() => {
+    if (activeDirectoryIndex >= 0) {
+      directoryOptionRefs.current[activeDirectoryIndex]?.scrollIntoView({
+        block: 'nearest',
+      });
+    }
+  }, [activeDirectoryIndex]);
+
+  const handleDirectoryKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape' && directoryQuery) {
+      event.preventDefault();
+      setDirectoryQuery('');
+      setActiveDirectoryIndex(-1);
+      return;
+    }
+
+    if (event.key === 'Enter' && activeDirectoryIndex >= 0) {
+      const patient = filteredDirectory[activeDirectoryIndex];
+      if (patient) {
+        event.preventDefault();
+        onSelectPatient(patient.id);
+      }
+      return;
+    }
+
+    if (!isListNavigationKey(event.key)) return;
+    event.preventDefault();
+    setActiveDirectoryIndex(
+      moveListIndex(activeDirectoryIndex, filteredDirectory.length, event.key)
+    );
+  };
 
   const selected =
     patients.find((p) => p.id === selectedPatientId) ?? patients[0];
@@ -434,12 +476,22 @@ export function PatientsEmrView({
       >
         <div className="border-b border-line p-4 space-y-3 dark:border-line">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="typo-section-title text-ink dark:text-ink">
-              {tx(
-                `Patient Directory (${patients.length})`,
-                `دليل المرضى (${patients.length})`
-              )}
-            </h2>
+            <div className="min-w-0">
+              <h2 className="typo-section-title text-ink dark:text-ink">
+                {tx(
+                  `Patient Directory (${filteredDirectory.length})`,
+                  `دليل المرضى (${filteredDirectory.length})`
+                )}
+              </h2>
+              {directoryQuery ? (
+                <p className="typo-helper mt-0.5 text-ink-muted dark:text-ink-muted">
+                  {tx(
+                    `${filteredDirectory.length} of ${patients.length} patients`,
+                    `${filteredDirectory.length} من ${patients.length} مريض`
+                  )}
+                </p>
+              ) : null}
+            </div>
             <button
               type="button"
               onClick={onOpenRegisterPatient}
@@ -449,31 +501,84 @@ export function PatientsEmrView({
               <span>{tx('Register', 'تسجيل')}</span>
             </button>
           </div>
-          <input
-            type="text"
-            aria-label={tx('Filter patient directory', 'تصفية دليل المرضى')}
-            value={directoryQuery}
-            onChange={(e) => setDirectoryQuery(e.target.value)}
-            placeholder={tx(
-              'Filter by name, ID, or diagnosis...',
-              'تصفية بالاسم أو رقم الملف أو التشخيص...'
-            )}
-            className="typo-control h-9 w-full rounded-lg border border-line bg-canvas px-3 font-normal text-ink dark:border-line dark:bg-canvas dark:text-ink"
-          />
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted dark:text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={filteredDirectory.length > 0}
+              aria-controls="patient-directory-results"
+              aria-activedescendant={
+                activeDirectoryIndex >= 0
+                  ? `patient-directory-option-${activeDirectoryIndex}`
+                  : undefined
+              }
+              aria-label={tx('Filter patient directory', 'تصفية دليل المرضى')}
+              value={directoryQuery}
+              onChange={(e) => setDirectoryQuery(e.target.value)}
+              onKeyDown={handleDirectoryKeyDown}
+              placeholder={tx(
+                'Filter by name, ID, or diagnosis...',
+                'تصفية بالاسم أو رقم الملف أو التشخيص...'
+              )}
+              className="typo-control h-9 w-full rounded-lg border border-line bg-canvas ps-9 pe-9 font-normal text-ink dark:border-line dark:bg-canvas dark:text-ink"
+            />
+            {directoryQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDirectoryQuery('');
+                  setActiveDirectoryIndex(-1);
+                }}
+                aria-label={tx('Clear patient filter', 'مسح تصفية المرضى')}
+                className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:text-ink dark:text-ink-muted dark:hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        <div className="divide-y divide-line dark:divide-line max-h-[540px] overflow-y-auto">
-          {filteredDirectory.map((pat) => {
+        <div
+          id="patient-directory-results"
+          role="listbox"
+          aria-label={tx('Matching patients', 'المرضى المطابقون')}
+          className="divide-y divide-line dark:divide-line max-h-[540px] overflow-y-auto"
+        >
+          {filteredDirectory.length === 0 ? (
+            <p className="typo-helper px-4 py-8 text-center text-ink-muted dark:text-ink-muted">
+              {tx('No matching patients.', 'لا يوجد مرضى مطابقون.')}
+            </p>
+          ) : null}
+          {filteredDirectory.map((pat, index) => {
             const active = pat.id === selected.id;
+            const highlighted = activeDirectoryIndex === index;
             return (
               <button
                 key={pat.id}
+                ref={(node) => {
+                  directoryOptionRefs.current[index] = node;
+                }}
+                id={`patient-directory-option-${index}`}
                 type="button"
-                onClick={() => onSelectPatient(pat.id)}
+                role="option"
+                aria-selected={active}
+                data-highlighted={highlighted ? 'true' : undefined}
+                onMouseEnter={() => setActiveDirectoryIndex(index)}
+                onClick={() => {
+                  onSelectPatient(pat.id);
+                  setActiveDirectoryIndex(-1);
+                }}
                 className={`typo-btn w-full px-4 py-3 text-start transition-colors ${
                   active
                     ? 'bg-success-bg/70 dark:bg-success-bg'
-                    : 'hover:bg-canvas dark:hover:bg-surface-elevated/60'
+                    : highlighted
+                      ? 'bg-canvas dark:bg-surface-elevated/60'
+                      : 'hover:bg-canvas dark:hover:bg-surface-elevated/60'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
