@@ -33,6 +33,8 @@ export interface DashboardRangeSummary {
   appointments: number;
   completedSessions: number;
   newPatients: number;
+  /** Patients with recorded activity in the range who registered before it. */
+  returningPatients: number;
 }
 
 const MONTH_LABELS_EN = [
@@ -310,6 +312,20 @@ export function buildDashboardRangeSummary({
       isDateInWindow(tx.date, window) &&
       recordCurrency(tx, invoicesById) === currency
   );
+  const patientsById = Object.fromEntries(patients.map((patient) => [patient.id, patient]));
+  const activePatientIds = new Set<string>();
+  for (const appointment of appointments) {
+    if (appointment.status !== 'cancelled' && isDateInWindow(appointment.date, window)) {
+      activePatientIds.add(appointment.patientId);
+    }
+  }
+  for (const session of sessions) {
+    if (isDateInWindow(session.date, window)) activePatientIds.add(session.patientId);
+  }
+  const returningPatients = Array.from(activePatientIds).filter((patientId) => {
+    const patient = patientsById[patientId];
+    return Boolean(patient && patient.registeredAt.slice(0, 10) < window.startDate);
+  }).length;
 
   return {
     collected: roundCurrency(
@@ -321,6 +337,7 @@ export function buildDashboardRangeSummary({
       (item) => item.status === 'completed' && isDateInWindow(item.date, window)
     ).length,
     newPatients: patients.filter((item) => isDateInWindow(item.registeredAt, window)).length,
+    returningPatients,
   };
 }
 

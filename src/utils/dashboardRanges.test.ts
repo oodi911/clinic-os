@@ -111,17 +111,17 @@ test('collection histogram uses real records, separates currency, and excludes r
 test('record histograms and range summaries count only records inside the window', () => {
   const window = buildDashboardRangeWindow('month', REFERENCE_DATE);
   const appointments = [
-    { date: '2026-11-02' },
-    { date: '2026-10-31' },
-    { date: '2026-11-30' },
+    { date: '2026-11-02', patientId: 'pat-returning' },
+    { date: '2026-10-31', patientId: 'pat-returning' },
+    { date: '2026-11-30', patientId: 'pat-new' },
   ] as Appointment[];
   const sessions = [
-    { date: '2026-11-03', status: 'completed' },
-    { date: '2026-11-04', status: 'scheduled' },
+    { date: '2026-11-03', status: 'completed', patientId: 'pat-returning' },
+    { date: '2026-11-04', status: 'scheduled', patientId: 'pat-new' },
   ] as TreatmentSession[];
   const patients = [
-    { registeredAt: '2026-11-05' },
-    { registeredAt: '2026-10-20' },
+    { id: 'pat-new', registeredAt: '2026-11-05' },
+    { id: 'pat-returning', registeredAt: '2026-10-20' },
   ] as Patient[];
   const egpInvoice = invoice('inv-egp');
   const transactions = [
@@ -150,5 +150,6 @@ test('record histograms and range summaries count only records inside the window
     appointments: 2,
     completedSessions: 1,
     newPatients: 1,
+    returningPatients: 1,
   });
 });

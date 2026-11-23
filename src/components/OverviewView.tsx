@@ -27,7 +27,9 @@ import type {
   AuthUser,
   CashCustodyAccount,
   CashHandover,
+  CollectionRequest,
   ConnectivityStatus,
+  CurrencyCode,
   Invoice,
   Patient,
   PaymentTransaction,
@@ -43,6 +45,8 @@ import {
   canAccessCashier,
   canAccessFinancials,
   canAccessTechnicalMonitoring,
+  computeFinancialSummaryByCurrency,
+  getRemainingPlanSessions,
   ReceptionSummary,
   formatHourTime,
 } from '../utils/clinicLogic';
@@ -70,6 +74,10 @@ import {
   type DashboardRangeKey,
 } from '../utils/dashboardRanges';
 import { formatCurrency } from '../utils/money';
+import {
+  CLINIC_DAY_END_HOUR,
+  CLINIC_DAY_START_HOUR,
+} from '../utils/calendar';
 import { TODAY_DATE } from '../data/clinicSeed';
 import { useI18n } from '../i18n/I18nContext';
 import {
@@ -122,6 +130,8 @@ export interface OverviewViewProps {
   handovers: CashHandover[];
   auditLogs: AuditLogEntry[];
   technicalIssues: TechnicalIssue[];
+  collectionRequests: CollectionRequest[];
+  activeCurrency?: CurrencyCode;
   summary: ReceptionSummary;
   connectivityStatus: ConnectivityStatus;
   pendingSyncCount: number;
@@ -140,6 +150,8 @@ export interface OverviewViewProps {
   /** Cashier navigation is gated by the same RBAC used throughout the app. */
   canOpenCashier: boolean;
   onOpenCashier: (sessionId?: string) => void;
+  /** Present only when the current role is allowed to resolve collection requests. */
+  onCancelCollectionRequest?: (requestId: string) => Promise<void>;
 }
 
 interface MetricDef {
@@ -485,9 +497,11 @@ function ReceptionFlowLane({
 function BarStrip({
   items,
   emptyLabel,
+  valueFormatter,
 }: {
   items: Array<{ label: string; value: number }>;
   emptyLabel: string;
+  valueFormatter?: (value: number) => string;
 }) {
   if (items.every((item) => item.value === 0)) {
     return <EmptyState title={emptyLabel} />;
@@ -507,7 +521,7 @@ function BarStrip({
             />
           </div>
           <span className="typo-helper text-end font-mono-data ltr-isolate text-ink">
-            {item.value}
+            {valueFormatter ? valueFormatter(item.value) : item.value}
           </span>
         </div>
       ))}
@@ -578,6 +592,8 @@ export function OverviewView({
   handovers,
   auditLogs,
   technicalIssues,
+  collectionRequests,
+  activeCurrency,
   summary,
   connectivityStatus,
   pendingSyncCount,
@@ -593,6 +609,7 @@ export function OverviewView({
   onUpdateAppointmentStatus,
   canOpenCashier,
   onOpenCashier,
+  onCancelCollectionRequest,
 }: OverviewViewProps) {
   const { locale, tx } = useI18n();
   const [selectedDate, setSelectedDate] = useState(TODAY_DATE);
@@ -600,7 +617,10 @@ export function OverviewView({
   const [useCustomRange, setUseCustomRange] = useState(false);
   const [customRangeStart, setCustomRangeStart] = useState(TODAY_DATE);
   const [customRangeEnd, setCustomRangeEnd] = useState(TODAY_DATE);
+  const [cancellingRequestId, setCancellingRequestId] = useState<string | null>(null);
+  const [collectionRequestError, setCollectionRequestError] = useState<string | null>(null);
   const clinicNow = useMemo(() => getOperationalNow(TODAY_DATE), []);
+  const currency: CurrencyCode = activeCurrency ?? 'EGP';
 
   const model = useMemo(
     () =>
@@ -669,9 +689,9 @@ export function OverviewView({
   const collectionBuckets = useMemo(
     () =>
       canAccessFinancials(role)
-        ? buildCollectionHistogram(transactions, invoices, rangeWindow, 'EGP', locale)
+        ? buildCollectionHistogram(transactions, invoices, rangeWindow, currency, locale)
         : [],
-    [role, transactions, invoices, rangeWindow, locale]
+    [role, transactions, invoices, rangeWindow, currency, locale]
   );
   const appointmentBuckets = useMemo(
     () => buildRecordCountHistogram(appointments, rangeWindow, locale),
@@ -686,9 +706,9 @@ export function OverviewView({
         transactions,
         invoices,
         window: rangeWindow,
-        currency: 'EGP',
+        currency,
       }),
-    [appointments, sessions, patients, transactions, invoices, rangeWindow]
+    [appointments, sessions, patients, transactions, invoices, rangeWindow, currency]
   );
 
   const selectedAppointments = useMemo(
@@ -706,7 +726,62 @@ export function OverviewView({
   const myPatients = patients.filter((p) => model.scope.patientIds.has(p.id));
   const showFinancials = canAccessFinancials(role);
   const showMonitoring = canAccessTechnicalMonitoring(role);
-  const currency = 'EGP';
+
+  const financialSummary = useMemo(
+    () =>
+      showFinancials
+        ? computeFinancialSummaryByCurrency(
+            invoices,
+            transactions,
+            TODAY_DATE,
+            TODAY_DATE.slice(0, 7)
+          )[currency]
+        : null,
+    [showFinancials, invoices, transactions, currency]
+  );
+
+  const attendanceCount =
+    model.appointments.byStatus['checked-in'] +
+    model.appointments.byStatus.waiting +
+    model.appointments.byStatus['in-session'] +
+    model.appointments.byStatus.completed;
+  const attendanceRate = model.appointments.today.length
+    ? Math.round((attendanceCount / model.appointments.today.length) * 100)
+    : 0;
+  const remainingPlanSessions = useMemo(
+    () =>
+      plans
+        .filter((plan) => plan.status === 'Active')
+        .reduce(
+          (total, plan) => total + getRemainingPlanSessions(plan, sessions).remainingCount,
+          0
+        ),
+    [plans, sessions]
+  );
+  const pendingCollectionRequests = useMemo(
+    () => collectionRequests.filter((request) => request.status === 'pending'),
+    [collectionRequests]
+  );
+  const clinicDayMinutes = (CLINIC_DAY_END_HOUR - CLINIC_DAY_START_HOUR) * 60;
+  const utilizationLabel = (bookedMinutes: number) =>
+    `${Math.round((bookedMinutes / clinicDayMinutes) * 100)}%`;
+
+  const handleCancelCollectionRequest = async (requestId: string) => {
+    if (!onCancelCollectionRequest || cancellingRequestId) return;
+    setCancellingRequestId(requestId);
+    setCollectionRequestError(null);
+    try {
+      await onCancelCollectionRequest(requestId);
+    } catch (error) {
+      setCollectionRequestError(
+        error instanceof Error
+          ? error.message
+          : tx('Could not cancel the collection request.', 'تعذر إلغاء طلب التحصيل.')
+      );
+    } finally {
+      setCancellingRequestId(null);
+    }
+  };
 
   const greeting = tx(
     `Welcome back, ${currentUser.displayName}`,
@@ -1079,6 +1154,14 @@ export function OverviewView({
                   'جميع الأرقام مستمدة من نشاط العيادة المسجل.'
                 )}
               </p>
+              {role === 'owner' ? (
+                <p className="typo-helper mt-0.5 text-ink-muted">
+                  {tx(
+                    'Demo workspace: figures reflect the seeded dataset, not live production activity.',
+                    'مساحة تجريبية: تعكس الأرقام البيانات الأولية وليس نشاطاً إنتاجياً مباشراً.'
+                  )}
+                </p>
+              ) : null}
             </div>
             <div className="flex flex-col items-start gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -1106,7 +1189,7 @@ export function OverviewView({
                         value: (
                           <Money
                             amount={rangeSummary.collected}
-                            currency="EGP"
+                            currency={currency}
                             locale={locale}
                           />
                         ),
@@ -1132,9 +1215,13 @@ export function OverviewView({
                   icon: CheckCircle2,
                 },
                 {
-                  id: 'range-new-patients',
-                  label: tx('New Patients', 'مرضى جدد'),
-                  value: String(rangeSummary.newPatients),
+                  id: 'range-new-returning-patients',
+                  label: tx('New / Returning Patients', 'مرضى جدد / عائدون'),
+                  value: `${rangeSummary.newPatients} / ${rangeSummary.returningPatients}`,
+                  hint: tx(
+                    'Registered in range / registered earlier with recorded activity',
+                    'مسجلون في الفترة / مسجلون سابقاً مع نشاط مسجل'
+                  ),
                   icon: UserPlus,
                 },
               ]}
@@ -1166,6 +1253,43 @@ export function OverviewView({
                   value: String(model.appointments.waiting.length),
                   tone: model.appointments.waiting.length > 3 ? 'warning' : 'neutral',
                   icon: Clock,
+                },
+                {
+                  id: 'attendance',
+                  label: tx('Attendance', 'الحضور'),
+                  value: `${attendanceCount}/${model.appointments.today.length}`,
+                  hint: tx(
+                    `${attendanceRate}% of today's appointments reached check-in`,
+                    `${attendanceRate}% من مواعيد اليوم وصلت إلى تسجيل الحضور`
+                  ),
+                  icon: Activity,
+                },
+                {
+                  id: 'remaining-sessions',
+                  label: tx('Remaining Sessions', 'الجلسات المتبقية'),
+                  value: String(remainingPlanSessions),
+                  hint: tx(
+                    'Counted from active treatment plans',
+                    'محسوبة من خطط العلاج النشطة'
+                  ),
+                  icon: ClipboardList,
+                },
+                {
+                  id: 'net-revenue',
+                  label: tx('Net Revenue', 'صافي الإيراد'),
+                  value: (
+                    <Money
+                      amount={financialSummary?.netRevenue ?? 0}
+                      currency={currency}
+                      locale={locale}
+                    />
+                  ),
+                  hint: tx(
+                    'Recorded payments minus recorded refunds',
+                    'المدفوعات المسجلة مطروحاً منها المبالغ المستردة المسجلة'
+                  ),
+                  icon: Wallet,
+                  tone: 'positive',
                 },
                 {
                   id: 'collected',
@@ -1286,13 +1410,13 @@ export function OverviewView({
                 <Panel
                   title={tx('Collections Histogram', 'مدرج التحصيلات')}
                   description={tx(
-                    'Recorded EGP payments in the selected range',
-                    'مدفوعات الجنيه المسجلة في الفترة المحددة'
+                    `Recorded ${currency} payments in the selected range`,
+                    `مدفوعات ${currency} المسجلة في الفترة المحددة`
                   )}
                 >
                   <Histogram
                     buckets={collectionBuckets}
-                    valueFormatter={(value) => formatCurrency(value, 'EGP', locale)}
+                    valueFormatter={(value) => formatCurrency(value, currency, locale)}
                     emptyLabel={tx(
                       'No recorded payments in this range.',
                       'لا توجد مدفوعات مسجلة في هذه الفترة.'
@@ -1372,17 +1496,27 @@ export function OverviewView({
                         </div>
                         <span className="typo-helper shrink-0 font-mono-data ltr-isolate text-ink">
                           {item.todayAppointments} {tx('appts', 'مواعيد')} ·{' '}
-                          {item.todayCompletedSessions} {tx('done', 'منجز')}
+                          {item.todayCompletedSessions} {tx('done', 'منجز')} ·{' '}
+                          {item.todayBookedMinutes} {tx('min', 'د')} ·{' '}
+                          {utilizationLabel(item.todayBookedMinutes)}
                         </span>
                       </div>
                     ))}
                   </div>
                 </Panel>
 
-                <Panel title={tx('Room Utilization', 'استخدام الغرف')}>
+                <Panel
+                  title={tx('Room Utilization', 'استخدام الغرف')}
+                  description={tx(
+                    `Booked minutes against the ${clinicDayMinutes}-minute clinic day`,
+                    `الدقائق المحجوزة مقابل يوم عمل من ${clinicDayMinutes} دقيقة`
+                  )}
+                >
                   <BarStrip
                     items={model.rooms.map((room) => ({
-                      label: translateRoom(room.room, locale),
+                      label: `${translateRoom(room.room, locale)} · ${utilizationLabel(
+                        room.bookedMinutes
+                      )}`,
                       value: room.bookedMinutes,
                     }))}
                     emptyLabel={tx('No booked rooms', 'لا توجد غرف محجوزة')}
@@ -1552,6 +1686,66 @@ export function OverviewView({
             </>
           ) : null}
 
+          {role === 'owner' || role === 'admin' ? (
+            <Panel
+              title={tx('Pending Collection Requests', 'طلبات التحصيل المعلقة')}
+              description={tx(
+                'Clinical hand-off notes only — never counted as revenue.',
+                'ملاحظات تسليم سريرية فقط — لا تُحسب كإيراد.'
+              )}
+            >
+              {collectionRequestError ? (
+                <p role="alert" className="typo-helper mb-3 text-danger">
+                  {collectionRequestError}
+                </p>
+              ) : null}
+              {pendingCollectionRequests.length === 0 ? (
+                <EmptyState
+                  icon={<Clock className="h-5 w-5" />}
+                  title={tx('No pending requests', 'لا توجد طلبات معلقة')}
+                />
+              ) : (
+                <ul className="divide-y divide-line">
+                  {pendingCollectionRequests.map((request) => (
+                    <li
+                      key={request.id}
+                      className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p className="typo-label text-ink">
+                          {patientsById[request.patientId]?.name ?? request.patientId}
+                          <span className="ms-2 font-mono-data ltr-isolate text-ink-muted">
+                            <Money amount={request.amountDue} currency={currency} locale={locale} />
+                          </span>
+                        </p>
+                        <p className="typo-helper text-ink-muted">
+                          {therapistsById[request.therapistId]?.name ?? request.therapistId} ·{' '}
+                          {request.requestedByName} ·{' '}
+                          <span className="font-mono-data ltr-isolate">
+                            {request.requestedAt.slice(0, 16).replace('T', ' ')}
+                          </span>
+                        </p>
+                        <p className="typo-helper text-ink-muted">{request.note}</p>
+                      </div>
+                      {onCancelCollectionRequest ? (
+                        <button
+                          type="button"
+                          disabled={cancellingRequestId === request.id}
+                          onClick={() => void handleCancelCollectionRequest(request.id)}
+                          className="typo-btn typo-label h-8 shrink-0 rounded-lg border border-line px-2.5 text-ink-muted hover:text-ink disabled:opacity-50"
+                        >
+                          {cancellingRequestId === request.id
+                            ? tx('Cancelling…', 'جارٍ الإلغاء…')
+                            : tx('Cancel request', 'إلغاء الطلب')}
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          ) : null}
+
           {showFinancials ? (
             <Panel
               title={tx('Financial Snapshot', 'لمحة مالية')}
@@ -1567,11 +1761,17 @@ export function OverviewView({
                 )
               }
             >
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-card border border-line bg-canvas p-3">
                   <p className="typo-label text-ink-muted">{tx('Collected Today', 'المحصل اليوم')}</p>
                   <p className="typo-section-title mt-1 ltr-isolate text-ink">
                     <Money amount={model.financial?.collectedToday ?? 0} currency={currency} locale={locale} />
+                  </p>
+                </div>
+                <div className="rounded-card border border-line bg-canvas p-3">
+                  <p className="typo-label text-ink-muted">{tx('Refunds Today', 'المسترد اليوم')}</p>
+                  <p className="typo-section-title mt-1 ltr-isolate text-ink">
+                    <Money amount={model.financial?.refundsToday ?? 0} currency={currency} locale={locale} />
                   </p>
                 </div>
                 <div className="rounded-card border border-line bg-canvas p-3">
@@ -1587,6 +1787,21 @@ export function OverviewView({
                   </p>
                 </div>
               </div>
+              {role === 'owner' && model.financial ? (
+                <div className="mt-4 border-t border-line pt-3">
+                  <p className="typo-label mb-2 text-ink-muted">
+                    {tx('Five-Day Collection Trend', 'اتجاه التحصيل لخمسة أيام')}
+                  </p>
+                  <BarStrip
+                    items={model.financial.dailyCollections.map((entry) => ({
+                      label: entry.date,
+                      value: entry.amount,
+                    }))}
+                    valueFormatter={(value) => formatCurrency(value, currency, locale)}
+                    emptyLabel={tx('No recorded collections', 'لا توجد تحصيلات مسجلة')}
+                  />
+                </div>
+              ) : null}
               {role === 'owner' ? (
                 <p className="typo-helper mt-3 text-ink-muted">
                   {tx(

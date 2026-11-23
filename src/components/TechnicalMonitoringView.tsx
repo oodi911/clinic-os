@@ -36,6 +36,14 @@ interface TechnicalMonitoringViewProps {
       resolutionNotes: string;
     }
   ) => Promise<void>;
+  /** Reports failed live diagnostics through the existing scrubbed telemetry flow. */
+  onReportIssue?: (params: {
+    category: TechnicalIssue['category'];
+    severity: TechnicalIssue['severity'];
+    module: string;
+    description: string;
+    errorCode: string;
+  }) => void;
 }
 
 interface HealthSummary {
@@ -48,12 +56,20 @@ interface HealthSummary {
   checkedAt: string;
 }
 
+const SEVERITY_RANK: Record<TechnicalIssueSeverity, number> = {
+  Critical: 0,
+  High: 1,
+  Medium: 2,
+  Low: 3,
+};
+
 export function TechnicalMonitoringView({
   issues,
   pendingOperations,
   connectivityStatus,
   isOnline,
   onUpdateIssue,
+  onReportIssue,
 }: TechnicalMonitoringViewProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -73,6 +89,7 @@ export function TechnicalMonitoringView({
   const [statusFilter, setStatusFilter] = useState<TechnicalIssueStatus | 'all'>('all');
   const [severityFilter, setSeverityFilter] = useState<TechnicalIssueSeverity | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState<TechnicalIssueCategory | 'all'>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'severity'>('newest');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<TechnicalIssueStatus>('Investigating');
   const [draftAssignee, setDraftAssignee] = useState('');
@@ -90,16 +107,23 @@ export function TechnicalMonitoringView({
       ]);
       let apiOk = false;
       let sqliteOk = false;
+      let healthFailure: string | null = null;
       try {
         const res = await fetch('/api/health', { credentials: 'include' });
         if (res.ok) {
           const data = (await res.json()) as { ok?: boolean; sqliteOk?: boolean };
           apiOk = Boolean(data.ok);
           sqliteOk = Boolean(data.sqliteOk);
+          if (!apiOk || !sqliteOk) {
+            healthFailure = 'Health endpoint reported a degraded API or SQLite state';
+          }
+        } else {
+          healthFailure = `Health endpoint returned HTTP ${res.status}`;
         }
       } catch {
         apiOk = false;
         sqliteOk = false;
+        healthFailure = 'Health endpoint unreachable';
       }
 
       let swRegistered = false;
@@ -117,6 +141,16 @@ export function TechnicalMonitoringView({
         swRegistered,
         checkedAt: new Date().toLocaleTimeString(),
       });
+
+      if (healthFailure) {
+        onReportIssue?.({
+          category: 'API',
+          severity: healthFailure === 'Health endpoint unreachable' ? 'High' : 'Medium',
+          module: 'runHealthDiagnostics',
+          description: healthFailure,
+          errorCode: 'ERR_HEALTH_CHECK_FAILED',
+        });
+      }
     } finally {
       setCheckingHealth(false);
     }
@@ -128,7 +162,7 @@ export function TechnicalMonitoringView({
 
   const filteredIssues = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return issues.filter((iss) => {
+    const matched = issues.filter((iss) => {
       if (statusFilter !== 'all' && iss.status !== statusFilter) return false;
       if (severityFilter !== 'all' && iss.severity !== severityFilter) return false;
       if (categoryFilter !== 'all' && iss.category !== categoryFilter) return false;
@@ -139,7 +173,15 @@ export function TechnicalMonitoringView({
         iss.errorCode.toLowerCase().includes(q)
       );
     });
-  }, [issues, statusFilter, severityFilter, categoryFilter, query]);
+    return matched.sort((a, b) => {
+      if (sortBy === 'severity') {
+        const bySeverity = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
+        if (bySeverity !== 0) return bySeverity;
+      }
+      const byTime = b.timestamp.localeCompare(a.timestamp);
+      return sortBy === 'oldest' ? -byTime : byTime;
+    });
+  }, [issues, statusFilter, severityFilter, categoryFilter, query, sortBy]);
 
   const pendingCount = pendingOperations.filter(
     (o) => o.status === 'pending' || o.status === 'error'
@@ -148,6 +190,20 @@ export function TechnicalMonitoringView({
   const openIssueCount = issues.filter(
     (i) => i.status === 'Open' || i.status === 'Investigating'
   ).length;
+  const severityCounts = issues.reduce<Record<TechnicalIssueSeverity, number>>(
+    (counts, issue) => {
+      counts[issue.severity] += 1;
+      return counts;
+    },
+    { Critical: 0, High: 0, Medium: 0, Low: 0 }
+  );
+  const statusCounts = issues.reduce<Record<TechnicalIssueStatus, number>>(
+    (counts, issue) => {
+      counts[issue.status] += 1;
+      return counts;
+    },
+    { Open: 0, Investigating: 0, Resolved: 0, Closed: 0 }
+  );
 
   const startEdit = (issue: TechnicalIssue) => {
     setEditingId(issue.id);
@@ -256,6 +312,29 @@ export function TechnicalMonitoringView({
         </div>
       </div>
 
+      {/* Recorded issue distribution — derived only from existing issue records */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-3 dark:border-line dark:bg-surface">
+        <span className="typo-label text-ink-muted dark:text-ink-muted">
+          {isAr ? 'توزيع البلاغات:' : 'Issue distribution:'}
+        </span>
+        {(['Critical', 'High', 'Medium', 'Low'] as const).map((severity) => (
+          <span
+            key={severity}
+            className="rounded-md border border-line bg-canvas px-2 py-1 font-mono-data typo-helper text-ink dark:border-line dark:bg-canvas dark:text-ink"
+          >
+            {severity}: {severityCounts[severity]}
+          </span>
+        ))}
+        {(['Open', 'Investigating', 'Resolved', 'Closed'] as const).map((status) => (
+          <span
+            key={status}
+            className="rounded-md border border-line bg-canvas px-2 py-1 font-mono-data typo-helper text-ink-muted dark:border-line dark:bg-canvas dark:text-ink-muted"
+          >
+            {status}: {statusCounts[status]}
+          </span>
+        ))}
+      </div>
+
       {/* Filters & Redacted Telemetry Log */}
       <div className="rounded-2xl border border-line bg-white p-5 space-y-4 dark:border-line dark:bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -331,6 +410,17 @@ export function TechnicalMonitoringView({
               <option value="Investigating">Investigating</option>
               <option value="Resolved">Resolved</option>
               <option value="Closed">Closed</option>
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'severity')}
+              aria-label={isAr ? 'ترتيب البلاغات' : 'Sort issues'}
+              className="h-10 rounded-lg border border-line bg-canvas px-2.5 typo-label dark:border-line dark:bg-canvas"
+            >
+              <option value="newest">{isAr ? 'الأحدث أولاً' : 'Newest first'}</option>
+              <option value="oldest">{isAr ? 'الأقدم أولاً' : 'Oldest first'}</option>
+              <option value="severity">{isAr ? 'حسب الخطورة' : 'By severity'}</option>
             </select>
           </div>
         </div>

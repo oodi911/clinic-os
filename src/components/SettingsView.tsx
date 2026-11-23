@@ -20,6 +20,7 @@ import {
   DiscountPolicy,
   LanguageDirection,
   PaymentMethodConfig,
+  PaymentPermissionState,
   PrinterConfig,
   UserRole,
 } from '../types/clinic';
@@ -32,6 +33,11 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { useI18n } from '../i18n/I18nContext';
 import { translateConnectivityShort } from '../i18n/translations';
 import { EscPosBridgePreview } from './ReceiptPrintModal';
+
+/** Existing demo-directory admin eligible for the server-enforced collection grant. */
+const ADMIN_COLLECTOR_CANDIDATES = [
+  { id: 'usr-admin', name: 'Nadia Farid', username: 'nadia.admin' },
+] as const;
 
 interface SettingsViewProps {
   currentRole: UserRole;
@@ -126,6 +132,13 @@ export function SettingsView({
   const [pmError, setPmError] = useState<string | null>(null);
   const [pmNotice, setPmNotice] = useState<string | null>(null);
 
+  const [paymentPermissions, setPaymentPermissions] = useState<PaymentPermissionState>(
+    clinicSettings.paymentPermissions ?? { adminPaymentCollectorUserIds: [] }
+  );
+  const [savingCollector, setSavingCollector] = useState<string | null>(null);
+  const [collectorNotice, setCollectorNotice] = useState<string | null>(null);
+  const [collectorError, setCollectorError] = useState<string | null>(null);
+
   useEffect(() => {
     if (clinicSettings.discountPolicy) {
       setDiscountPolicy(clinicSettings.discountPolicy);
@@ -133,6 +146,9 @@ export function SettingsView({
     if (clinicSettings.printerConfig) {
       setPrinterConfig(clinicSettings.printerConfig);
     }
+    setPaymentPermissions(
+      clinicSettings.paymentPermissions ?? { adminPaymentCollectorUserIds: [] }
+    );
   }, [clinicSettings]);
 
   const handleSelectModel = async (modelId: BodyModelId) => {
@@ -253,6 +269,42 @@ export function SettingsView({
       );
     } finally {
       setSavingPm(false);
+    }
+  };
+
+  const handleToggleAdminCollector = async (userId: string, enabled: boolean) => {
+    if (!isSuperAdmin || savingCollector) return;
+    setSavingCollector(userId);
+    setCollectorError(null);
+    setCollectorNotice(null);
+    const nextIds = enabled
+      ? Array.from(
+          new Set([...paymentPermissions.adminPaymentCollectorUserIds, userId])
+        )
+      : paymentPermissions.adminPaymentCollectorUserIds.filter((id) => id !== userId);
+    try {
+      await onUpdateSettings({
+        paymentPermissions: { adminPaymentCollectorUserIds: nextIds },
+      });
+      setCollectorNotice(
+        enabled
+          ? tx(
+              'Collection permission granted. Server-side checks remain authoritative.',
+              'تم منح صلاحية التحصيل. تظل تحققات الخادم هي المرجع المعتمد.'
+            )
+          : tx(
+              'Collection permission revoked. Future server requests are denied immediately.',
+              'تم سحب صلاحية التحصيل. تُرفض طلبات الخادم المستقبلية فوراً.'
+            )
+      );
+    } catch (err) {
+      setCollectorError(
+        err instanceof Error
+          ? err.message
+          : tx('Unable to update collection permission.', 'تعذر تحديث صلاحية التحصيل.')
+      );
+    } finally {
+      setSavingCollector(null);
     }
   };
 
@@ -1049,6 +1101,82 @@ export function SettingsView({
               </div>
             </form>
           )}
+        </section>
+      )}
+
+      {/* Owner-only granular collection-right delegation (existing server-enforced field) */}
+      {isSuperAdmin && (
+        <section className="rounded-xl border border-line bg-white p-6 space-y-5 dark:border-line dark:bg-surface">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-primary dark:text-accent-text" />
+            <div>
+              <h2 className="typo-section-title text-ink dark:text-ink">
+                {tx(
+                  'Collection Permission Delegation',
+                  'تفويض صلاحية التحصيل'
+                )}
+              </h2>
+              <p className="typo-helper text-ink-muted dark:text-ink-muted">
+                {tx(
+                  'Grant or revoke the existing Admin collection permission. The server rechecks every payment request.',
+                  'امنح أو اسحب صلاحية التحصيل الحالية لمدير التشغيل. يعيد الخادم التحقق من كل طلب دفع.'
+                )}
+              </p>
+            </div>
+          </div>
+
+          {collectorError ? (
+            <p role="alert" className="typo-helper text-danger dark:text-danger">
+              {collectorError}
+            </p>
+          ) : null}
+          {collectorNotice ? (
+            <p className="typo-helper text-accent-text dark:text-accent-text">
+              {collectorNotice}
+            </p>
+          ) : null}
+
+          <div className="divide-y divide-line rounded-lg border border-line dark:border-line">
+            {ADMIN_COLLECTOR_CANDIDATES.map((candidate) => {
+              const granted = paymentPermissions.adminPaymentCollectorUserIds.includes(
+                candidate.id
+              );
+              return (
+                <label
+                  key={candidate.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3"
+                >
+                  <span className="min-w-0">
+                    <span className="typo-label block font-medium text-ink dark:text-ink">
+                      {candidate.name}
+                    </span>
+                    <span className="font-mono-data typo-helper text-ink-muted dark:text-ink-muted">
+                      {candidate.username} · {candidate.id}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={granted}
+                    disabled={savingCollector !== null}
+                    onChange={(event) =>
+                      void handleToggleAdminCollector(candidate.id, event.target.checked)
+                    }
+                    aria-label={tx(
+                      `Allow ${candidate.name} to collect payments`,
+                      `السماح لـ ${candidate.name} بتحصيل المدفوعات`
+                    )}
+                    className="h-4 w-4 accent-primary"
+                  />
+                </label>
+              );
+            })}
+          </div>
+          <p className="typo-helper text-ink-muted dark:text-ink-muted">
+            {tx(
+              'This is the only delegation field in the approved schema. User roles, HR/IT delegation, clearance, and session revocation require separate schema approval.',
+              'هذا هو حقل التفويض الوحيد في المخطط المعتمد. أدوار المستخدمين وتفويض الموارد البشرية وتقنية المعلومات وإجراءات الموافقة وإبطال الجلسات تتطلب موافقة منفصلة على المخطط.'
+            )}
+          </p>
         </section>
       )}
 

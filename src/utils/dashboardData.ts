@@ -56,6 +56,7 @@ export interface DashboardSource {
 export interface DashboardTherapistWorkload {
   therapist: Therapist;
   todayAppointments: number;
+  todayBookedMinutes: number;
   todayCompletedSessions: number;
   assignedPatients: number;
 }
@@ -308,21 +309,30 @@ export function buildDashboardModel(
     .filter((therapist) =>
       role === 'therapist' ? therapist.id === scope.therapistId : true
     )
-    .map((therapist) => ({
-      therapist,
-      todayAppointments: todayAppointments.filter(
-        (a) => a.therapistId === therapist.id
-      ).length,
-      todayCompletedSessions: scopedSessions.filter(
-        (s) =>
-          s.therapistId === therapist.id &&
-          s.date === source.todayDate &&
-          s.status === 'completed'
-      ).length,
-      assignedPatients: scopedPatients.filter(
-        (p) => p.treatingTherapistId === therapist.id
-      ).length,
-    }));
+    .map((therapist) => {
+      const assignedAppointments = todayAppointments.filter(
+        (a) => a.therapistId === therapist.id && a.status !== 'cancelled'
+      );
+      return {
+        therapist,
+        todayAppointments: todayAppointments.filter(
+          (a) => a.therapistId === therapist.id
+        ).length,
+        todayBookedMinutes: assignedAppointments.reduce(
+          (minutes, appointment) => minutes + appointment.durationMinutes,
+          0
+        ),
+        todayCompletedSessions: scopedSessions.filter(
+          (s) =>
+            s.therapistId === therapist.id &&
+            s.date === source.todayDate &&
+            s.status === 'completed'
+        ).length,
+        assignedPatients: scopedPatients.filter(
+          (p) => p.treatingTherapistId === therapist.id
+        ).length,
+      };
+    });
 
   const rooms: DashboardRoomUsage[] = ROOMS.map((room) => {
     const roomAppointments = todayAppointments.filter((a) => a.room === room);

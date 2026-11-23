@@ -1711,12 +1711,14 @@ export default function App() {
     }
     if (
       !canManageSuperAdminBillingSettings(currentRole) &&
-      (updates.discountPolicy !== undefined || updates.activeCurrency !== undefined)
+      (updates.discountPolicy !== undefined ||
+        updates.activeCurrency !== undefined ||
+        updates.paymentPermissions !== undefined)
     ) {
       throw new Error(
         locale === 'ar'
-          ? 'تعديل سياسة الخصم والعملة مقتصر على المالك (Super Admin) فقط.'
-          : 'Only Super Admin (Owner) can modify discount policy or currency.'
+          ? 'تعديل سياسة الخصم والعملة وصلاحيات التحصيل مقتصر على المالك (Super Admin) فقط.'
+          : 'Only Super Admin (Owner) can modify discount policy, currency, or collection permissions.'
       );
     }
 
@@ -1997,9 +1999,9 @@ export default function App() {
         entityType: 'invoice',
         entityId: invoice.id,
         action: 'create',
-        summary: `Created invoice ${invoice.invoiceNumber} ($${invoice.totalAmount.toFixed(
-          2
-        )})`,
+        summary: `Created invoice ${invoice.invoiceNumber} (${
+          invoice.currency ?? 'EGP'
+        } ${invoice.totalAmount.toFixed(2)})`,
       },
       [
         {
@@ -3774,6 +3776,8 @@ export default function App() {
                 handovers={handovers}
                 auditLogs={auditLogs}
                 technicalIssues={technicalIssues}
+                collectionRequests={collectionRequests}
+                activeCurrency={clinicSettings.activeCurrency ?? 'EGP'}
                 summary={summary}
                 connectivityStatus={connectivityStatus}
                 pendingSyncCount={pendingSyncCount}
@@ -3793,6 +3797,9 @@ export default function App() {
                 onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
                 canOpenCashier={canAccessCashier(currentRole)}
                 onOpenCashier={handleOpenCashier}
+                onCancelCollectionRequest={
+                  canCollect ? handleCancelCollectionRequest : undefined
+                }
               />
             )}
 
@@ -4007,6 +4014,7 @@ export default function App() {
                   connectivityStatus={connectivityStatus}
                   isOnline={isOnline}
                   onUpdateIssue={handleUpdateTechnicalIssue}
+                  onReportIssue={captureTechnicalIssue}
                 />
               )}
             </div>
