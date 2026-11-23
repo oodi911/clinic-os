@@ -24,7 +24,7 @@ import type {
   UserRole,
   VisitType,
 } from '../types/clinic';
-import { TODAY_DATE, WEEK_DAYS } from '../data/clinicSeed';
+import { TODAY_DATE } from '../data/clinicSeed';
 import {
   detectAppointmentConflict,
   formatHourTime,
@@ -293,6 +293,16 @@ export function AppointmentsView({
     () => getCalendarDates(view, anchorDate),
     [view, anchorDate]
   );
+  const formatBookDate = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    return (isoDate: string) => formatter.format(parseIsoDate(isoDate));
+  }, [locale]);
   const selectedAppointment =
     scopedAppointments.find((appointment) => appointment.id === selectedId) ?? null;
 
@@ -1178,9 +1188,9 @@ export function AppointmentsView({
               value={bookForm.date}
               onChange={(event) => setBookForm({ ...bookForm, date: event.target.value })}
             >
-              {WEEK_DAYS.map((day) => (
-                <option key={day.date} value={day.date}>
-                  {translateWeekDay(day, locale).label}
+              {days.map((date) => (
+                <option key={date} value={date}>
+                  {formatBookDate(date)}
                 </option>
               ))}
             </SelectField>

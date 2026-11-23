@@ -9,7 +9,7 @@ import type {
 import { resolveInvoiceCurrency } from './clinicLogic';
 import { roundCurrency } from './money';
 
-export type DashboardRangeKey = 'week' | 'month' | 'four-months';
+export type DashboardRangeKey = 'week' | 'month' | 'four-months' | 'custom';
 
 export interface DashboardRangeWindow {
   key: DashboardRangeKey;
@@ -110,6 +110,15 @@ export function buildDashboardRangeWindow(
 ): DashboardRangeWindow {
   const end = parseIsoDate(referenceDate);
 
+  if (key === 'custom') {
+    return {
+      key,
+      startDate: toIsoDate(end),
+      endDate: toIsoDate(end),
+      bucket: 'day',
+    };
+  }
+
   if (key === 'week') {
     return {
       key,
@@ -135,6 +144,26 @@ export function buildDashboardRangeWindow(
     endDate: toIsoDate(end),
     bucket: 'month',
   };
+}
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Builds an inclusive custom window without changing any stored records. */
+export function buildCustomDashboardRangeWindow(
+  startDate: string,
+  endDate: string
+): DashboardRangeWindow | null {
+  if (!ISO_DATE_PATTERN.test(startDate) || !ISO_DATE_PATTERN.test(endDate)) return null;
+
+  const start = parseIsoDate(startDate);
+  const end = parseIsoDate(endDate);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+
+  const normalizedStart = toIsoDate(start);
+  const normalizedEnd = toIsoDate(end);
+  if (normalizedStart > normalizedEnd) return null;
+
+  return { key: 'custom', startDate: normalizedStart, endDate: normalizedEnd, bucket: 'day' };
 }
 
 export function isDateInWindow(

@@ -5,6 +5,7 @@ import {
   DoorOpen,
   MoreHorizontal,
   Play,
+  Search,
   SlidersHorizontal,
   UserCheck,
   UserPlus,
@@ -106,12 +107,38 @@ export function ReceptionBoard({
 }: ReceptionBoardProps) {
   const { locale, tx } = useI18n();
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [queueQuery, setQueueQuery] = useState('');
   const therapistsById = Object.fromEntries(therapists.map((t) => [t.id, t]));
   const isCompact = density === 'compact';
   const clinicNow = getOperationalNow(TODAY_DATE);
   const pendingCollectionRequests = collectionRequests.filter(
     (request) => request.status === 'pending'
   );
+
+  const normalizedQueueQuery = queueQuery.trim().toLowerCase();
+  const visibleAppointments = appointments.filter((appointment) => {
+    if (!normalizedQueueQuery) return true;
+    const patient = patientsById[appointment.patientId];
+    const therapist = therapistsById[appointment.therapistId];
+    const plan = appointment.treatmentPlanId
+      ? plansById[appointment.treatmentPlanId]
+      : undefined;
+    const haystack = [
+      patient?.name,
+      patient?.patientCode,
+      patient?.phone,
+      therapist?.name,
+      plan?.title,
+      appointment.reason,
+      appointment.room,
+      appointment.visitType,
+      appointment.status,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedQueueQuery);
+  });
 
   return (
     <div className="space-y-5">
@@ -357,8 +384,8 @@ export function ReceptionBoard({
               className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted"
             >
               {tx(
-                `Showing ${appointments.length} of ${summary.todaysTotal} appointments`,
-                `عرض ${appointments.length} من ${summary.todaysTotal} موعد`
+                `Showing ${visibleAppointments.length} of ${summary.todaysTotal} appointments`,
+                `عرض ${visibleAppointments.length} من ${summary.todaysTotal} موعد`
               )}
             </p>
             {hasActiveFilters ? (
@@ -369,6 +396,29 @@ export function ReceptionBoard({
               >
                 <X className="h-3 w-3" aria-hidden="true" />
                 {tx('Clear Filters', 'مسح التصفية')}
+              </button>
+            ) : null}
+            <label className="relative block w-full sm:w-64">
+              <span className="sr-only">{tx('Search queue', 'ابحث في القائمة')}</span>
+              <Search
+                className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-ink-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={queueQuery}
+                onChange={(event) => setQueueQuery(event.target.value)}
+                placeholder={tx('Search patient, therapist, or plan', 'ابحث بالمرض أو الأخصائي أو الخطة')}
+                className="typo-label h-9 w-full rounded-lg border border-line bg-white ps-9 pe-2 text-ink placeholder:text-ink-muted dark:border-line dark:bg-canvas dark:text-ink"
+              />
+            </label>
+            {normalizedQueueQuery ? (
+              <button
+                type="button"
+                onClick={() => setQueueQuery('')}
+                className="typo-btn typo-label h-8 rounded-lg border border-line px-2.5 text-ink-muted hover:text-ink dark:border-line dark:text-ink-muted"
+              >
+                {tx('Clear search', 'مسح البحث')}
               </button>
             ) : null}
           </div>
@@ -452,7 +502,7 @@ export function ReceptionBoard({
           </div>
         </div>
 
-        {appointments.length === 0 ? (
+        {visibleAppointments.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
             <p className="typo-section-title text-ink dark:text-ink">
               {tx('No appointments match this filter', 'لا توجد مواعيد مطابقة للتصفية')}
@@ -513,7 +563,7 @@ export function ReceptionBoard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line dark:divide-line">
-                {appointments.map((appt) => {
+                {visibleAppointments.map((appt) => {
                   const patient = patientsById[appt.patientId];
                   const therapist = therapistsById[appt.therapistId];
                   const plan = appt.treatmentPlanId

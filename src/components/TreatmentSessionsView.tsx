@@ -7,6 +7,7 @@ import {
   CreditCard,
   Minus,
   Play,
+  Search,
   TrendingDown,
   TrendingUp,
   UserCheck,
@@ -89,15 +90,55 @@ export function TreatmentSessionsView({
   const [statusFilter, setStatusFilter] = useState<
     TreatmentSession['status'] | 'all'
   >('all');
+  const [queueQuery, setQueueQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState('all');
+  const [therapistFilter, setTherapistFilter] = useState('all');
   const [showBodyMap, setShowBodyMap] = useState(false);
 
   const patientsById = Object.fromEntries(patients.map((p) => [p.id, p]));
   const therapistsById = Object.fromEntries(therapists.map((t) => [t.id, t]));
   const plansById = Object.fromEntries(plans.map((pl) => [pl.id, pl]));
 
-  const filtered = sessions.filter(
-    (s) => statusFilter === 'all' || s.status === statusFilter
+  const dateOptions = useMemo(
+    () => Array.from(new Set(sessions.map((session) => session.date))).sort(),
+    [sessions]
   );
+  const normalizedQueueQuery = queueQuery.trim().toLowerCase();
+  const hasQueueFilters =
+    statusFilter !== 'all' ||
+    dateFilter !== 'all' ||
+    therapistFilter !== 'all' ||
+    normalizedQueueQuery.length > 0;
+
+  const filtered = sessions.filter((session) => {
+    if (statusFilter !== 'all' && session.status !== statusFilter) return false;
+    if (dateFilter !== 'all' && session.date !== dateFilter) return false;
+    if (therapistFilter !== 'all' && session.therapistId !== therapistFilter) return false;
+    if (!normalizedQueueQuery) return true;
+
+    const patient = patientsById[session.patientId];
+    const therapist = therapistsById[session.therapistId];
+    const haystack = [
+      patient?.name,
+      patient?.patientCode,
+      therapist?.name,
+      session.id,
+      session.room,
+      session.treatmentDetails,
+      session.therapistNotes,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedQueueQuery);
+  });
+
+  const clearQueueFilters = () => {
+    setStatusFilter('all');
+    setQueueQuery('');
+    setDateFilter('all');
+    setTherapistFilter('all');
+  };
 
   const selected =
     sessions.find((s) => s.id === selectedSessionId) ?? filtered[0] ?? sessions[0];
@@ -277,6 +318,66 @@ export function TreatmentSessionsView({
               </button>
             ))}
           </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <label className="relative block">
+              <span className="sr-only">
+                {tx('Search sessions', 'ابحث في الجلسات')}
+              </span>
+              <Search
+                className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-ink-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={queueQuery}
+                onChange={(event) => setQueueQuery(event.target.value)}
+                placeholder={tx('Search patient or session', 'ابحث بالمرض أو الجلسة')}
+                className="typo-label h-9 w-full rounded-md border border-line bg-white ps-9 pe-2 text-ink placeholder:text-ink-muted dark:border-line dark:bg-canvas dark:text-ink"
+              />
+            </label>
+            <label className="block">
+              <span className="sr-only">{tx('Filter by date', 'تصفية حسب التاريخ')}</span>
+              <select
+                value={dateFilter}
+                onChange={(event) => setDateFilter(event.target.value)}
+                className="typo-label h-9 w-full rounded-md border border-line bg-white px-2 text-ink dark:border-line dark:bg-canvas dark:text-ink"
+              >
+                <option value="all">{tx('All dates', 'كل التواريخ')}</option>
+                {dateOptions.map((date) => (
+                  <option key={date} value={date} className="font-mono-data ltr-isolate">
+                    {date}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="sr-only">
+                {tx('Filter by therapist', 'تصفية حسب الأخصائي')}
+              </span>
+              <select
+                value={therapistFilter}
+                onChange={(event) => setTherapistFilter(event.target.value)}
+                className="typo-label h-9 w-full rounded-md border border-line bg-white px-2 text-ink dark:border-line dark:bg-canvas dark:text-ink"
+              >
+                <option value="all">{tx('All therapists', 'كل الأخصائيين')}</option>
+                {therapists.map((therapist) => (
+                  <option key={therapist.id} value={therapist.id}>
+                    {therapist.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {hasQueueFilters ? (
+              <button
+                type="button"
+                onClick={clearQueueFilters}
+                className="typo-btn typo-label h-8 rounded-md border border-primary px-2 text-primary hover:bg-success-bg dark:border-accent-text dark:text-accent-text sm:col-span-3"
+              >
+                {tx('Clear queue filters', 'مسح تصفية الجلسات')}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="divide-y divide-line dark:divide-line max-h-[540px] overflow-y-auto">
@@ -311,6 +412,11 @@ export function TreatmentSessionsView({
               </button>
             );
           })}
+          {filtered.length === 0 ? (
+            <p className="px-4 py-8 text-center typo-body text-ink-muted dark:text-ink-muted">
+              {tx('No sessions match these filters.', 'لا توجد جلسات مطابقة لهذه التصفية.')}
+            </p>
+          ) : null}
         </div>
       </aside>
 

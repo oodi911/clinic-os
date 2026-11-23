@@ -60,6 +60,7 @@ import {
 import { buildDashboardModel } from '../utils/dashboardData';
 import {
   buildCollectionHistogram,
+  buildCustomDashboardRangeWindow,
   buildDashboardRangeSummary,
   buildDashboardRangeWindow,
   buildRecordCountHistogram,
@@ -596,6 +597,9 @@ export function OverviewView({
   const { locale, tx } = useI18n();
   const [selectedDate, setSelectedDate] = useState(TODAY_DATE);
   const [rangeKey, setRangeKey] = useState<DashboardRangeKey>('week');
+  const [useCustomRange, setUseCustomRange] = useState(false);
+  const [customRangeStart, setCustomRangeStart] = useState(TODAY_DATE);
+  const [customRangeEnd, setCustomRangeEnd] = useState(TODAY_DATE);
   const clinicNow = useMemo(() => getOperationalNow(TODAY_DATE), []);
 
   const model = useMemo(
@@ -647,10 +651,21 @@ export function OverviewView({
     [therapists]
   );
 
-  const rangeWindow = useMemo(
-    () => buildDashboardRangeWindow(rangeKey, TODAY_DATE),
-    [rangeKey]
+  const customWindow = useMemo(
+    () => buildCustomDashboardRangeWindow(customRangeStart, customRangeEnd),
+    [customRangeStart, customRangeEnd]
   );
+  const rangeWindow = useMemo(
+    () =>
+      useCustomRange
+        ? customWindow ?? buildDashboardRangeWindow('week', TODAY_DATE)
+        : buildDashboardRangeWindow(rangeKey, TODAY_DATE),
+    [customWindow, rangeKey, useCustomRange]
+  );
+  const customRangeError =
+    useCustomRange && !customWindow
+      ? tx('Choose a valid start and end date.', 'اختر تاريخ بداية ونهاية صحيحين.')
+      : null;
   const collectionBuckets = useMemo(
     () =>
       canAccessFinancials(role)
@@ -758,10 +773,13 @@ export function OverviewView({
         <button
           key={option.key}
           type="button"
-          aria-pressed={rangeKey === option.key}
-          onClick={() => setRangeKey(option.key)}
+          aria-pressed={!useCustomRange && rangeKey === option.key}
+          onClick={() => {
+            setUseCustomRange(false);
+            setRangeKey(option.key);
+          }}
           className={`typo-btn typo-label h-8 rounded-control px-3 transition-colors ${
-            rangeKey === option.key
+            !useCustomRange && rangeKey === option.key
               ? 'bg-primary text-white shadow-sm'
               : 'text-ink-muted hover:bg-surface hover:text-ink'
           }`}
@@ -769,8 +787,48 @@ export function OverviewView({
           {option.label}
         </button>
       ))}
+      <button
+        type="button"
+        aria-pressed={useCustomRange}
+        onClick={() => setUseCustomRange(true)}
+        className={`typo-btn typo-label h-8 rounded-control px-3 transition-colors ${
+          useCustomRange
+            ? 'bg-primary text-white shadow-sm'
+            : 'text-ink-muted hover:bg-surface hover:text-ink'
+        }`}
+      >
+        {tx('Custom', 'مخصص')}
+      </button>
     </div>
   );
+
+  const customRangeInputs = useCustomRange ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="flex items-center gap-2 typo-label text-ink-muted">
+        {tx('From', 'من')}
+        <input
+          type="date"
+          value={customRangeStart}
+          onChange={(event) => setCustomRangeStart(event.target.value)}
+          className="typo-control h-9 rounded-control border border-line bg-surface px-2 text-ink"
+        />
+      </label>
+      <label className="flex items-center gap-2 typo-label text-ink-muted">
+        {tx('To', 'إلى')}
+        <input
+          type="date"
+          value={customRangeEnd}
+          onChange={(event) => setCustomRangeEnd(event.target.value)}
+          className="typo-control h-9 rounded-control border border-line bg-surface px-2 text-ink"
+        />
+      </label>
+      {customRangeError ? (
+        <p role="alert" className="typo-helper text-danger">
+          {customRangeError}
+        </p>
+      ) : null}
+    </div>
+  ) : null;
 
   const dateFilter = (
     <label className="flex items-center gap-2 typo-label text-ink-muted">
@@ -1022,9 +1080,12 @@ export function OverviewView({
                 )}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {rangeSelector}
-              {dateFilter}
+            <div className="flex flex-col items-start gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {rangeSelector}
+                {dateFilter}
+              </div>
+              {customRangeInputs}
             </div>
           </div>
 
