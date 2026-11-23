@@ -11,7 +11,7 @@ import type {
  */
 
 export const CONTROL_CLASSES = [
-  'typo-control min-h-10 w-full rounded-control border border-line bg-surface px-3 py-2 shadow-card',
+  'typo-control min-h-[var(--control-height-md)] w-full rounded-control border border-line bg-surface px-3 py-2 shadow-card',
   'text-ink placeholder:text-ink-faint transition-colors',
   'hover:border-line-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-teal/25',
   'disabled:cursor-not-allowed disabled:opacity-50',
@@ -126,7 +126,7 @@ export function InputField({
         {...fieldA11y(id, error, hint, required)}
         {...rest}
         required={required}
-        className={compose(CONTROL_CLASSES, 'h-10', error ? 'border-danger' : '', className)}
+        className={compose(CONTROL_CLASSES, 'h-[var(--control-height-md)]', error ? 'border-danger' : '', className)}
       />
     </Field>
   );
@@ -156,7 +156,7 @@ export function SelectField({
         {...fieldA11y(id, error, hint, required)}
         {...rest}
         required={required}
-        className={compose(CONTROL_CLASSES, 'h-10', error ? 'border-danger' : '', className)}
+        className={compose(CONTROL_CLASSES, 'h-[var(--control-height-md)]', error ? 'border-danger' : '', className)}
       >
         {children}
       </select>

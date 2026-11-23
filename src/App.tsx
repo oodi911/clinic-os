@@ -3696,7 +3696,7 @@ export default function App() {
           />
 
           <main className="app-main min-w-0 flex-1 p-4 lg:p-6">
-            <div className="mx-auto w-full max-w-[1600px] space-y-5">
+            <div className="mx-auto w-full max-w-[var(--layout-content-max)] space-y-5">
             {/* Multi-device Conflict Banner */}
             {conflictCount > 0 && (
               <div

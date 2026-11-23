@@ -19,15 +19,15 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-8 gap-1.5 px-2.5 typo-label',
-  md: 'h-10 gap-2 px-4 typo-control',
-  lg: 'h-11 gap-2 px-5 typo-control',
+  sm: 'h-[var(--control-height-sm)] gap-1.5 px-2.5 typo-label',
+  md: 'h-[var(--control-height-md)] gap-2 px-4 typo-control',
+  lg: 'h-[var(--control-height-touch)] gap-2 px-5 typo-control',
 };
 
 const ICON_SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-8 w-8',
-  md: 'h-10 w-10',
-  lg: 'h-11 w-11',
+  sm: 'h-[var(--control-height-sm)] w-[var(--control-height-sm)]',
+  md: 'h-[var(--control-height-md)] w-[var(--control-height-md)]',
+  lg: 'h-[var(--control-height-touch)] w-[var(--control-height-touch)]',
 };
 
 const BASE_CLASSES = [

@@ -25,7 +25,7 @@ export function Table({
       <table
         {...rest}
         className={compose(
-          'w-full caption-bottom text-start typo-body text-ink',
+          'w-full caption-bottom text-start typo-body typo-table text-ink',
           className
         )}
       />

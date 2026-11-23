@@ -163,14 +163,14 @@ export function Sidebar({
         aria-label={tx('Clinic OS Primary Navigation', 'القائمة الرئيسية لـ Clinic OS')}
         className={`glass-sidebar fixed inset-y-0 start-0 z-50 flex h-screen flex-col overflow-hidden border-e border-sidebar-line bg-sidebar text-deep-text transition-[width,transform] duration-200 ease-out md:static md:h-full md:translate-x-0 md:shrink-0 ${
           mobileOpen
-            ? 'translate-x-0 w-[264px]'
+            ? 'translate-x-0 w-[var(--sidebar-width-mobile)]'
             : 'max-md:hidden -translate-x-full rtl:translate-x-full md:rtl:translate-x-0'
         } ${
-          isCollapsed ? 'md:w-[72px]' : 'md:w-[260px]'
+          isCollapsed ? 'md:w-[var(--sidebar-width-rail)]' : 'md:w-[var(--sidebar-width-expanded)]'
         }`}
       >
         {/* Brand Block */}
-        <div className={`nav-glass-panel flex h-16 shrink-0 items-center border-b border-sidebar-line bg-soft-surface/60 ${isExpanded ? 'justify-between px-4' : 'flex-col justify-center px-2'}`}>
+        <div className={`nav-glass-panel flex h-[var(--header-height)] shrink-0 items-center border-b border-sidebar-line bg-soft-surface/60 ${isExpanded ? 'justify-between px-4' : 'flex-col justify-center px-2'}`}>
           <div className={`flex min-w-0 items-center ${isExpanded ? 'gap-3' : 'justify-center'}`}>
             <div className={`flex shrink-0 items-center justify-center rounded-control bg-clinical-teal text-white shadow-card ${isExpanded ? 'h-9 w-9' : 'h-8 w-8'}`}>
               <svg

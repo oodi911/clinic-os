@@ -125,6 +125,31 @@
   --shadow-menu: 0 18px 40px -18px rgba(15, 23, 42, 0.28);
   --shadow-modal: 0 28px 70px -24px rgba(15, 23, 42, 0.42);
   --shadow-focus: 0 0 0 3px rgba(88, 201, 216, 0.42);
+  --elevation-card: var(--shadow-card);
+  --elevation-menu: var(--shadow-menu);
+  --elevation-modal: var(--shadow-modal);
+
+  /* Layout and control sizing */
+  --layout-content-max: 1600px;
+  --layout-page-gutter: 16px;
+  --layout-page-gutter-wide: 24px;
+  --header-height: 64px;
+  --sidebar-width-mobile: 264px;
+  --sidebar-width-expanded: 260px;
+  --sidebar-width-rail: 72px;
+  --control-height-sm: 32px;
+  --control-height-md: 40px;
+  --control-height-lg: 44px;
+  --control-height-touch: 44px;
+  --modal-max-height: 94vh;
+
+  /* Interactive states */
+  --color-hover-surface: #E4ECFF;
+  --color-active-surface: rgba(63, 91, 216, 0.14);
+  --color-disabled-fg: #94A3B8;
+  --color-disabled-bg: rgba(148, 163, 184, 0.12);
+  --color-disabled-line: rgba(148, 163, 184, 0.28);
+  --color-focus-ring: rgba(88, 201, 216, 0.42);
 }
 
 @layer base {
@@ -151,6 +176,14 @@
     --typo-helper-leading: 1.45;
     --typo-kpi-size: 32px;
     --typo-kpi-leading: 1.15;
+    --typo-table-size: 13px;
+    --typo-table-leading: 1.45;
+    --typo-numeric-size: 13px;
+    --typo-numeric-leading: 1.4;
+    --font-weight-regular: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
   }
 
   html[dir="rtl"] {
@@ -171,6 +204,10 @@
     --typo-helper-leading: 1.6;
     --typo-kpi-size: 32px;
     --typo-kpi-leading: 1.2;
+    --typo-table-size: 14px;
+    --typo-table-leading: 1.6;
+    --typo-numeric-size: 14px;
+    --typo-numeric-leading: 1.5;
   }
 
   @media (max-width: 767px) {
@@ -245,8 +282,36 @@
     select,
     textarea,
     .typo-btn {
-      min-height: 44px;
+      min-height: var(--control-height-touch);
     }
+  }
+
+  /* Responsive foundation: every shell layer must be allowed to shrink before
+     inner tables/cards apply their own horizontal scrolling. */
+  html,
+  body,
+  #root {
+    max-width: 100%;
+  }
+
+  #root,
+  .app-main > div {
+    min-width: 0;
+  }
+
+  img,
+  svg,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+
+  :where(button, [role="button"], input, select, textarea):disabled {
+    color: var(--color-disabled-fg);
+    background-color: var(--color-disabled-bg);
+    border-color: var(--color-disabled-line);
+    box-shadow: none;
+    cursor: not-allowed;
   }
 
   /* Additive spacing scale (4px base) — mirrors Tailwind's default utilities */
@@ -353,6 +418,16 @@
     --shadow-menu: 0 22px 50px -18px rgba(0, 0, 0, 0.65);
     --shadow-modal: 0 34px 80px -24px rgba(0, 0, 0, 0.72);
     --shadow-focus: 0 0 0 3px rgba(125, 211, 252, 0.44);
+    --elevation-card: var(--shadow-card);
+    --elevation-menu: var(--shadow-menu);
+    --elevation-modal: var(--shadow-modal);
+
+    --color-hover-surface: rgba(34, 51, 88, 0.56);
+    --color-active-surface: rgba(88, 201, 216, 0.17);
+    --color-disabled-fg: #7C8CA8;
+    --color-disabled-bg: rgba(148, 163, 184, 0.08);
+    --color-disabled-line: rgba(148, 163, 184, 0.2);
+    --color-focus-ring: rgba(125, 211, 252, 0.44);
   }
 }
 
@@ -412,6 +487,21 @@
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
   letter-spacing: 0;
+}
+
+.typo-table {
+  font-size: var(--typo-table-size);
+  line-height: var(--typo-table-leading);
+}
+
+.typo-numeric {
+  font-family: var(--font-sans);
+  font-size: var(--typo-numeric-size);
+  line-height: var(--typo-numeric-leading);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ltr-isolate {

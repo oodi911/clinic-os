@@ -116,7 +116,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-scrim/80 p-3 backdrop-blur-[3px] sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-scrim/80 p-[var(--layout-page-gutter)] backdrop-blur-[3px] sm:p-[var(--layout-page-gutter-wide)]"
       onMouseDown={(event) => {
         if (closeOnBackdrop && event.target === event.currentTarget) onClose();
       }}
@@ -128,7 +128,7 @@ export function Modal({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={[
-          'glass-panel-strong max-h-[94vh] w-full overflow-y-auto rounded-modal border border-line',
+          'glass-panel-strong max-h-[var(--modal-max-height)] w-full overflow-y-auto overscroll-contain rounded-modal border border-line',
           'bg-surface shadow-modal outline-none',
           SIZE_CLASSES[size],
           className,

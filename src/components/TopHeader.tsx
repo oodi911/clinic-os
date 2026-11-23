@@ -181,7 +181,7 @@ export function TopHeader({
   return (
     <header
       data-testid="clinic-top-header"
-      className="glass-header sticky top-0 z-30 flex h-16 items-center justify-between gap-2 sm:gap-3 border-b border-line bg-surface px-2.5 sm:px-4 lg:px-6 shadow-card"
+      className="glass-header sticky top-0 z-30 flex h-[var(--header-height)] items-center justify-between gap-2 sm:gap-3 border-b border-line bg-surface px-2.5 sm:px-4 lg:px-6 shadow-card"
     >
       {/* Start: Mobile Drawer Trigger + Brand Compact + Global Patient Search */}
       <div className="flex flex-1 items-center gap-2 min-w-0">
