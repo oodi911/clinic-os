@@ -152,12 +152,12 @@ export function FinancialsView({
   currentRole,
   currentUserEmployeeId,
   canCollect,
-  invoices,
-  transactions,
-  packages,
-  patients,
-  custodyAccounts,
-  attachments,
+  invoices = [],
+  transactions = [],
+  packages = [],
+  patients = [],
+  custodyAccounts = [],
+  attachments = [],
   paymentMethods = DEFAULT_PAYMENT_METHODS,
   discountPolicy = FALLBACK_DISCOUNT_POLICY,
   activeCurrency = 'EGP',
@@ -770,7 +770,7 @@ export function FinancialsView({
         <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <div className="min-w-0 rounded-xl border border-line bg-white p-4 sm:p-5 dark:border-line dark:bg-surface">
             <span className="typo-label text-ink-muted dark:text-ink-muted">
-              {i18nTx('Net Revenue (Active EGP)', 'صافي الإيرادات (ج.م)')}
+              {i18nTx('Net Collected (Active EGP)', 'صافي التحصيل (ج.م)')}
             </span>
             <div className="typo-kpi font-mono-data mt-1.5 text-ink dark:text-ink">
               {formatCurrency(egpSummary.netRevenue, 'EGP', locale)}
@@ -842,7 +842,7 @@ export function FinancialsView({
             </div>
             <div className="flex flex-wrap items-center gap-4 typo-label font-mono-data ltr-isolate text-ink dark:text-ink">
               <span>
-                {i18nTx('Net Revenue:', 'صافي الإيراد:')}{' '}
+                {i18nTx('Net Collected:', 'صافي التحصيل:')}{' '}
                 <strong>{formatCurrencyAmount(usdSummary.netRevenue, 'USD', locale)}</strong>
               </span>
               <span>
@@ -1321,6 +1321,22 @@ export function FinancialsView({
                       {i18nTx('Daily & Monthly Closing Summary', 'ملخص الإقفال اليومي والشهري')}
                     </h4>
                     <div className="typo-body space-y-2">
+                      <div className="flex items-center justify-between border-b border-line pb-1.5 dark:border-line">
+                        <span className="text-ink-muted dark:text-ink-muted">
+                          {i18nTx('Gross Revenue (Invoiced)', 'إجمالي الإيراد (المفوتر)')}
+                        </span>
+                        <span className="font-mono-data ltr-isolate font-semibold text-ink dark:text-ink">
+                          {formatCurrencyAmount(bucket.invoicedRevenue, bucket.currency, locale)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between border-b border-line pb-1.5 dark:border-line">
+                        <span className="text-ink-muted dark:text-ink-muted">
+                          {i18nTx('Gross Collections (Before Refunds)', 'إجمالي التحصيل (قبل الاسترداد)')}
+                        </span>
+                        <span className="font-mono-data ltr-isolate font-semibold text-ink dark:text-ink">
+                          {formatCurrencyAmount(bucket.grossRevenue, bucket.currency, locale)}
+                        </span>
+                      </div>
                       <div className="flex items-center justify-between border-b border-line pb-1.5 dark:border-line">
                         <span className="text-ink-muted dark:text-ink-muted">
                           {i18nTx('Daily Net Collections', 'صافي التحصيل اليومي')}

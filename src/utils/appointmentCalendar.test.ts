@@ -147,6 +147,7 @@ test('invalid date, time, duration, and therapist targets are rejected', () => {
     { target: baseTarget({ date: 'not-a-date' }), reason: 'INVALID_DATE' },
     { target: baseTarget({ startHour: 7 }), reason: 'INVALID_TIME' },
     { target: baseTarget({ startHour: 9.1 }), reason: 'INVALID_TIME' },
+    { target: baseTarget({ startHour: 9.25 }), reason: 'INVALID_TIME' },
     { target: baseTarget({ durationMinutes: 15 }), reason: 'INVALID_DURATION' },
     { target: baseTarget({ therapistId: 'missing' }), reason: 'INVALID_THERAPIST' },
   ];

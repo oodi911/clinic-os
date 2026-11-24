@@ -58,6 +58,40 @@ export async function loginWithCredentials(params: {
   return { ok: true, session: data.session };
 }
 
+export async function changePassword(params: {
+  currentPassword: string;
+  newPassword: string;
+  deviceId: string;
+}): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string; errorCode?: string }> {
+  const res = await fetch('/api/auth/change-password', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-device-id': params.deviceId,
+    },
+    body: JSON.stringify({
+      currentPassword: params.currentPassword,
+      newPassword: params.newPassword,
+      deviceId: params.deviceId,
+    }),
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    session?: AuthSession;
+    error?: string;
+    errorCode?: string;
+  };
+  if (!res.ok || !data.ok || !data.session) {
+    return {
+      ok: false,
+      error: data.error || 'Password could not be changed.',
+      errorCode: data.errorCode,
+    };
+  }
+  return { ok: true, session: data.session };
+}
+
 export async function logoutSession(deviceId: string): Promise<void> {
   try {
     await fetch('/api/auth/logout', {

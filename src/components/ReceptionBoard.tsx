@@ -81,11 +81,11 @@ const FILTER_TABS: Array<{
 ];
 
 export function ReceptionBoard({
-  appointments,
-  patientsById,
-  therapists,
-  plansById,
-  sessions,
+  appointments = [],
+  patientsById = {},
+  therapists = [],
+  plansById = {},
+  sessions = [],
   summary,
   statusFilter,
   onChangeStatusFilter,
@@ -699,21 +699,22 @@ export function ReceptionBoard({
                               </button>
                             )}
 
-                          {(appt.status === 'checked-in' ||
-                            appt.status === 'waiting') && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateAppointmentStatus(appt.id, 'in-session')
-                              }
-                              className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 text-white hover:bg-primary-hover ${
-                                isCompact ? 'h-8' : 'h-9'
-                              }`}
-                            >
-                              <Play className="h-3 w-3" />
-                              <span>{tx('Start Session', 'بدء الجلسة')}</span>
-                            </button>
-                          )}
+                          {canManageFlow &&
+                            (appt.status === 'checked-in' ||
+                              appt.status === 'waiting') && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateAppointmentStatus(appt.id, 'in-session')
+                                }
+                                className={`typo-btn typo-label inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 text-white hover:bg-primary-hover ${
+                                  isCompact ? 'h-8' : 'h-9'
+                                }`}
+                              >
+                                <Play className="h-3 w-3" />
+                                <span>{tx('Start Session', 'بدء الجلسة')}</span>
+                              </button>
+                            )}
 
                           {appt.status === 'in-session' && (
                             <button
@@ -791,7 +792,7 @@ export function ReceptionBoard({
                                 >
                                   {tx('Open Patient EMR', 'فتح السجل الطبي')}
                                 </button>
-                                {appt.status === 'checked-in' && (
+                                {canManageFlow && appt.status === 'checked-in' && (
                                   <button
                                     type="button"
                                     role="menuitem"
@@ -830,7 +831,8 @@ export function ReceptionBoard({
                                     {tx('Open Cashier', 'فتح الكاشير')}
                                   </button>
                                 )}
-                                {appt.status !== 'completed' &&
+                                {canManageFlow &&
+                                  appt.status !== 'completed' &&
                                   appt.status !== 'cancelled' && (
                                     <button
                                       type="button"

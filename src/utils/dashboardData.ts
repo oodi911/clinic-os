@@ -438,7 +438,7 @@ export function buildDashboardModel(
     custody,
     operations: {
       openIssues: canAccessTechnicalMonitoring(role)
-        ? source.technicalIssues.filter(
+        ? (source.technicalIssues ?? []).filter(
             (issue) =>
               issue.status === 'Open' || issue.status === 'Investigating'
           ).length
@@ -451,7 +451,7 @@ export function buildDashboardModel(
         : 0,
     },
     auditLogs:
-      role === 'owner' || role === 'admin' ? source.auditLogs.slice(0, 5) : [],
+      role === 'owner' || role === 'admin' ? (source.auditLogs ?? []).slice(0, 5) : [],
     planProgress: role === 'therapist' ? planProgress : [],
     documentationPending:
       role === 'therapist'

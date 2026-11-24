@@ -9,18 +9,20 @@ import {
   CreditCard,
   LayoutDashboard,
   Receipt,
+  ScrollText,
   Settings,
+  Stethoscope,
   Terminal,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
 import { AuthUser, ScreenId, UserRole } from '../types/clinic';
 import {
-  canAccessCashier,
-  canAccessCustody,
-  canAccessFinancials,
-  canAccessTechnicalMonitoring,
+  canAccessScreen,
+  canManageUsers,
 } from '../utils/clinicLogic';
+import { hasPermission } from '../utils/permissions';
 import { useI18n } from '../i18n/I18nContext';
 import { translateUserRole } from '../i18n/translations';
 
@@ -72,6 +74,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     titleAr: 'رعاية المرضى',
     items: [
       { id: 'patients', labelEn: 'Patients & EMR', labelAr: 'المرضى والسجل الطبي', icon: Users },
+      { id: 'doctor-workspace', labelEn: 'Doctor Workspace', labelAr: 'مساحة عمل الطبيب', icon: Stethoscope },
       { id: 'sessions', labelEn: 'Treatment Sessions', labelAr: 'جلسات العلاج', icon: Activity },
     ],
   },
@@ -90,7 +93,9 @@ const NAV_GROUPS: NavGroupDef[] = [
     titleEn: 'Administration',
     titleAr: 'الإدارة',
     items: [
+      { id: 'users', labelEn: 'Staff & Roles', labelAr: 'الموظفون والصلاحيات', icon: UserCog },
       { id: 'settings', labelEn: 'Settings', labelAr: 'الإعدادات', icon: Settings },
+      { id: 'audit', labelEn: 'Audit Log', labelAr: 'سجل التدقيق', icon: ScrollText },
       { id: 'monitoring', labelEn: 'Technical Monitoring', labelAr: 'المراقبة التقنية', icon: Terminal },
     ],
   },
@@ -108,12 +113,21 @@ function readSidebarCollapsedPreference(): boolean {
   }
 }
 
-function isNavItemAllowed(role: UserRole, id: ScreenId): boolean {
-  if (id === 'cashier') return canAccessCashier(role);
-  if (id === 'custody') return canAccessCustody(role);
-  if (id === 'financials') return canAccessFinancials(role);
-  if (id === 'monitoring') return canAccessTechnicalMonitoring(role);
-  return true;
+function isNavItemAllowed(
+  role: UserRole,
+  user: AuthUser | null | undefined,
+  id: ScreenId
+): boolean {
+  if (id === 'users') {
+    // Owner always; other roles only with an explicit staff-view or
+    // permission-management grant. Role defaults never imply this screen.
+    return (
+      canManageUsers(role) ||
+      hasPermission(role, user?.permissions ?? null, 'staff', 'view') ||
+      hasPermission(role, user?.permissions ?? null, 'rolesPermissions', 'manage')
+    );
+  }
+  return canAccessScreen(role, id);
 }
 
 export function Sidebar({
@@ -144,7 +158,7 @@ export function Sidebar({
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => isNavItemAllowed(currentRole, item.id)),
+    items: group.items.filter((item) => isNavItemAllowed(currentRole, currentUser, item.id)),
   })).filter((group) => group.items.length > 0);
 
   return (
@@ -315,11 +329,19 @@ export function Sidebar({
               title={translateUserRole(currentRole, locale)}
             >
               {currentUser?.initials ??
-                (currentRole === 'owner'
-                  ? 'AD'
-                  : currentRole === 'receptionist'
-                    ? 'RC'
-                    : 'PT')}
+                (
+                  {
+                    owner: 'AD',
+                    admin: 'AD',
+                    receptionist: 'RC',
+                    therapist: 'PT',
+                    hr: 'HR',
+                    it_support: 'IT',
+                    doctor: 'DR',
+                    doctor_assistant: 'DA',
+                    accountant: 'AC',
+                  } as Record<UserRole, string>
+                )[currentRole]}
             </span>
             <div className={`min-w-0 overflow-hidden transition-[opacity,width] duration-200 ${mobileOpen || !isCollapsed ? 'w-auto opacity-100' : 'w-0 opacity-0'}`}>
               <p className="typo-label text-deep-text whitespace-nowrap truncate">

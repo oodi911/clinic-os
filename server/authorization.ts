@@ -1,3 +1,4 @@
+import { hasPermission } from '../src/utils/permissions.ts';
 import type {
   Appointment,
   AuthUser,
@@ -10,7 +11,12 @@ import type {
   UserRole,
 } from '../src/types/clinic.ts';
 
-const CLINIC_WIDE_ROLES: UserRole[] = ['owner', 'admin'];
+const CLINIC_WIDE_ROLES: UserRole[] = [
+  'owner',
+  'admin',
+  'doctor',
+  'doctor_assistant',
+];
 
 export function isClinicWideRole(role: UserRole): boolean {
   return CLINIC_WIDE_ROLES.includes(role);
@@ -242,4 +248,62 @@ export function receptionistMayEditOperationalAppointment(
   user: Pick<AuthUser, 'role'>
 ): boolean {
   return user.role === 'receptionist';
+}
+
+/** Roles that can be assigned through staff administration. Owner is immutable. */
+export const ASSIGNABLE_ROLES: UserRole[] = [
+  'admin',
+  'receptionist',
+  'therapist',
+  'hr',
+  'it_support',
+  'doctor',
+  'doctor_assistant',
+  'accountant',
+];
+
+/** Only the Owner or an explicitly delegated actor may manage permissions. */
+export function canDelegatePermissions(
+  user: Pick<AuthUser, 'role' | 'permissions'>
+): boolean {
+  return (
+    user.role === 'owner' ||
+    hasPermission(user.role, user.permissions, 'rolesPermissions', 'manage')
+  );
+}
+
+export type UserManagementError =
+  | 'ERR_FORBIDDEN_ROLE'
+  | 'ERR_SELF_ROLE_CHANGE'
+  | 'ERR_OWNER_PROTECTED'
+  | 'ERR_OWNER_ROLE_ASSIGNMENT_FORBIDDEN'
+  | 'ERR_INVALID_ROLE'
+  | null;
+
+export function validateUserCreation(
+  actor: Pick<AuthUser, 'role'>,
+  nextRole: UserRole
+): UserManagementError {
+  if (actor.role !== 'owner') return 'ERR_FORBIDDEN_ROLE';
+  if (nextRole === 'owner') return 'ERR_OWNER_ROLE_ASSIGNMENT_FORBIDDEN';
+  if (!ASSIGNABLE_ROLES.includes(nextRole)) return 'ERR_INVALID_ROLE';
+  return null;
+}
+
+/**
+ * Guards every role change. The current actor cannot change their own role,
+ * an existing Owner is immutable, and no API can create a new Owner — these
+ * together prevent self-escalation and protect the last Owner.
+ */
+export function validateUserRoleChange(
+  actor: Pick<AuthUser, 'id' | 'role'>,
+  target: Pick<AuthUser, 'id' | 'role'>,
+  nextRole: UserRole
+): UserManagementError {
+  if (actor.role !== 'owner') return 'ERR_FORBIDDEN_ROLE';
+  if (target.id === actor.id) return 'ERR_SELF_ROLE_CHANGE';
+  if (target.role === 'owner') return 'ERR_OWNER_PROTECTED';
+  if (nextRole === 'owner') return 'ERR_OWNER_ROLE_ASSIGNMENT_FORBIDDEN';
+  if (!ASSIGNABLE_ROLES.includes(nextRole)) return 'ERR_INVALID_ROLE';
+  return null;
 }

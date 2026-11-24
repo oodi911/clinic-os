@@ -34,15 +34,12 @@ import { useI18n } from '../i18n/I18nContext';
 import { translateConnectivityShort } from '../i18n/translations';
 import { EscPosBridgePreview } from './ReceiptPrintModal';
 
-/** Existing demo-directory admin eligible for the server-enforced collection grant. */
-const ADMIN_COLLECTOR_CANDIDATES = [
-  { id: 'usr-admin', name: 'Nadia Farid', username: 'nadia.admin' },
-] as const;
-
 interface SettingsViewProps {
   currentRole: UserRole;
   clinicSettings: ClinicSettings;
   paymentMethods: PaymentMethodConfig[];
+  /** Real staff accounts used for explicit admin collection grants. */
+  staffUsers?: Array<{ id: string; displayName: string; username: string; role: UserRole }>;
   onUpdateBodyModel: (modelId: BodyModelId) => Promise<void>;
   onUpdateSettings: (partial: Partial<ClinicSettings>) => Promise<void>;
   onSavePaymentMethod: (
@@ -72,6 +69,7 @@ export function SettingsView({
   currentRole,
   clinicSettings,
   paymentMethods,
+  staffUsers = [],
   onUpdateBodyModel,
   onUpdateSettings,
   onSavePaymentMethod,
@@ -1137,39 +1135,50 @@ export function SettingsView({
           ) : null}
 
           <div className="divide-y divide-line rounded-lg border border-line dark:border-line">
-            {ADMIN_COLLECTOR_CANDIDATES.map((candidate) => {
-              const granted = paymentPermissions.adminPaymentCollectorUserIds.includes(
-                candidate.id
-              );
-              return (
-                <label
-                  key={candidate.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-3"
-                >
-                  <span className="min-w-0">
-                    <span className="typo-label block font-medium text-ink dark:text-ink">
-                      {candidate.name}
-                    </span>
-                    <span className="font-mono-data typo-helper text-ink-muted dark:text-ink-muted">
-                      {candidate.username} · {candidate.id}
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={granted}
-                    disabled={savingCollector !== null}
-                    onChange={(event) =>
-                      void handleToggleAdminCollector(candidate.id, event.target.checked)
-                    }
-                    aria-label={tx(
-                      `Allow ${candidate.name} to collect payments`,
-                      `السماح لـ ${candidate.name} بتحصيل المدفوعات`
-                    )}
-                    className="h-4 w-4 accent-primary"
-                  />
-                </label>
-              );
-            })}
+            {staffUsers.filter((u) => u.role === 'admin').length === 0 ? (
+              <div className="p-3 typo-helper text-ink-muted dark:text-ink-muted">
+                {tx(
+                  'No admin accounts exist yet. Create an Admin in Staff & Roles first.',
+                  'لا توجد حسابات لمدير التشغيل بعد. أنشئ حساب مدير تشغيل أولاً من شاشة الموظفين والصلاحيات.'
+                )}
+              </div>
+            ) : (
+              staffUsers
+                .filter((u) => u.role === 'admin')
+                .map((candidate) => {
+                  const granted = paymentPermissions.adminPaymentCollectorUserIds.includes(
+                    candidate.id
+                  );
+                  return (
+                    <label
+                      key={candidate.id}
+                      className="flex flex-wrap items-center justify-between gap-3 p-3"
+                    >
+                      <span className="min-w-0">
+                        <span className="typo-label block font-medium text-ink dark:text-ink">
+                          {candidate.displayName}
+                        </span>
+                        <span className="font-mono-data typo-helper text-ink-muted dark:text-ink-muted">
+                          {candidate.username} · {candidate.id}
+                        </span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={granted}
+                        disabled={savingCollector !== null}
+                        onChange={(event) =>
+                          void handleToggleAdminCollector(candidate.id, event.target.checked)
+                        }
+                        aria-label={tx(
+                          `Allow ${candidate.displayName} to collect payments`,
+                          `السماح لـ ${candidate.displayName} بتحصيل المدفوعات`
+                        )}
+                        className="h-4 w-4 accent-primary"
+                      />
+                    </label>
+                  );
+                })
+            )}
           </div>
           <p className="typo-helper text-ink-muted dark:text-ink-muted">
             {tx(

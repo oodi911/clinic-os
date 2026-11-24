@@ -563,7 +563,7 @@ export function BodyModel3D({
   };
 
   const handleSave = async () => {
-    if (selectedAreas.length === 0 || saving) return;
+    if (readOnly || selectedAreas.length === 0 || saving) return;
     setSaving(true);
     setSavedNotice(null);
     try {
@@ -598,6 +598,17 @@ export function BodyModel3D({
   const patientAnnotations = existingAnnotations.filter(
     (a) => a.patientId === patientId && (!sessionId || a.sessionId === sessionId || !a.sessionId)
   );
+
+  // The bottom side labels must follow the active camera perspective.
+  // Front camera (+Z): world +X (patient left) shows on screen right, so
+  //   screen-left = patient right, screen-right = patient left.
+  // Back camera (-Z): world +X (patient left) shows on screen left, so
+  //   screen-left = patient left, screen-right = patient right.
+  // Region geometry and selection are untouched; only these captions swap.
+  const screenLeftSideLabel =
+    viewOrientation === 'front' ? 'R · Patient Right' : 'L · Patient Left';
+  const screenRightSideLabel =
+    viewOrientation === 'front' ? 'L · Patient Left' : 'R · Patient Right';
 
   return (
     <div
@@ -658,7 +669,7 @@ export function BodyModel3D({
           <div ref={mountRef} className="h-full w-full" />
           <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1.5 text-[10px] font-medium text-ink">
             <span className="shrink-0 whitespace-nowrap rounded bg-white/95 px-2 py-0.5 shadow-2xs">
-              R · Patient Right
+              {screenLeftSideLabel}
             </span>
             <span className="truncate whitespace-nowrap rounded bg-white/95 px-2 py-0.5 shadow-2xs">
               {hoveredArea
@@ -668,7 +679,7 @@ export function BodyModel3D({
                   : 'Drag to orbit • Click region'}
             </span>
             <span className="shrink-0 whitespace-nowrap rounded bg-white/95 px-2 py-0.5 shadow-2xs">
-              L · Patient Left
+              {screenRightSideLabel}
             </span>
           </div>
         </div>

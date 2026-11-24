@@ -14,6 +14,7 @@ import {
   canIssueRefunds,
   canManageSuperAdminBillingSettings,
   canViewPatientBilling,
+  canWriteClinicalRecords,
   computeCustodyDeltaFromAllocations,
   computeCustodyReconciliation,
   computeFinancialSummary,
@@ -369,6 +370,8 @@ test('strict RBAC matrix enforces owner, receptionist, and therapist boundaries'
     assert.equal(canAccessScreen('owner', screen), true);
   }
   assert.equal(canCloseCustody('owner'), true);
+  assert.equal(canWriteClinicalRecords('owner'), true);
+  assert.equal(canWriteClinicalRecords('admin'), true);
   assert.equal(canAccessAdminSettings('owner'), true);
   assert.equal(canAccessTechnicalMonitoring('owner'), true);
 
@@ -381,6 +384,7 @@ test('strict RBAC matrix enforces owner, receptionist, and therapist boundaries'
   assert.equal(canAccessAdminSettings('receptionist'), false);
   assert.equal(canAccessTechnicalMonitoring('receptionist'), false);
   assert.equal(canViewPatientBilling('receptionist'), true);
+  assert.equal(canWriteClinicalRecords('receptionist'), false);
   assert.equal(canCollectPayments('receptionist'), true);
   assert.equal(canCreateInvoices('receptionist'), true);
   assert.equal(canIssueRefunds('receptionist'), true);
@@ -397,6 +401,7 @@ test('strict RBAC matrix enforces owner, receptionist, and therapist boundaries'
   assert.equal(canAccessAdminSettings('therapist'), false);
   assert.equal(canAccessTechnicalMonitoring('therapist'), false);
   assert.equal(canViewPatientBilling('therapist'), false);
+  assert.equal(canWriteClinicalRecords('therapist'), true);
   assert.equal(canCollectPayments('therapist'), false);
   assert.equal(canCreateInvoices('therapist'), false);
   assert.equal(canIssueRefunds('therapist'), false);

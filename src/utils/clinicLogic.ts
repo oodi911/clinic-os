@@ -2,6 +2,7 @@ import {
   Appointment,
   AppointmentStatus,
   CashCustodyAccount,
+  ClinicSettings,
   CurrencyCode,
   Invoice,
   Patient,
@@ -50,7 +51,12 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
   // The read-only Overview dashboard is available to every authenticated role.
   // This is an additive screen allowance; all existing screen rules below are unchanged.
   if (screen === 'overview') return true;
-  if (role === 'owner' || role === 'admin') return true;
+  // Admin: all clinic operations and monitoring, but not owner-only user management.
+  if (role === 'admin') {
+    return screen !== 'users';
+  }
+  // Owner: full access, including staff & role administration.
+  if (role === 'owner') return true;
   if (role === 'receptionist') {
     return (
       screen === 'reception' ||
@@ -63,14 +69,42 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'settings'
     );
   }
+  // Additional approved roles are explicit allowlists. Any unlisted screen is
+  // denied; no new role inherits another role's access by falling through.
+  if (role === 'hr') {
+    return screen === 'users' || screen === 'settings';
+  }
+  if (role === 'it_support') {
+    return screen === 'monitoring' || screen === 'settings';
+  }
+  if (role === 'accountant') {
+    // Read-only financial reporting; no cashier, custody or clinical access.
+    return screen === 'financials' || screen === 'settings';
+  }
+  if (role === 'doctor' || role === 'doctor_assistant') {
+    return (
+      screen === 'reception' ||
+      screen === 'appointments' ||
+      screen === 'patients' ||
+      screen === 'sessions' ||
+      screen === 'doctor-workspace' ||
+      screen === 'settings'
+    );
+  }
   // Therapist: clinical care + personal preferences only (no Cashier, Custody, Financials, Monitoring)
   return (
     screen === 'reception' ||
     screen === 'appointments' ||
     screen === 'patients' ||
     screen === 'sessions' ||
+    screen === 'doctor-workspace' ||
     screen === 'settings'
   );
+}
+
+/** Read/write clinical workspace access; never includes financial operations. */
+export function canAccessDoctorWorkspace(role: UserRole): boolean {
+  return canWriteClinicalRecords(role);
 }
 
 export function canAccessCashier(role: UserRole): boolean {
@@ -78,7 +112,18 @@ export function canAccessCashier(role: UserRole): boolean {
 }
 
 export function canAccessFinancials(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist';
+  return role === 'owner' || role === 'admin' || role === 'receptionist' || role === 'accountant';
+}
+
+/** Roles that may create or edit clinical patient records and session notes. */
+export function canWriteClinicalRecords(role: UserRole): boolean {
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'therapist' ||
+    role === 'doctor' ||
+    role === 'doctor_assistant'
+  );
 }
 
 export function canAccessCustody(role: UserRole): boolean {
@@ -98,11 +143,44 @@ export function canManageSuperAdminBillingSettings(role: UserRole): boolean {
 }
 
 export function canAccessTechnicalMonitoring(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin';
+  return role === 'owner' || role === 'admin' || role === 'it_support';
+}
+
+/** User/role administration is an owner-only capability. */
+export function canManageUsers(role: UserRole): boolean {
+  return role === 'owner';
+}
+
+/**
+ * Roles whose access is scoped to a clinician profile. This is the single
+ * source of truth for therapist linkage on staff accounts: unrelated roles
+ * must neither be blocked by, nor silently linked to, a therapist record.
+ * New clinical roles can be added here only after the role schema is approved.
+ */
+const THERAPIST_LINKED_ROLES: UserRole[] = ['therapist'];
+
+export function requiresTherapistLink(role: UserRole): boolean {
+  return THERAPIST_LINKED_ROLES.includes(role);
+}
+
+/**
+ * Snapshot projection for clinic settings. Owner/admin keep the full object
+ * (the server still blocks them from editing fields they are not allowed to).
+ * Receptionists and therapists never receive the admin collection-grant list;
+ * operational fields needed for their approved screens are preserved so no
+ * existing workflow breaks.
+ */
+export function projectClinicSettingsForRole(
+  settings: ClinicSettings,
+  role: UserRole
+): ClinicSettings {
+  if (role === 'owner' || role === 'admin') return settings;
+  const { paymentPermissions: _withheld, ...safe } = settings;
+  return safe;
 }
 
 export function canViewPatientBilling(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist';
+  return role === 'owner' || role === 'admin' || role === 'receptionist' || role === 'accountant';
 }
 
 /**
@@ -139,6 +217,25 @@ export function resolveInvoiceCurrency(
   invoice: Pick<Invoice, 'currency'> | null | undefined
 ): CurrencyCode {
   return invoice?.currency ?? LEGACY_INVOICE_CURRENCY;
+}
+
+/**
+ * One read-only fallback policy for legacy cash custody records. All drawer
+ * lookup, opening, handover and summary paths must use this so a legacy drawer
+ * is never classified as EGP in one screen and USD in another. Stored records
+ * are never rewritten.
+ */
+export function resolveCustodyCurrency(
+  currency: CurrencyCode | null | undefined
+): CurrencyCode {
+  return currency ?? LEGACY_INVOICE_CURRENCY;
+}
+
+/** One attribution policy for legacy users without an employeeId. */
+export const LEGACY_EMPLOYEE_ID = 'emp-1';
+
+export function resolveEmployeeId(employeeId: string | null | undefined): string {
+  return employeeId || LEGACY_EMPLOYEE_ID;
 }
 
 type PaymentErrorCode =
@@ -621,7 +718,7 @@ export function findActiveOpenCustodyAccount(
       (acc) =>
         acc.employeeId === employeeId &&
         acc.status === 'Open' &&
-        (!currency || (acc.currency ?? LEGACY_INVOICE_CURRENCY) === currency)
+        (!currency || resolveCustodyCurrency(acc.currency) === currency)
     );
     if (owned) return owned;
   }
@@ -629,6 +726,9 @@ export function findActiveOpenCustodyAccount(
 }
 
 export interface FinancialSummarySnapshot {
+  /** Value invoiced to patients (sales) — distinct from cash actually collected. */
+  invoicedRevenue: number;
+  /** Gross cash received before refunds — distinct from invoiced revenue. */
   grossRevenue: number;
   refundsTotal: number;
   cashRefundsTotal: number;
@@ -646,6 +746,7 @@ export function computeFinancialSummary(
   targetDate: string,
   targetMonthPrefix: string
 ): FinancialSummarySnapshot {
+  let invoicedCents = 0;
   let grossCents = 0;
   let refundsCents = 0;
   let cashRefundsCents = 0;
@@ -691,12 +792,15 @@ export function computeFinancialSummary(
     }
   }
 
-  const outstandingCents = invoices
-    .filter((inv) => inv.status !== 'Refunded')
-    .reduce(
-      (sum, inv) => sum + Math.max(0, toCents(inv.totalAmount) - toCents(inv.paidAmount)),
-      0
-    );
+  const activeInvoices = invoices.filter((inv) => inv.status !== 'Refunded');
+  invoicedCents = activeInvoices.reduce(
+    (sum, inv) => sum + toCents(inv.totalAmount),
+    0
+  );
+  const outstandingCents = activeInvoices.reduce(
+    (sum, inv) => sum + Math.max(0, toCents(inv.totalAmount) - toCents(inv.paidAmount)),
+    0
+  );
 
   const byMethod: Record<string, number> = {};
   for (const [k, v] of Object.entries(byMethodCents)) {
@@ -704,6 +808,7 @@ export function computeFinancialSummary(
   }
 
   return {
+    invoicedRevenue: fromCents(invoicedCents),
     grossRevenue: fromCents(grossCents),
     refundsTotal: fromCents(refundsCents),
     cashRefundsTotal: fromCents(cashRefundsCents),

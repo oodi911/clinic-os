@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAppointmentHourHistogram,
+  buildAppointmentOutcomeSummary,
   buildCollectionHistogram,
   buildDashboardBuckets,
   buildDashboardRangeSummary,
   buildDashboardRangeWindow,
+  buildDoctorPerformanceSummary,
+  buildOpenCapacitySummary,
   buildRecordCountHistogram,
   isHistogramEmpty,
 } from './dashboardRanges';
@@ -13,6 +17,7 @@ import type {
   Invoice,
   Patient,
   PaymentTransaction,
+  Therapist,
   TreatmentSession,
 } from '../types/clinic';
 
@@ -152,4 +157,172 @@ test('record histograms and range summaries count only records inside the window
     newPatients: 1,
     returningPatients: 1,
   });
+});
+
+test('appointment outcome summary counts only in-range recorded statuses', () => {
+  const window = buildDashboardRangeWindow('week', REFERENCE_DATE);
+  const appointments = [
+    { date: '2026-11-08', status: 'scheduled' },
+    { date: '2026-11-09', status: 'confirmed' },
+    { date: '2026-11-10', status: 'late' },
+    { date: '2026-11-11', status: 'checked-in' },
+    { date: '2026-11-12', status: 'waiting' },
+    { date: '2026-11-13', status: 'completed' },
+    { date: '2026-11-14', status: 'cancelled' },
+    { date: '2026-11-07', status: 'completed' },
+    { date: '2026-11-15', status: 'cancelled' },
+  ] as Appointment[];
+
+  const summary = buildAppointmentOutcomeSummary(appointments, window);
+
+  assert.equal(summary.total, 7);
+  assert.deepEqual(summary.byStatus, {
+    scheduled: 1,
+    confirmed: 1,
+    late: 1,
+    'checked-in': 1,
+    waiting: 1,
+    'in-session': 0,
+    completed: 1,
+    cancelled: 1,
+  });
+  assert.equal(summary.attended, 3);
+  assert.equal(summary.attendanceRate, 50);
+  assert.equal(summary.cancellations, 1);
+  assert.equal(summary.cancellationRate, 14);
+});
+
+test('appointment outcome summary handles an empty range safely', () => {
+  const window = buildDashboardRangeWindow('week', REFERENCE_DATE);
+  const summary = buildAppointmentOutcomeSummary([], window);
+  assert.equal(summary.total, 0);
+  assert.equal(summary.attendanceRate, 0);
+  assert.equal(summary.cancellationRate, 0);
+});
+
+test('hour histogram and open capacity use recorded appointments without double-counting overlaps', () => {
+  const window = buildDashboardRangeWindow('week', REFERENCE_DATE);
+  const appointments = [
+    { date: '2026-11-08', startHour: 9, durationMinutes: 60, status: 'confirmed', room: 'Room 1' },
+    { date: '2026-11-08', startHour: 9.5, durationMinutes: 60, status: 'confirmed', room: 'Room 1' },
+    { date: '2026-11-09', startHour: 14, durationMinutes: 30, status: 'completed', room: 'Room 2' },
+    { date: '2026-11-10', startHour: 8, durationMinutes: 30, status: 'cancelled', room: 'Room 1' },
+    { date: '2026-11-07', startHour: 11, durationMinutes: 60, status: 'completed', room: 'Room 1' },
+  ] as Appointment[];
+
+  const hours = buildAppointmentHourHistogram(appointments, window);
+  assert.equal(hours.find((bucket) => bucket.key === 'hour-9')?.value, 2);
+  assert.equal(hours.find((bucket) => bucket.key === 'hour-14')?.value, 1);
+  assert.equal(hours.find((bucket) => bucket.key === 'hour-8')?.value, 0);
+
+  const capacity = buildOpenCapacitySummary(appointments, window);
+  assert.equal(capacity.totalCapacityMinutes, 1200);
+  assert.equal(capacity.bookedMinutes, 120);
+  assert.equal(capacity.freeMinutes, 1080);
+  assert.equal(capacity.utilizationRate, 10);
+  assert.deepEqual(
+    capacity.byRoom.map((room) => room.room),
+    ['Room 1', 'Room 2']
+  );
+});
+
+test('doctor performance attributes money only through recorded session links', () => {
+  const window = buildDashboardRangeWindow('week', REFERENCE_DATE);
+  const therapists = [
+    { id: 'ther-1', name: 'Dr. One' },
+    { id: 'ther-2', name: 'Dr. Two' },
+  ] as Therapist[];
+  const sessions = [
+    { id: 'ses-1', therapistId: 'ther-1', date: '2026-11-08', status: 'completed' },
+    { id: 'ses-2', therapistId: 'ther-2', date: '2026-11-09', status: 'completed' },
+  ] as TreatmentSession[];
+  const invoices = [
+    {
+      id: 'inv-1',
+      sessionId: 'ses-1',
+      issuedDate: '2026-11-08',
+      totalAmount: 1000,
+      paidAmount: 600,
+      status: 'Partial',
+    },
+    {
+      id: 'inv-2',
+      sessionId: 'ses-2',
+      issuedDate: '2026-11-09',
+      totalAmount: 500,
+      paidAmount: 500,
+      status: 'Paid',
+    },
+    {
+      id: 'inv-3',
+      issuedDate: '2026-11-10',
+      totalAmount: 300,
+      paidAmount: 0,
+      status: 'Unpaid',
+    },
+    {
+      id: 'inv-4',
+      sessionId: 'ses-1',
+      currency: 'USD',
+      issuedDate: '2026-11-11',
+      totalAmount: 200,
+      paidAmount: 200,
+      status: 'Paid',
+    },
+    {
+      id: 'inv-5',
+      sessionId: 'ses-1',
+      issuedDate: '2026-11-07',
+      totalAmount: 999,
+      paidAmount: 999,
+      status: 'Paid',
+    },
+  ] as Invoice[];
+  const transactions = [
+    payment('pay-1', '2026-11-09', 600, 'inv-1'),
+    payment('pay-2', '2026-11-10', 500, 'inv-2'),
+    payment('ref-1', '2026-11-11', 50, 'inv-2', 'Refund'),
+  ];
+
+  const summary = buildDoctorPerformanceSummary({
+    therapists,
+    sessions,
+    invoices,
+    transactions,
+    window,
+    currency: 'EGP',
+  });
+
+  assert.equal(summary.excludedInvoiceCount, 1);
+  assert.deepEqual(
+    summary.entries.map((entry) => ({
+      name: entry.name,
+      completedSessions: entry.completedSessions,
+      invoicedSales: entry.invoicedSales,
+      collected: entry.collected,
+      refunds: entry.refunds,
+      netRecorded: entry.netRecorded,
+      outstanding: entry.outstanding,
+    })),
+    [
+      {
+        name: 'Dr. One',
+        completedSessions: 1,
+        invoicedSales: 1000,
+        collected: 600,
+        refunds: 0,
+        netRecorded: 600,
+        outstanding: 400,
+      },
+      {
+        name: 'Dr. Two',
+        completedSessions: 1,
+        invoicedSales: 500,
+        collected: 500,
+        refunds: 50,
+        netRecorded: 450,
+        outstanding: 0,
+      },
+    ]
+  );
 });

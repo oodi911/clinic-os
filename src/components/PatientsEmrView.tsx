@@ -34,6 +34,7 @@ import {
 } from '../types/clinic';
 import {
   canViewPatientBilling,
+  canWriteClinicalRecords,
   getPatientTodaysSessions,
   getRemainingPlanSessions,
 } from '../utils/clinicLogic';
@@ -54,6 +55,21 @@ import {
   translateSex,
   translateVisitType,
 } from '../i18n/translations';
+
+const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+interface AttachmentDraft {
+  name: string;
+  size: number;
+  mimeType: string;
+  dataUrl: string;
+}
 
 interface PatientsEmrViewProps {
   currentRole: UserRole;
@@ -130,6 +146,7 @@ export function PatientsEmrView({
   const [docCategory, setDocCategory] =
     useState<MedicalDocument['category']>('Imaging / X-Ray');
   const [docNotes, setDocNotes] = useState('');
+  const [docFile, setDocFile] = useState<AttachmentDraft | null>(null);
   const [docError, setDocError] = useState('');
   const [previewImage, setPreviewImage] = useState<{
     title: string;
@@ -168,6 +185,7 @@ export function PatientsEmrView({
   const [emrBodyMode, setEmrBodyMode] = useState<'initial' | 'session'>('initial');
 
   const showBilling = canViewPatientBilling(currentRole);
+  const canWriteClinical = canWriteClinicalRecords(currentRole);
 
   const filteredDirectory = patients.filter(
     (p) =>
@@ -440,10 +458,46 @@ export function PatientsEmrView({
     setNoteError('');
   };
 
+  const handleDocumentFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setDocError('');
+    const file = e.target.files?.[0];
+    if (!file) {
+      setDocFile(null);
+      return;
+    }
+    if (file.size > MAX_DOCUMENT_BYTES) {
+      setDocFile(null);
+      setDocError(
+        tx('File is too large (maximum 4 MB).', 'الملف كبير جداً (الحد الأقصى 4 ميغابايت).')
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setDocFile({
+        name: file.name,
+        size: file.size,
+        mimeType: file.type,
+        dataUrl: typeof reader.result === 'string' ? reader.result : '',
+      });
+    };
+    reader.onerror = () => {
+      setDocFile(null);
+      setDocError(
+        tx('Could not read the selected file.', 'تعذّر قراءة الملف المحدد.')
+      );
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleAddDocument = (e: React.FormEvent) => {
     e.preventDefault();
     if (!docTitle.trim()) {
       setDocError(tx('Document title is required.', 'عنوان المستند مطلوب.'));
+      return;
+    }
+    if (!docFile?.dataUrl) {
+      setDocError(tx('Choose a file to attach.', 'اختر ملفاً لإرفاقه.'));
       return;
     }
     onAddDocument(selected.id, {
@@ -451,14 +505,22 @@ export function PatientsEmrView({
       title: docTitle.trim(),
       category: docCategory,
       uploadedAt: TODAY_DATE,
-      fileSize: '1.2 MB',
+      fileSize: formatFileSize(docFile.size),
+      mimeType: docFile.mimeType || undefined,
+      dataUrl: docFile.dataUrl,
       notes:
         docNotes.trim() ||
-        tx('Attached to physiotherapy chart.', 'مرفق بملف العلاج الطبيعي.'),
+        `${docFile.name} · ${tx(
+          'Attached to physiotherapy chart.',
+          'مرفق بملف العلاج الطبيعي.'
+        )}`,
     });
     setDocTitle('');
     setDocNotes('');
+    setDocFile(null);
     setDocError('');
+    const fileInput = document.getElementById('doc-file') as HTMLInputElement | null;
+    if (fileInput) fileInput.value = '';
   };
 
   const historyVersions = historyPlan
@@ -975,21 +1037,23 @@ export function PatientsEmrView({
                   <h4 className="typo-label font-semibold text-ink-muted dark:text-ink-muted">
                     {tx('Chief Complaint & History of Present Illness', 'الشكوى الرئيسية وتاريخ المرض الحالي')}
                   </h4>
-                  <button
-                    type="button"
-                    data-testid="edit-chief-complaint-btn"
-                    onClick={() => {
-                      setComplaintDraft(
-                        selected.chiefComplaint ?? { complaint: selected.diagnosis }
-                      );
-                      setEditingComplaint((v) => !v);
-                    }}
-                    className="typo-btn typo-label text-primary hover:underline dark:text-accent-text"
-                  >
-                    {editingComplaint
-                      ? tx('Cancel', 'إلغاء')
-                      : tx('Edit Complaint', 'تعديل الشكوى')}
-                  </button>
+                  {canWriteClinical && (
+                    <button
+                      type="button"
+                      data-testid="edit-chief-complaint-btn"
+                      onClick={() => {
+                        setComplaintDraft(
+                          selected.chiefComplaint ?? { complaint: selected.diagnosis }
+                        );
+                        setEditingComplaint((v) => !v);
+                      }}
+                      className="typo-btn typo-label text-primary hover:underline dark:text-accent-text"
+                    >
+                      {editingComplaint
+                        ? tx('Cancel', 'إلغاء')
+                        : tx('Edit Complaint', 'تعديل الشكوى')}
+                    </button>
+                  )}
                 </div>
                 {editingComplaint ? (
                   <div className="mt-2 space-y-2.5">
@@ -1072,18 +1136,20 @@ export function PatientsEmrView({
                       'التقييم المبدئي للعلاج الطبيعي'
                     )}
                   </h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAssessmentDraft(selected.initialAssessment);
-                      setEditingAssessment((v) => !v);
-                    }}
-                    className="typo-btn typo-label text-primary hover:underline dark:text-accent-text"
-                  >
-                    {editingAssessment
-                      ? tx('Cancel', 'إلغاء')
-                      : tx('Edit Assessment', 'تعديل التقييم')}
-                  </button>
+                  {canWriteClinical && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssessmentDraft(selected.initialAssessment);
+                        setEditingAssessment((v) => !v);
+                      }}
+                      className="typo-btn typo-label text-primary hover:underline dark:text-accent-text"
+                    >
+                      {editingAssessment
+                        ? tx('Cancel', 'إلغاء')
+                        : tx('Edit Assessment', 'تعديل التقييم')}
+                    </button>
+                  )}
                 </div>
                 {editingAssessment ? (
                   <div className="mt-2 space-y-2">
@@ -1124,15 +1190,17 @@ export function PatientsEmrView({
                     'خطط العلاج وتقدم الباقات'
                   )}
                 </h3>
-                <button
-                  type="button"
-                  data-testid="new-treatment-plan-btn"
-                  onClick={handleOpenNewPlanModal}
-                  className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{tx('New Plan', 'خطة جديدة')}</span>
-                </button>
+                {canWriteClinical && (
+                  <button
+                    type="button"
+                    data-testid="new-treatment-plan-btn"
+                    onClick={handleOpenNewPlanModal}
+                    className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{tx('New Plan', 'خطة جديدة')}</span>
+                  </button>
+                )}
               </div>
 
               {patientPlans.length === 0 ? (
@@ -1181,15 +1249,17 @@ export function PatientsEmrView({
                                 `متبقي ${stats.remainingCount} من ${pl.totalSessions}`
                               )}
                             </span>
-                            <button
-                              type="button"
-                              data-testid={`edit-plan-btn-${pl.id}`}
-                              onClick={() => handleOpenEditPlanModal(pl)}
-                              className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-ink hover:border-primary dark:border-line dark:bg-surface dark:text-ink"
-                            >
-                              <Edit3 className="h-3.5 w-3.5 text-primary" />
-                              <span>{tx('Edit Plan', 'تعديل الخطة')}</span>
-                            </button>
+                            {canWriteClinical && (
+                              <button
+                                type="button"
+                                data-testid={`edit-plan-btn-${pl.id}`}
+                                onClick={() => handleOpenEditPlanModal(pl)}
+                                className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-ink hover:border-primary dark:border-line dark:bg-surface dark:text-ink"
+                              >
+                                <Edit3 className="h-3.5 w-3.5 text-primary" />
+                                <span>{tx('Edit Plan', 'تعديل الخطة')}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               data-testid={`plan-history-btn-${pl.id}`}
@@ -1360,6 +1430,13 @@ export function PatientsEmrView({
                     {sess.progressStatus ? ` (${sess.progressStatus})` : ''}
                     {sess.progressNote ? ` — ${sess.progressNote}` : ''}
                   </p>
+                  {(sess.documentedBy || sess.documentedAt) ? (
+                    <p className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
+                      {tx('Documented by', 'وثّقه')}{' '}
+                      {sess.documentedBy ?? tx('Clinical staff', 'طاقم سريري')}
+                      {sess.documentedAt ? ` · ${sess.documentedAt.slice(0, 16).replace('T', ' ')}` : ''}
+                    </p>
+                  ) : null}
                 </article>
               ))
             )}
@@ -1416,6 +1493,7 @@ export function PatientsEmrView({
               painScore={selected.painBaselineVas}
               existingAnnotations={patientAnnotations}
               onSaveAnnotation={onSaveBodyAnnotation}
+              readOnly={!canWriteClinical}
             />
           </div>
         )}
@@ -1447,6 +1525,7 @@ export function PatientsEmrView({
               ))}
             </div>
 
+            {canWriteClinical && (
             <form
               onSubmit={handleAddNote}
               className="rounded-xl border border-line p-4 space-y-3 dark:border-line"
@@ -1539,6 +1618,7 @@ export function PatientsEmrView({
                 </button>
               </div>
             </form>
+            )}
           </div>
         )}
 
@@ -1600,6 +1680,7 @@ export function PatientsEmrView({
               </div>
             )}
 
+            {canWriteClinical && (
             <form
               onSubmit={handleAddDocument}
               className="rounded-xl border border-line p-4 space-y-3 dark:border-line"
@@ -1666,6 +1747,26 @@ export function PatientsEmrView({
               </div>
               <div>
                 <label
+                  htmlFor="doc-file"
+                  className="typo-label block text-ink-muted dark:text-ink-muted"
+                >
+                  {tx('Document File', 'ملف المستند')}
+                </label>
+                <input
+                  id="doc-file"
+                  type="file"
+                  accept="image/*,application/pdf,.doc,.docx,.txt"
+                  onChange={handleDocumentFileChange}
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-2.5 text-ink dark:border-line dark:bg-canvas dark:text-ink"
+                />
+                {docFile && (
+                  <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
+                    {docFile.name} · {formatFileSize(docFile.size)}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label
                   htmlFor="doc-notes"
                   className="typo-label block text-ink-muted dark:text-ink-muted"
                 >
@@ -1697,6 +1798,7 @@ export function PatientsEmrView({
                 </button>
               </div>
             </form>
+            )}
           </div>
         )}
       </div>

@@ -17,6 +17,7 @@ import {
   UserRole,
   VisitType,
 } from '../types/clinic';
+import type { PermissionAction, PermissionModule } from '../utils/permissions';
 
 export type AppLocale = 'en' | 'ar';
 
@@ -49,6 +50,11 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       subtitle:
         'Session execution, therapist notes, 3D anatomical annotation, and remaining package sessions',
     },
+    'doctor-workspace': {
+      title: 'Doctor Workspace',
+      subtitle:
+        'Assigned patients, clinical schedule, EMR-backed documentation, and session completion',
+    },
     cashier: {
       title: 'Cashier & Session Settlement',
       subtitle:
@@ -73,6 +79,16 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       title: 'Technical Monitoring Center',
       subtitle:
         'Real-time backend SQLite health, IndexedDB & Web Crypto telemetry, sync queue status, and issue management',
+    },
+    users: {
+      title: 'Staff & Role Administration',
+      subtitle:
+        'Owner-controlled staff accounts and role assignments with protected ownership and audited changes',
+    },
+    audit: {
+      title: 'Audit Log',
+      subtitle:
+        'Persisted record of sensitive clinical, financial, and administrative actions across the clinic',
     },
   },
   ar: {
@@ -100,6 +116,11 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       subtitle:
         'تنفيذ الجلسات، ملاحظات الأخصائي، التحديد ثلاثي الأبعاد لمناطق الألم، والجلسات المتبقية في الباقة',
     },
+    'doctor-workspace': {
+      title: 'مساحة عمل الطبيب',
+      subtitle:
+        'المرضى المسندون، الجدول السريري، التوثيق المرتبط بالسجل الطبي، وإتمام الجلسات',
+    },
     cashier: {
       title: 'الكاشير وتحصيل الجلسات',
       subtitle:
@@ -124,6 +145,16 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       title: 'مركز المراقبة التقنية للنظام',
       subtitle:
         'حالة الخادم وقاعدة SQLite، قياسات IndexedDB والتشفير، حالة المزامنة، وإدارة الأعطال التقنية',
+    },
+    users: {
+      title: 'إدارة الموظفين والصلاحيات',
+      subtitle:
+        'حسابات الموظفين وتعيين الأدوار تحت إشراف المالك مع حماية ملكية العيادة وتسجيل كل تغيير',
+    },
+    audit: {
+      title: 'سجل التدقيق',
+      subtitle:
+        'سجل محفوظ لجميع العمليات الحساسة السريرية والمالية والإدارية في العيادة',
     },
   },
 };
@@ -246,19 +277,161 @@ export function translateUserRole(role: UserRole, locale: AppLocale): string {
   if (locale === 'en') {
     const map: Record<UserRole, string> = {
       owner: 'Super Admin / Owner',
-      admin: 'Clinic Operations Admin',
+      admin: 'Admin',
       receptionist: 'Receptionist',
       therapist: 'Therapist',
+      hr: 'HR Specialist',
+      it_support: 'IT Support',
+      doctor: 'Doctor',
+      doctor_assistant: 'Doctor Assistant',
+      accountant: 'Accountant',
     };
     return map[role];
   }
   const map: Record<UserRole, string> = {
     owner: 'المدير الأعلى / المالك',
-    admin: 'مدير تشغيل العيادة',
+    admin: 'مدير',
     receptionist: 'موظف الاستقبال',
     therapist: 'أخصائي العلاج الطبيعي',
+    hr: 'أخصائي الموارد البشرية',
+    it_support: 'دعم تقني',
+    doctor: 'طبيب',
+    doctor_assistant: 'مساعد الطبيب',
+    accountant: 'محاسب',
   };
   return map[role];
+}
+
+const PERMISSION_MODULE_LABELS: Record<PermissionModule, { en: string; ar: string }> = {
+  dashboard: { en: 'Dashboard', ar: 'لوحة المعلومات' },
+  reception: { en: 'Reception', ar: 'الاستقبال' },
+  appointments: { en: 'Appointments', ar: 'المواعيد' },
+  patients: { en: 'Patients', ar: 'المرضى' },
+  emr: { en: 'Medical Records', ar: 'الملفات الطبية' },
+  doctorWorkspace: { en: 'Doctor Workspace', ar: 'مساحة الطبيب' },
+  sessions: { en: 'Treatment Sessions', ar: 'جلسات العلاج' },
+  documentation: { en: 'Documentation', ar: 'التوثيق' },
+  cashier: { en: 'Cashier', ar: 'الكاشير' },
+  custody: { en: 'Cash Custody', ar: 'الخزينة' },
+  invoices: { en: 'Invoices', ar: 'الفواتير' },
+  financialReports: { en: 'Financial Reports', ar: 'التقارير المالية' },
+  staff: { en: 'Staff Directory', ar: 'دليل الموظفين' },
+  rolesPermissions: { en: 'Roles & Permissions', ar: 'الأدوار والصلاحيات' },
+  hr: { en: 'HR', ar: 'الموارد البشرية' },
+  technicalSupport: { en: 'Technical Support', ar: 'الدعم التقني' },
+  settings: { en: 'Settings', ar: 'الإعدادات' },
+  auditLogs: { en: 'Audit Log', ar: 'سجل التدقيق' },
+  monitoring: { en: 'Monitoring', ar: 'المراقبة' },
+};
+
+const PERMISSION_ACTION_LABELS: Record<PermissionAction, { en: string; ar: string }> = {
+  view: { en: 'View', ar: 'عرض' },
+  create: { en: 'Create', ar: 'إنشاء' },
+  edit: { en: 'Edit', ar: 'تعديل' },
+  delete: { en: 'Delete', ar: 'حذف' },
+  approve: { en: 'Approve', ar: 'اعتماد' },
+  export: { en: 'Export', ar: 'تصدير' },
+  manage: { en: 'Manage', ar: 'إدارة' },
+};
+
+export function translatePermissionModule(module: PermissionModule, locale: AppLocale): string {
+  const label = PERMISSION_MODULE_LABELS[module];
+  return locale === 'ar' ? label.ar : label.en;
+}
+
+export function translatePermissionAction(action: PermissionAction, locale: AppLocale): string {
+  const label = PERMISSION_ACTION_LABELS[action];
+  return locale === 'ar' ? label.ar : label.en;
+}
+
+/**
+ * User-facing messages for staff management. Internal error codes are never
+ * returned to the UI; unknown codes resolve to a safe generic message.
+ */
+export function translateStaffManagementError(code: string, locale: AppLocale): string {
+  const messages: Record<string, { en: string; ar: string }> = {
+    ERR_INVALID_USERNAME: {
+      en: 'Username must be 3–32 characters and use only lowercase letters, numbers, dots, underscores or hyphens.',
+      ar: 'اسم المستخدم يجب أن يكون من ٣ إلى ٣٢ حرفاً، ويحتوي فقط على حروف لاتينية صغيرة وأرقام ونقاط وشرطات سفلية أو شرطات.',
+    },
+    ERR_USERNAME_TAKEN: {
+      en: 'This username is already in use. Choose a different one.',
+      ar: 'اسم المستخدم مستخدم بالفعل. اختر اسماً مختلفاً.',
+    },
+    ERR_INVALID_DISPLAY_NAME: {
+      en: 'Display name is required.',
+      ar: 'الاسم المعروض مطلوب.',
+    },
+    ERR_WEAK_PASSWORD: {
+      en: 'Temporary password must be at least 8 characters.',
+      ar: 'يجب أن تتكون كلمة المرور المؤقتة من ٨ أحرف على الأقل.',
+    },
+    ERR_THERAPIST_REQUIRED: {
+      en: 'A valid Therapist ID is required for this role.',
+      ar: 'رقم أخصائي صالح مطلوب لهذا الدور.',
+    },
+    ERR_THERAPIST_NOT_FOUND: {
+      en: 'The entered Therapist ID does not match an existing therapist profile.',
+      ar: 'رقم الأخصائي المُدخل لا يطابق أي ملف أخصائي موجود.',
+    },
+    ERR_FORBIDDEN_ROLE: {
+      en: 'You are not authorized to manage staff accounts.',
+      ar: 'لا تملك صلاحية إدارة حسابات الموظفين.',
+    },
+    ERR_INVALID_ROLE: {
+      en: 'The selected role is not available for assignment.',
+      ar: 'الدور المحدد غير متاح للإسناد.',
+    },
+    ERR_OWNER_ROLE_ASSIGNMENT_FORBIDDEN: {
+      en: 'The Owner role cannot be assigned to another account.',
+      ar: 'لا يمكن إسناد دور المالك إلى حساب آخر.',
+    },
+    ERR_SELF_ROLE_CHANGE: {
+      en: 'You cannot change your own role.',
+      ar: 'لا يمكنك تغيير دورك الخاص.',
+    },
+    ERR_OWNER_PROTECTED: {
+      en: 'The existing Owner account is protected.',
+      ar: 'حساب المالك الحالي محمي ولا يمكن تعديله.',
+    },
+    ERR_USER_NOT_FOUND: {
+      en: 'The staff account could not be found.',
+      ar: 'تعذر العثور على حساب الموظف.',
+    },
+    ERR_USER_CREATE_FAILED: {
+      en: 'The staff account could not be created. Please review the entered details.',
+      ar: 'تعذر إنشاء حساب الموظف. يرجى مراجعة البيانات المُدخلة.',
+    },
+    ERR_ROLE_CHANGE_FAILED: {
+      en: 'The role could not be changed. Please review the selected role.',
+      ar: 'تعذر تغيير الدور. يرجى مراجعة الدور المحدد.',
+    },
+    ERR_PERMISSION_DENIED: {
+      en: 'You are not authorized to grant or change these permissions.',
+      ar: 'لا تملك صلاحية منح هذه الصلاحيات أو تغييرها.',
+    },
+    ERR_INVALID_CURRENT_PASSWORD: {
+      en: 'The current password is incorrect.',
+      ar: 'كلمة المرور الحالية غير صحيحة.',
+    },
+    ERR_PASSWORD_REUSE: {
+      en: 'The new password must be different from the current one.',
+      ar: 'يجب أن تختلف كلمة المرور الجديدة عن الحالية.',
+    },
+    ERR_PASSWORD_CHANGE_REQUIRED: {
+      en: 'You must change your temporary password before continuing.',
+      ar: 'يجب تغيير كلمة المرور المؤقتة قبل المتابعة.',
+    },
+    ERR_SELF_PASSWORD_RESET: {
+      en: 'You cannot reset your own password from staff management.',
+      ar: 'لا يمكنك إعادة تعيين كلمة المرور الخاصة بك من إدارة الموظفين.',
+    },
+  };
+  const message = messages[code];
+  if (message) return locale === 'ar' ? message.ar : message.en;
+  return locale === 'ar'
+    ? 'تعذر إكمال العملية. يرجى مراجعة البيانات والمحاولة مرة أخرى.'
+    : 'The operation could not be completed. Please review the details and try again.';
 }
 
 export function translatePaymentMethod(

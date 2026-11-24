@@ -25,7 +25,10 @@ import {
   TreatmentSession,
   UserRole,
 } from '../types/clinic';
-import { getRemainingPlanSessions } from '../utils/clinicLogic';
+import {
+  canWriteClinicalRecords,
+  getRemainingPlanSessions,
+} from '../utils/clinicLogic';
 import { BodyModel3D } from './BodyModel3D';
 import { StatusBadge } from './StatusBadge';
 import { useI18n } from '../i18n/I18nContext';
@@ -37,6 +40,7 @@ import {
 
 interface TreatmentSessionsViewProps {
   currentRole: UserRole;
+  currentUserName: string;
   sessions: TreatmentSession[];
   selectedSessionId: string;
   onSelectSession: (id: string) => void;
@@ -71,6 +75,7 @@ interface TreatmentSessionsViewProps {
 
 export function TreatmentSessionsView({
   currentRole,
+  currentUserName,
   sessions,
   selectedSessionId,
   onSelectSession,
@@ -87,6 +92,7 @@ export function TreatmentSessionsView({
   onSubmitCollectionRequest,
 }: TreatmentSessionsViewProps) {
   const { locale, tx } = useI18n();
+  const readOnly = !canWriteClinicalRecords(currentRole);
   const [statusFilter, setStatusFilter] = useState<
     TreatmentSession['status'] | 'all'
   >('all');
@@ -220,6 +226,8 @@ export function TreatmentSessionsView({
       progressStatus: progressStatus || undefined,
       progressNote: progressNote.trim() || undefined,
       followUpRecommendation: followUp,
+      documentedBy: currentUserName,
+      documentedAt: new Date().toISOString(),
     });
     setSavedNotice(true);
   };
@@ -489,6 +497,7 @@ export function TreatmentSessionsView({
               {selected.status !== 'completed' && (
                 <button
                   type="button"
+                  disabled={readOnly}
                   onClick={(e) => handleSaveDocumentation(e, 'completed')}
                   className="typo-btn typo-label inline-flex h-9 items-center gap-1.5 rounded-lg bg-overlay-base px-3.5 text-white hover:bg-primary-hover dark:bg-accent-text dark:text-canvas"
                 >
@@ -528,6 +537,7 @@ export function TreatmentSessionsView({
                 min="0"
                 max="10"
                 value={painBefore}
+                disabled={readOnly}
                 onChange={(e) => {
                   setPainBefore(e.target.value);
                   setSavedNotice(false);
@@ -553,6 +563,7 @@ export function TreatmentSessionsView({
                 min="0"
                 max="10"
                 value={painAfter}
+                disabled={readOnly}
                 onChange={(e) => {
                   setPainAfter(e.target.value);
                   setSavedNotice(false);
@@ -596,6 +607,7 @@ export function TreatmentSessionsView({
                     type="button"
                     role="radio"
                     aria-checked={checked}
+                    disabled={readOnly}
                     data-testid={`progress-radio-${value}`}
                     onClick={() => {
                       setProgressStatus(value);
@@ -628,6 +640,7 @@ export function TreatmentSessionsView({
                 id="sess-progress-note"
                 rows={2}
                 value={progressNote}
+                disabled={readOnly}
                 onChange={(e) => {
                   setProgressNote(e.target.value);
                   setSavedNotice(false);
@@ -655,6 +668,7 @@ export function TreatmentSessionsView({
               id="sess-details"
               rows={2}
               value={treatmentDetails}
+              disabled={readOnly}
               onChange={(e) => {
                 setTreatmentDetails(e.target.value);
                 setSavedNotice(false);
@@ -674,6 +688,7 @@ export function TreatmentSessionsView({
               id="sess-notes"
               rows={2}
               value={therapistNotes}
+              disabled={readOnly}
               onChange={(e) => {
                 setTherapistNotes(e.target.value);
                 setSavedNotice(false);
@@ -694,6 +709,7 @@ export function TreatmentSessionsView({
                 id="sess-progress"
                 type="text"
                 value={patientProgress}
+                disabled={readOnly}
                 onChange={(e) => {
                   setPatientProgress(e.target.value);
                   setSavedNotice(false);
@@ -713,6 +729,7 @@ export function TreatmentSessionsView({
                 id="sess-followup"
                 type="text"
                 value={followUp}
+                disabled={readOnly}
                 onChange={(e) => {
                   setFollowUp(e.target.value);
                   setSavedNotice(false);
@@ -730,6 +747,12 @@ export function TreatmentSessionsView({
                   'تم حفظ توثيق الجلسة في ملف المريض.'
                 )}
               </span>
+            ) : selected.documentedBy || selected.documentedAt ? (
+              <span className="typo-helper font-mono-data ltr-isolate text-ink-muted dark:text-ink-muted">
+                {tx('Last documented by', 'آخر توثيق بواسطة')}{' '}
+                {selected.documentedBy ?? tx('Clinical staff', 'طاقم سريري')}
+                {selected.documentedAt ? ` · ${selected.documentedAt.slice(0, 16).replace('T', ' ')}` : ''}
+              </span>
             ) : (
               <span className="typo-helper text-ink-muted dark:text-ink-muted">
                 {tx(
@@ -740,6 +763,7 @@ export function TreatmentSessionsView({
             )}
             <button
               type="submit"
+              disabled={readOnly}
               data-testid="save-session-notes-btn"
               className="typo-btn typo-control h-10 rounded-lg bg-primary px-5 text-white hover:bg-primary-hover"
             >
@@ -891,6 +915,7 @@ export function TreatmentSessionsView({
                 }
                 existingAnnotations={patientBodyAnnotations}
                 onSaveAnnotation={onSaveBodyAnnotation}
+                readOnly={readOnly}
               />
             </div>
           )}

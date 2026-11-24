@@ -229,8 +229,18 @@ export function AppointmentsView({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (focusedAppointmentId) setSelectedId(focusedAppointmentId);
-  }, [focusedAppointmentId]);
+    if (!focusedAppointmentId) return;
+    const focused = appointments.find(
+      (appointment) => appointment.id === focusedAppointmentId
+    );
+    if (!focused) return;
+    setSelectedId(focusedAppointmentId);
+    setAnchorDate(focused.date);
+    setTherapistFilter('all');
+    setRoomFilter('all');
+    setStatusFilter('all');
+    setVisitFilter('all');
+  }, [focusedAppointmentId, appointments]);
 
   // UI-only preference: never touches appointment records or sync operations.
   useEffect(() => {
@@ -650,6 +660,8 @@ export function AppointmentsView({
 
     return (
       <Card className="overflow-hidden">
+        <div className="calendar-scroll overflow-x-auto">
+          <div className="min-w-[640px]">
         <div className="grid grid-cols-7 border-b border-line bg-canvas">
           {weekdayNames.map((name, index) => (
             <div key={`${name}-${index}`} className="p-2 text-center typo-label text-ink-muted">
@@ -737,6 +749,8 @@ export function AppointmentsView({
               </div>
             );
           })}
+        </div>
+          </div>
         </div>
       </Card>
     );
@@ -941,9 +955,11 @@ export function AppointmentsView({
             </label>
           </div>
 
-          <Button size="md" onClick={openBookModal} iconLeft={<CalendarPlus className="h-4 w-4" />}>
-            {tx('Book Appointment', 'حجز موعد')}
-          </Button>
+          {canManageAppointmentFlow(role) ? (
+            <Button size="md" onClick={openBookModal} iconLeft={<CalendarPlus className="h-4 w-4" />}>
+              {tx('Book Appointment', 'حجز موعد')}
+            </Button>
+          ) : null}
         </div>
 
         <div

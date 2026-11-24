@@ -12,6 +12,7 @@ import {
   canAccessScreen,
 } from './clinicLogic';
 import {
+  CALENDAR_SLOT_MINUTES,
   CLINIC_DAY_END_HOUR,
   hourToMinutes,
   isIsoDate,
@@ -176,7 +177,7 @@ export function validateAppointmentMove(
   if (
     !isWithinClinicHours(target.startHour) ||
     !Number.isFinite(target.startHour) ||
-    hourToMinutes(target.startHour) % 15 !== 0
+    hourToMinutes(target.startHour) % CALENDAR_SLOT_MINUTES !== 0
   ) {
     return result('INVALID_TIME', locale);
   }

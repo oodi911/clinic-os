@@ -13,6 +13,7 @@ import type {
   PaymentMethodConfig,
   PendingSyncOperation,
   RefundChannel,
+  StaffUser,
   TechnicalIssue,
   TechnicalIssueStatus,
   TreatmentPlan,
@@ -25,10 +26,26 @@ import {
   verifyPassword,
 } from './server/database.ts';
 import { isDemoAccountIdentity } from './server/demoAccounts.ts';
-import { projectPatientForRole } from './server/authorization.ts';
+import {
+  canDelegatePermissions,
+  projectPatientForRole,
+  validateUserCreation,
+  validateUserRoleChange,
+} from './server/authorization.ts';
+import {
+  canModifyUserPermissions,
+  hasPermission,
+  PERMISSION_ACTIONS,
+  PERMISSION_MODULES,
+  type PermissionAction,
+  type PermissionOverrides,
+} from './src/utils/permissions.ts';
 import {
   canCollectPayments,
   getPaymentErrorMessage,
+  projectClinicSettingsForRole,
+  resolveCustodyCurrency,
+  resolveEmployeeId,
 } from './src/utils/clinicLogic.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -137,6 +154,17 @@ function requireAuth(database: ClinicDatabase) {
       ok: false,
       errorCode: 'ERR_SESSION_INVALID',
       error: 'Session expired or invalid. Please sign in again.',
+    });
+    return;
+  }
+  if (
+    session.user.mustChangePassword &&
+    !['/api/auth/change-password', '/api/auth/logout', '/api/auth/session'].includes(req.path)
+  ) {
+    res.status(403).json({
+      ok: false,
+      errorCode: 'ERR_PASSWORD_CHANGE_REQUIRED',
+      error: 'A temporary password must be changed before using Clinic OS.',
     });
     return;
   }
@@ -257,6 +285,14 @@ function requireCollectPermission(database: ClinicDatabase) {
 }
 
 function mapDomainErrorStatus(code: string): number {
+  if (code === 'ERR_INVALID_CURRENT_PASSWORD') return 401;
+  if (
+    code === 'ERR_PASSWORD_CHANGE_REQUIRED' ||
+    code === 'ERR_PASSWORD_REUSE' ||
+    code === 'ERR_SELF_PASSWORD_RESET'
+  ) {
+    return 409;
+  }
   if (
     code === 'ERR_INVOICE_NOT_FOUND' ||
     code === 'ERR_CUSTODY_ACCOUNT_NOT_FOUND' ||
@@ -274,6 +310,21 @@ function mapDomainErrorStatus(code: string): number {
     return 400;
   }
   return 500;
+}
+
+function parsePermissionsInput(value: unknown): PermissionOverrides {
+  if (!value || typeof value !== 'object') return {};
+  const input = value as Record<string, unknown>;
+  const result: PermissionOverrides = {};
+  for (const module of PERMISSION_MODULES) {
+    const raw = input[module];
+    if (!Array.isArray(raw)) continue;
+    const actions = raw.filter((action): action is PermissionAction =>
+      PERMISSION_ACTIONS.includes(action as PermissionAction)
+    );
+    if (actions.length > 0) result[module] = actions;
+  }
+  return result;
 }
 
 export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) {
@@ -429,6 +480,34 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
     }
     clearSessionCookie(res);
     res.json({ ok: true });
+  });
+
+  // Temporary-password enforcement. The session is kept alive, but every other
+  // authenticated route is blocked by requireAuth until this succeeds.
+  app.post('/api/auth/change-password', requireAuth(clinicDb), (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as {
+      currentPassword?: string;
+      newPassword?: string;
+      deviceId?: string;
+    };
+    try {
+      const result = clinicDb.changeUserPassword({
+        userId: user.id,
+        currentPassword: String(body.currentPassword ?? ''),
+        newPassword: String(body.newPassword ?? ''),
+        deviceId: body.deviceId || 'web-client',
+      });
+      setSessionCookie(res, result.sessionId);
+      res.json({ ok: true, session: result });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_PASSWORD_CHANGE_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({
+        ok: false,
+        errorCode: code,
+        error: code,
+      });
+    }
   });
 
   // Role-Filtered Authoritative Clinic Snapshot
@@ -947,7 +1026,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
         currency?: CurrencyCode;
         deviceId?: string;
       };
-      const employeeId = user.employeeId || 'emp-1';
+      const employeeId = resolveEmployeeId(user.employeeId);
       const openingBalance = Math.max(
         0,
         Math.round(Number(body?.openingBalance ?? 0) * 100) / 100
@@ -962,7 +1041,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
             (a) =>
               a.employeeId === employeeId &&
               a.status === 'Open' &&
-              (a.currency ?? 'USD') === targetCurrency
+              resolveCustodyCurrency(a.currency) === targetCurrency
           );
           if (existing) {
             return existing;
@@ -1253,20 +1332,69 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
         updatedBy: user.displayName,
       };
       clinicDb.saveClinicSettings(next);
-      clinicDb.appendAuditLog({
-        id: createId('aud'),
+      const changedKeys = [
+        ...(touchesDiscountPolicy ? ['discountPolicy'] : []),
+        ...(touchesCurrency ? ['activeCurrency'] : []),
+        ...(touchesPaymentPermissions ? ['paymentPermissions'] : []),
+        ...(next.selectedBodyModelId !== prev.selectedBodyModelId
+          ? ['selectedBodyModelId']
+          : []),
+        ...(next.enableLifestyleIntake !== prev.enableLifestyleIntake
+          ? ['enableLifestyleIntake']
+          : []),
+        ...(JSON.stringify(next.printerConfig) !== JSON.stringify(prev.printerConfig)
+          ? ['printerConfig']
+          : []),
+      ];
+      const auditBase = {
         timestamp: next.updatedAt,
         actor: user.displayName,
         actorRole: user.role,
         deviceId: body.deviceId || 'web-client',
-        entityType: 'settings',
         entityId: next.id,
+        result: 'Success' as const,
+      };
+      clinicDb.appendAuditLog({
+        ...auditBase,
+        id: createId('aud'),
+        entityType: 'settings',
         action: 'update',
-        summary: `Updated clinic settings (bodyModel=${next.selectedBodyModelId}, lifestyle=${next.enableLifestyleIntake})`,
-        beforeValue: prev.selectedBodyModelId,
-        afterValue: next.selectedBodyModelId,
-        result: 'Success',
+        summary: `Updated clinic settings (${changedKeys.join(', ') || 'no changes'})`,
+        beforeValue: JSON.stringify({
+          currency: prev.activeCurrency,
+          discountPolicy: prev.discountPolicy,
+          paymentPermissions: prev.paymentPermissions,
+        }),
+        afterValue: JSON.stringify({
+          currency: next.activeCurrency,
+          discountPolicy: next.discountPolicy,
+          paymentPermissions: next.paymentPermissions,
+        }),
       });
+      if (touchesPaymentPermissions) {
+        const beforeIds = prev.paymentPermissions?.adminPaymentCollectorUserIds ?? [];
+        const afterIds = next.paymentPermissions?.adminPaymentCollectorUserIds ?? [];
+        for (const id of afterIds.filter((item) => !beforeIds.includes(item))) {
+          clinicDb.appendAuditLog({
+            ...auditBase,
+            id: createId('aud'),
+            entityType: 'rbac',
+            action: 'permission_grant',
+            summary: `Granted payment collection permission to user ${id}`,
+            afterValue: id,
+          });
+        }
+        for (const id of beforeIds.filter((item) => !afterIds.includes(item))) {
+          clinicDb.appendAuditLog({
+            ...auditBase,
+            id: createId('aud'),
+            entityType: 'rbac',
+            action: 'permission_revoke',
+            summary: `Revoked payment collection permission from user ${id}`,
+            beforeValue: id,
+          });
+        }
+      }
       res.json({ ok: true, settings: next });
     }
   );
@@ -1275,7 +1403,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
   app.get(
     '/api/monitoring/issues',
     requireAuth(clinicDb),
-    requireRole(clinicDb, 'owner', 'admin'),
+    requireRole(clinicDb, 'owner', 'admin', 'it_support'),
     (_req, res) => {
       res.json({
         ok: true,
@@ -1312,7 +1440,7 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
   app.patch(
     '/api/monitoring/issues/:id',
     requireAuth(clinicDb),
-    requireRole(clinicDb, 'owner', 'admin'),
+    requireRole(clinicDb, 'owner', 'admin', 'it_support'),
     (req: AuthenticatedRequest, res) => {
       const user = req.clinicUser!;
       const issueId = req.params.id;
@@ -1361,6 +1489,218 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
         result: 'Success',
       });
       res.json({ ok: true, issue: updated });
+    }
+  );
+
+  // Staff & Role Administration. Creation and role changes are Owner-only;
+  // reading the directory requires an explicit staff-view or permission grant.
+  app.get(
+    '/api/users',
+    requireAuth(clinicDb),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.clinicUser!;
+      const mayView =
+        hasPermission(actor.role, actor.permissions, 'staff', 'view') ||
+        hasPermission(actor.role, actor.permissions, 'rolesPermissions', 'manage');
+      if (!mayView) {
+        res.status(403).json({
+          ok: false,
+          errorCode: 'ERR_PERMISSION_DENIED',
+          error: 'ERR_PERMISSION_DENIED',
+        });
+        return;
+      }
+      res.json({ ok: true, users: clinicDb.listUsers() });
+    }
+  );
+
+  app.post(
+    '/api/users',
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.clinicUser!;
+      const body = req.body as {
+        username?: string;
+        displayName?: string;
+        password?: string;
+        role?: UserRole;
+        employeeId?: string;
+        therapistId?: string;
+        title?: string;
+        permissions?: PermissionOverrides;
+        deviceId?: string;
+      };
+      const nextRole = String(body.role ?? '') as UserRole;
+      const roleError = validateUserCreation(actor, nextRole);
+      if (roleError) {
+        res.status(403).json({ ok: false, errorCode: roleError, error: roleError });
+        return;
+      }
+      try {
+        const created = clinicDb.createStaffUser({
+          actor,
+          username: String(body.username ?? ''),
+          displayName: String(body.displayName ?? ''),
+          password: String(body.password ?? ''),
+          role: nextRole,
+          employeeId: body.employeeId,
+          therapistId: body.therapistId,
+          title: body.title,
+          permissions: parsePermissionsInput(body.permissions),
+          deviceId: body.deviceId || 'web-client',
+        });
+        res.json({ ok: true, user: created });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_USER_CREATE_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: code,
+        });
+      }
+    }
+  );
+
+  app.put(
+    '/api/users/:id/role',
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.clinicUser!;
+      const body = req.body as { role?: UserRole; deviceId?: string };
+      const nextRole = String(body.role ?? '') as UserRole;
+      const target = clinicDb.getUserById(req.params.id);
+      if (!target) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_USER_NOT_FOUND' });
+        return;
+      }
+      const roleError = validateUserRoleChange(
+        actor,
+        clinicDb.mapUserRow(target),
+        nextRole
+      );
+      if (roleError) {
+        res.status(403).json({ ok: false, errorCode: roleError, error: roleError });
+        return;
+      }
+      try {
+        const updated = clinicDb.updateStaffUserRole({
+          actor,
+          userId: target.id,
+          nextRole,
+          deviceId: body.deviceId || 'web-client',
+        });
+        res.json({ ok: true, user: updated });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_ROLE_CHANGE_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: code,
+        });
+      }
+    }
+  );
+
+  app.put(
+    '/api/users/:id/permissions',
+    requireAuth(clinicDb),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.clinicUser!;
+      if (!canDelegatePermissions(actor)) {
+        res.status(403).json({
+          ok: false,
+          errorCode: 'ERR_PERMISSION_DENIED',
+          error: 'ERR_PERMISSION_DENIED',
+        });
+        return;
+      }
+      const target = clinicDb.getUserById(req.params.id);
+      if (!target) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_USER_NOT_FOUND' });
+        return;
+      }
+      const body = req.body as { permissions?: PermissionOverrides; deviceId?: string };
+      const requested = parsePermissionsInput(body.permissions);
+      if (
+        !canModifyUserPermissions(
+          actor,
+          { id: target.id, role: target.role },
+          requested
+        )
+      ) {
+        res.status(403).json({
+          ok: false,
+          errorCode: 'ERR_PERMISSION_DENIED',
+          error: 'ERR_PERMISSION_DENIED',
+        });
+        return;
+      }
+      try {
+        const updated = clinicDb.updateUserPermissions({
+          actor,
+          userId: target.id,
+          permissions: requested,
+          deviceId: body.deviceId || 'web-client',
+        });
+        res.json({ ok: true, user: updated });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_PERMISSION_UPDATE_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: code,
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/users/:id/reset-password',
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.clinicUser!;
+      const body = req.body as { password?: string; deviceId?: string };
+      try {
+        const updated = clinicDb.resetTemporaryPassword({
+          actor,
+          userId: req.params.id,
+          password: String(body.password ?? ''),
+          deviceId: body.deviceId || 'web-client',
+        });
+        res.json({ ok: true, user: updated });
+      } catch (err) {
+        const code = err instanceof Error ? err.message : 'ERR_PASSWORD_RESET_FAILED';
+        res.status(mapDomainErrorStatus(code)).json({
+          ok: false,
+          errorCode: code,
+          error: code,
+        });
+      }
+    }
+  );
+
+  // Audit log viewer — reuses the role-filtered projection from the snapshot.
+  app.get(
+    '/api/audit-logs',
+    requireAuth(clinicDb),
+    requireRole(clinicDb, 'owner', 'admin'),
+    (req: AuthenticatedRequest, res) => {
+      res.json({ ok: true, auditLogs: clinicDb.getFullState(req.clinicUser!).auditLogs });
+    }
+  );
+
+  app.get(
+    '/api/settings',
+    requireAuth(clinicDb),
+    (req: AuthenticatedRequest, res) => {
+      const user = req.clinicUser!;
+      res.json({
+        ok: true,
+        settings: projectClinicSettingsForRole(clinicDb.getClinicSettings(), user.role),
+      });
     }
   );
 

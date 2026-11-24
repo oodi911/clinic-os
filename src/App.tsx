@@ -29,6 +29,7 @@ import {
   PendingSyncOperation,
   RefundChannel,
   ScreenId,
+  StaffUser,
   TechnicalIssue,
   TechnicalIssueStatus,
   Therapist,
@@ -37,6 +38,7 @@ import {
   TreatmentPlanVersion,
   TreatmentRoom,
   TreatmentSession,
+  UserRole,
   VisitType,
 } from './types/clinic';
 import {
@@ -56,6 +58,7 @@ import {
   canCreateInvoices,
   canIssueRefunds,
   canManageSuperAdminBillingSettings,
+  canManageUsers,
   computeCustodyDeltaFromAllocations,
   computeCustodyReconciliation,
   computeInvoiceDiscount,
@@ -66,6 +69,8 @@ import {
   findActiveOpenCustodyAccount,
   formatHourTime,
   getPaymentErrorMessage,
+  projectClinicSettingsForRole,
+  resolveEmployeeId,
   resolveInvoiceCurrency,
 } from './utils/clinicLogic';
 import {
@@ -110,6 +115,11 @@ import {
 import { I18nProvider } from './i18n/I18nContext';
 import { AppLocale, SCREEN_TITLES_BY_LOCALE } from './i18n/translations';
 import { AuthGate } from './components/AuthGate';
+import { ChangePasswordView } from './components/ChangePasswordView';
+import {
+  hasPermission,
+  type PermissionOverrides,
+} from './utils/permissions';
 import { PhysioFullscreenLoader } from './components/ui/PhysioLoaders';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
@@ -122,11 +132,14 @@ import {
 import { AppointmentsView } from './components/AppointmentsView';
 import { PatientsEmrView } from './components/PatientsEmrView';
 import { TreatmentSessionsView } from './components/TreatmentSessionsView';
+import { DoctorWorkspaceView } from './components/DoctorWorkspaceView';
 import { CashierView } from './components/CashierView';
 import { CashCustodyView } from './components/CashCustodyView';
 import { FinancialsView } from './components/FinancialsView';
 import { SettingsView } from './components/SettingsView';
 import { TechnicalMonitoringView } from './components/TechnicalMonitoringView';
+import { UsersView } from './components/UsersView';
+import { AuditLogView } from './components/AuditLogView';
 import {
   EscPosBridgePreview,
   ReceiptPrintModal,
@@ -209,6 +222,7 @@ export default function App() {
   const [quarantinedLegacyOperationCount, setQuarantinedLegacyOperationCount] =
     useState(0);
   const [technicalIssues, setTechnicalIssues] = useState<TechnicalIssue[]>([]);
+  const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
   const [clinicSettings, setClinicSettings] = useState<ClinicSettings>(
     DEFAULT_CLINIC_SETTINGS
   );
@@ -236,6 +250,19 @@ export default function App() {
 
   const currentUser = authSession?.user ?? null;
   const currentRole = currentUser?.role ?? 'therapist';
+  const userPermissions = currentUser?.permissions ?? null;
+  const canCreateUsers = Boolean(currentUser && canManageUsers(currentRole));
+  const canChangeRoles = canCreateUsers;
+  const canManagePermissions = Boolean(
+    currentUser &&
+      (canManageUsers(currentRole) ||
+        hasPermission(currentRole, userPermissions, 'rolesPermissions', 'manage'))
+  );
+  const canViewStaffDirectory = Boolean(
+    currentUser &&
+      (canManagePermissions ||
+        hasPermission(currentRole, userPermissions, 'staff', 'view'))
+  );
   const canCollect = canCollectPayments(
     currentRole,
     clinicSettings.paymentPermissions,
@@ -338,7 +365,7 @@ export default function App() {
         setAuditLogs(sanitized.auditLogs);
         setTechnicalIssues(sanitized.technicalIssues);
         if (sanitized.settings) {
-          setClinicSettings(sanitized.settings);
+          setClinicSettings(projectClinicSettingsForRole(sanitized.settings, role));
         }
 
         setSelectedPatientId((prev) =>
@@ -508,7 +535,10 @@ export default function App() {
         if (!canAccessScreen(session.user.role, activeScreen)) {
           setActiveScreen('overview');
         }
-        if (typeof navigator === 'undefined' || navigator.onLine) {
+        if (
+          !session.user.mustChangePassword &&
+          (typeof navigator === 'undefined' || navigator.onLine)
+        ) {
           await applyServerSnapshot(session.user.role);
         }
       } catch (err) {
@@ -613,14 +643,16 @@ export default function App() {
     if (!canAccessScreen(session.user.role, activeScreen)) {
       setActiveScreen('overview');
     }
-    await applyServerSnapshot(session.user.role);
-    if (
-      (typeof navigator === 'undefined' || navigator.onLine) &&
-      pendingOpsRef.current.some(
-        (op) => op.status === 'pending' || op.status === 'error'
-      )
-    ) {
-      await runSync(pendingOpsRef.current);
+    if (!session.user.mustChangePassword) {
+      await applyServerSnapshot(session.user.role);
+      if (
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        pendingOpsRef.current.some(
+          (op) => op.status === 'pending' || op.status === 'error'
+        )
+      ) {
+        await runSync(pendingOpsRef.current);
+      }
     }
   };
 
@@ -1084,18 +1116,9 @@ export default function App() {
     }
 
     if (status === 'cancelled') {
-      const removedSessionIds = sessions
-        .filter((s) => s.appointmentId === apptId && s.status !== 'completed')
-        .map((s) => s.id);
-      setSessions((prev) =>
-        prev.filter(
-          (s) => !(s.appointmentId === apptId && s.status !== 'completed')
-        )
-      );
-      for (const sid of removedSessionIds) {
-        void deleteEntityRecord(STORES.TREATMENT_SESSIONS, sid);
-      }
-
+      // Keep linked sessions as historical records. Deleting them locally
+      // would be restored by the next server snapshot because cancellation is
+      // authoritative on the appointment, not on the treatment session.
       if (updatedAppt) {
         void recordAuditAndOutbox(
           {
@@ -1203,6 +1226,24 @@ export default function App() {
     }
 
     if (nextSession) {
+      // Auditing snapshots keep the original clinical documentation readable
+      // even when an authorized clinician amends a completed session.
+      const documentationSnapshot = (session: TreatmentSession) =>
+        JSON.stringify({
+          status: session.status,
+          endTime: session.endTime,
+          painScoreBefore: session.painScoreBefore,
+          painScoreAfter: session.painScoreAfter,
+          treatmentDetails: session.treatmentDetails,
+          therapistNotes: session.therapistNotes,
+          patientProgress: session.patientProgress,
+          progressStatus: session.progressStatus,
+          progressNote: session.progressNote,
+          followUpRecommendation: session.followUpRecommendation,
+          documentedBy: session.documentedBy,
+          documentedAt: session.documentedAt,
+        });
+
       const outbox: Array<{
         entityType: PendingSyncOperation['entityType'];
         entityId: string;
@@ -1231,7 +1272,15 @@ export default function App() {
           entityType: 'treatment_session',
           entityId: sessionId,
           action: 'update',
-          summary: `Updated treatment session ${sessionId.slice(0, 12)} (${nextSession.status})`,
+          summary: `${
+            targetSession?.status === 'completed'
+              ? 'Amended completed treatment session'
+              : 'Updated treatment session'
+          } ${sessionId.slice(0, 12)} (${nextSession.status})`,
+          beforeValue: targetSession
+            ? documentationSnapshot(targetSession)
+            : undefined,
+          afterValue: documentationSnapshot(nextSession),
         },
         outbox
       );
@@ -1326,46 +1375,46 @@ export default function App() {
     patientId: string,
     note: ClinicalProgressNote
   ) => {
-    let updatedPatient: Patient | null = null;
+    const current = patients.find((p) => p.id === patientId);
+    if (!current) return;
+    const updatedPatient: Patient = {
+      ...current,
+      clinicalNotes: [note, ...current.clinicalNotes],
+    };
     setPatients((prev) =>
-      prev.map((p) => {
-        if (p.id !== patientId) return p;
-        updatedPatient = { ...p, clinicalNotes: [note, ...p.clinicalNotes] };
-        void putEntityRecord(STORES.PATIENTS, updatedPatient);
-        return updatedPatient;
-      })
+      prev.map((p) => (p.id === patientId ? updatedPatient : p))
     );
-    if (updatedPatient) {
-      void recordAuditAndOutbox(
+    void putEntityRecord(STORES.PATIENTS, updatedPatient);
+    void recordAuditAndOutbox(
+      {
+        actor: note.author,
+        entityType: 'patient',
+        entityId: patientId,
+        action: 'update',
+        summary: `Added ${note.noteType} to patient chart`,
+      },
+      [
         {
-          actor: note.author,
           entityType: 'patient',
           entityId: patientId,
-          action: 'update',
-          summary: `Added ${note.noteType} to patient chart`,
+          operationType: 'update',
+          payload: { patient: updatedPatient },
         },
-        [
-          {
-            entityType: 'patient',
-            entityId: patientId,
-            operationType: 'update',
-            payload: { patient: updatedPatient },
-          },
-        ]
-      );
-    }
+      ]
+    );
   };
 
   const handleAddDocument = (patientId: string, doc: MedicalDocument) => {
-    let updatedPatient: Patient | null = null;
+    const current = patients.find((p) => p.id === patientId);
+    if (!current) return;
+    const updatedPatient: Patient = {
+      ...current,
+      documents: [doc, ...current.documents],
+    };
     setPatients((prev) =>
-      prev.map((p) => {
-        if (p.id !== patientId) return p;
-        updatedPatient = { ...p, documents: [doc, ...p.documents] };
-        void putEntityRecord(STORES.PATIENTS, updatedPatient);
-        return updatedPatient;
-      })
+      prev.map((p) => (p.id === patientId ? updatedPatient : p))
     );
+    void putEntityRecord(STORES.PATIENTS, updatedPatient);
 
     const attachmentRecord: MedicalAttachmentRecord = {
       ...doc,
@@ -1374,65 +1423,62 @@ export default function App() {
     setAttachments((prev) => [attachmentRecord, ...prev]);
     void putEntityRecord(STORES.MEDICAL_ATTACHMENTS, attachmentRecord);
 
-    if (updatedPatient) {
-      void recordAuditAndOutbox(
+    void recordAuditAndOutbox(
+      {
+        actor: currentUser?.displayName ?? 'Clinic Staff',
+        entityType: 'patient',
+        entityId: patientId,
+        action: 'update',
+        summary: `Attached medical document "${doc.title}"`,
+      },
+      [
         {
-          actor: currentUser?.displayName ?? 'Clinic Staff',
           entityType: 'patient',
           entityId: patientId,
-          action: 'update',
-          summary: `Attached medical document "${doc.title}"`,
+          operationType: 'update',
+          payload: { patient: updatedPatient },
         },
-        [
-          {
-            entityType: 'patient',
-            entityId: patientId,
-            operationType: 'update',
-            payload: { patient: updatedPatient },
-          },
-          {
-            entityType: 'medical_attachment',
-            entityId: attachmentRecord.id,
-            operationType: 'create',
-            payload: { attachment: attachmentRecord },
-          },
-        ]
-      );
-    }
+        {
+          entityType: 'medical_attachment',
+          entityId: attachmentRecord.id,
+          operationType: 'create',
+          payload: { attachment: attachmentRecord },
+        },
+      ]
+    );
   };
 
   const handleUpdateInitialAssessment = (
     patientId: string,
     assessment: string
   ) => {
-    let updatedPatient: Patient | null = null;
+    const current = patients.find((p) => p.id === patientId);
+    if (!current) return;
+    const updatedPatient: Patient = {
+      ...current,
+      initialAssessment: assessment,
+    };
     setPatients((prev) =>
-      prev.map((p) => {
-        if (p.id !== patientId) return p;
-        updatedPatient = { ...p, initialAssessment: assessment };
-        void putEntityRecord(STORES.PATIENTS, updatedPatient);
-        return updatedPatient;
-      })
+      prev.map((p) => (p.id === patientId ? updatedPatient : p))
     );
-    if (updatedPatient) {
-      void recordAuditAndOutbox(
+    void putEntityRecord(STORES.PATIENTS, updatedPatient);
+    void recordAuditAndOutbox(
+      {
+        actor: currentUser?.displayName ?? 'Physiotherapist',
+        entityType: 'patient',
+        entityId: patientId,
+        action: 'update',
+        summary: `Updated initial physiotherapy assessment`,
+      },
+      [
         {
-          actor: currentUser?.displayName ?? 'Physiotherapist',
           entityType: 'patient',
           entityId: patientId,
-          action: 'update',
-          summary: `Updated initial physiotherapy assessment`,
+          operationType: 'update',
+          payload: { patient: updatedPatient },
         },
-        [
-          {
-            entityType: 'patient',
-            entityId: patientId,
-            operationType: 'update',
-            payload: { patient: updatedPatient },
-          },
-        ]
-      );
-    }
+      ]
+    );
   };
 
   const handleUpdatePatient = async (updated: Patient) => {
@@ -1916,12 +1962,152 @@ export default function App() {
     await putTechnicalIssue(data.issue);
   };
 
+  const refreshStaffUsers = useCallback(async () => {
+    if (!canViewStaffDirectory) {
+      setStaffUsers([]);
+      return;
+    }
+    const res = await fetch('/api/users', { credentials: 'include' });
+    const data = (await res.json()) as { ok?: boolean; users?: StaffUser[] };
+    if (res.ok && data.ok && Array.isArray(data.users)) {
+      setStaffUsers(data.users);
+    }
+  }, [canViewStaffDirectory]);
+
+  useEffect(() => {
+    void refreshStaffUsers();
+  }, [refreshStaffUsers]);
+
+  const handleCreateStaffUser = async (payload: {
+    username: string;
+    displayName: string;
+    password: string;
+    role: UserRole;
+    employeeId?: string;
+    therapistId?: string;
+    title?: string;
+  }) => {
+    if (!currentUser || !canManageUsers(currentRole)) {
+      throw new Error(
+        locale === 'ar'
+          ? 'هذه العملية متاحة للمالك فقط.'
+          : 'Only the Owner can manage staff accounts.'
+      );
+    }
+    const res = await fetch('/api/users', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-id': deviceIdRef.current,
+      },
+      body: JSON.stringify({ ...payload, deviceId: deviceIdRef.current }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      user?: StaffUser;
+      errorCode?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.user) {
+      throw new Error(data.errorCode || data.error || 'Failed to create user.');
+    }
+    await refreshStaffUsers();
+    await applyServerSnapshot(currentRole);
+  };
+
+  const handleChangeStaffRole = async (userId: string, role: UserRole) => {
+    if (!currentUser || !canManageUsers(currentRole)) {
+      throw new Error(
+        locale === 'ar'
+          ? 'هذه العملية متاحة للمالك فقط.'
+          : 'Only the Owner can manage staff accounts.'
+      );
+    }
+    const res = await fetch(`/api/users/${encodeURIComponent(userId)}/role`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-id': deviceIdRef.current,
+      },
+      body: JSON.stringify({ role, deviceId: deviceIdRef.current }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      user?: StaffUser;
+      errorCode?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.user) {
+      throw new Error(data.errorCode || data.error || 'Failed to update role.');
+    }
+    await refreshStaffUsers();
+    await applyServerSnapshot(currentRole);
+  };
+
+  const handleUpdateStaffPermissions = async (
+    userId: string,
+    permissions: PermissionOverrides
+  ) => {
+    if (!canManagePermissions) {
+      throw new Error('ERR_PERMISSION_DENIED');
+    }
+    const res = await fetch(`/api/users/${encodeURIComponent(userId)}/permissions`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-id': deviceIdRef.current,
+      },
+      body: JSON.stringify({ permissions, deviceId: deviceIdRef.current }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      user?: StaffUser;
+      errorCode?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.user) {
+      throw new Error(data.errorCode || data.error || 'ERR_PERMISSION_DENIED');
+    }
+    await refreshStaffUsers();
+    await applyServerSnapshot(currentRole);
+  };
+
+  const handleResetStaffPassword = async (userId: string, password: string) => {
+    if (!canCreateUsers) throw new Error('ERR_FORBIDDEN_ROLE');
+    const res = await fetch(
+      `/api/users/${encodeURIComponent(userId)}/reset-password`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-device-id': deviceIdRef.current,
+        },
+        body: JSON.stringify({ password, deviceId: deviceIdRef.current }),
+      }
+    );
+    const data = (await res.json()) as {
+      ok?: boolean;
+      user?: StaffUser;
+      errorCode?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.user) {
+      throw new Error(data.errorCode || data.error || 'ERR_WEAK_PASSWORD');
+    }
+    await refreshStaffUsers();
+    await applyServerSnapshot(currentRole);
+  };
+
   const handleOpenCustodyDrawer = async (
     openingBalance: number,
     currency?: CurrencyCode
   ) => {
     if (!currentUser || !canAccessCashier(currentRole)) return;
-    const employeeId = currentUser.employeeId || 'emp-3';
+    const employeeId = resolveEmployeeId(currentUser.employeeId);
     const targetCurrency: CurrencyCode =
       currency ?? clinicSettings.activeCurrency ?? 'EGP';
 
@@ -1979,6 +2165,27 @@ export default function App() {
     };
     await putEntityRecord(STORES.CASH_CUSTODY_ACCOUNTS, created);
     setCustodyAccounts((prev) => [created, ...prev]);
+    // Queue the open for server replay. A local-only drawer is dropped by the
+    // next role-filtered snapshot and would leave offline cash collections
+    // with no authoritative custody account.
+    await recordAuditAndOutbox(
+      {
+        actor: currentUser.displayName,
+        entityType: 'cash_custody',
+        entityId: created.id,
+        action: 'create',
+        summary: `Opened offline ${targetCurrency} shift cash drawer (${openingBalance.toFixed(2)} ${targetCurrency} float)`,
+      },
+      [
+        {
+          entityType: 'cash_custody',
+          entityId: created.id,
+          operationType: 'create',
+          payload: { account: created },
+          idempotencyKey: `cust-open:${created.id}`,
+        },
+      ]
+    );
   };
 
   const handleCreateInvoice = async (invoice: Invoice) => {
@@ -2332,6 +2539,86 @@ export default function App() {
     return replayed;
   };
 
+  const pendingRequestsForInvoice = (invoice: Invoice) =>
+    invoice.sessionId
+      ? collectionRequests.filter(
+          (request) =>
+            request.sessionId === invoice.sessionId &&
+            request.status === 'pending'
+        )
+      : [];
+
+  const applyLocalCollectionFulfilment = (fulfilled: CollectionRequest[]) => {
+    if (fulfilled.length === 0) return;
+    setCollectionRequests((prev) =>
+      prev.map((item) => fulfilled.find((f) => f.id === item.id) ?? item)
+    );
+    for (const request of fulfilled) {
+      void putEntityRecord(STORES.COLLECTION_REQUESTS, request).catch(() => {});
+    }
+  };
+
+  const buildCollectionFulfilOperations = (
+    invoice: Invoice,
+    transaction: PaymentTransaction
+  ) => {
+    const resolvedAt = new Date().toISOString();
+    return pendingRequestsForInvoice(invoice).map((request) => {
+      const fulfilled: CollectionRequest = {
+        ...request,
+        status: 'fulfilled',
+        linkedPaymentId: transaction.id,
+        resolvedByName: currentUser?.displayName ?? 'Cashier',
+        resolvedAt,
+      };
+      return {
+        request: fulfilled,
+        operation: createPendingOperation({
+          entityType: 'collection_request',
+          entityId: request.id,
+          operationType: 'status_change',
+          payload: { request: fulfilled, paymentTransactionId: transaction.id },
+          idempotencyKey: `cr-fulfil:${request.id}:${transaction.id}`,
+          deviceId: deviceIdRef.current,
+        }),
+      };
+    });
+  };
+
+  const fulfilRequestsOnline = async (
+    invoice: Invoice,
+    transaction: PaymentTransaction
+  ) => {
+    for (const request of pendingRequestsForInvoice(invoice)) {
+      try {
+        const res = await fetch(
+          `/api/collection-requests/${encodeURIComponent(request.id)}/fulfil`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-device-id': deviceIdRef.current,
+            },
+            body: JSON.stringify({
+              deviceId: deviceIdRef.current,
+              paymentTransactionId: transaction.id,
+            }),
+          }
+        );
+        const data = (await res.json()) as {
+          ok?: boolean;
+          request?: CollectionRequest;
+        };
+        if (res.ok && data.ok && data.request) {
+          applyLocalCollectionFulfilment([data.request]);
+        }
+      } catch {
+        // The next role-filtered snapshot still carries the authoritative status.
+      }
+    }
+  };
+
   const handleRecordSplitPayment = async (payload: {
     invoiceId: string;
     patientId: string;
@@ -2440,6 +2727,9 @@ export default function App() {
           );
         }
 
+        // Close the collection-request loop: a therapist's hand-off note for
+        // this session becomes fulfilled only once a real payment exists.
+        await fulfilRequestsOnline(data.invoice, data.transaction);
         setReceiptModalTx(data.transaction);
         await applyServerSnapshot(currentUser.role);
         return data.transaction;
@@ -2479,7 +2769,7 @@ export default function App() {
     });
 
     const cashDelta = computeCustodyDeltaFromAllocations(resolvedAllocations);
-    const collectorEmployeeId = currentUser.employeeId || 'emp-1';
+    const collectorEmployeeId = resolveEmployeeId(currentUser.employeeId);
     let updatedCustody: CashCustodyAccount | undefined;
     if (toCents(cashDelta) > 0) {
       const openDrawer = findActiveOpenCustodyAccount(
@@ -2546,15 +2836,25 @@ export default function App() {
       idempotencyKey: idemKey,
       deviceId: deviceIdRef.current,
     });
+    const collectionFulfilments = buildCollectionFulfilOperations(
+      targetInvoice,
+      newTx
+    );
+    const fulfilOps = collectionFulfilments.map(
+      (fulfilment) => fulfilment.operation
+    );
 
     await atomicFinancialCommit({
       payments: [newTx],
       invoices: [nextInvoice],
       custodyAccounts: updatedCustody ? [updatedCustody] : undefined,
       auditLogs: [auditEntry],
-      pendingOperations: [pendingOp],
+      pendingOperations: [pendingOp, ...fulfilOps],
     });
 
+    applyLocalCollectionFulfilment(
+      collectionFulfilments.map((fulfilment) => fulfilment.request)
+    );
     processedFinancialKeysRef.current.add(idemKey);
     processedPaymentResultsRef.current.set(idemKey, newTx);
     setTransactions((prev) => [newTx, ...prev]);
@@ -2569,7 +2869,7 @@ export default function App() {
       );
     }
     setAuditLogs((prev) => [auditEntry, ...prev]);
-    const nextOps = [pendingOp, ...pendingOpsRef.current];
+    const nextOps = [pendingOp, ...fulfilOps, ...pendingOpsRef.current];
     pendingOpsRef.current = nextOps;
     setPendingOperations(nextOps);
 
@@ -2686,6 +2986,9 @@ export default function App() {
           );
         }
 
+        // Close the collection-request loop: a therapist's hand-off note for
+        // this session becomes fulfilled only once a real payment exists.
+        await fulfilRequestsOnline(data.invoice, data.transaction);
         setReceiptModalTx(data.transaction);
         await applyServerSnapshot(currentUser.role);
         return data.transaction;
@@ -2708,7 +3011,7 @@ export default function App() {
     }
 
     // Offline atomic IDB commit path
-    const collectorEmployeeId = currentUser.employeeId || 'emp-1';
+    const collectorEmployeeId = resolveEmployeeId(currentUser.employeeId);
     let updatedCustody: CashCustodyAccount | undefined;
     if (payload.method === 'Cash') {
       const openDrawer = findActiveOpenCustodyAccount(
@@ -2776,15 +3079,25 @@ export default function App() {
       idempotencyKey: idemKey,
       deviceId: deviceIdRef.current,
     });
+    const collectionFulfilments = buildCollectionFulfilOperations(
+      targetInvoice,
+      newTx
+    );
+    const fulfilOps = collectionFulfilments.map(
+      (fulfilment) => fulfilment.operation
+    );
 
     await atomicFinancialCommit({
       payments: [newTx],
       invoices: [nextInvoice],
       custodyAccounts: updatedCustody ? [updatedCustody] : undefined,
       auditLogs: [auditEntry],
-      pendingOperations: [pendingOp],
+      pendingOperations: [pendingOp, ...fulfilOps],
     });
 
+    applyLocalCollectionFulfilment(
+      collectionFulfilments.map((fulfilment) => fulfilment.request)
+    );
     processedFinancialKeysRef.current.add(idemKey);
     processedPaymentResultsRef.current.set(idemKey, newTx);
     setTransactions((prev) => [newTx, ...prev]);
@@ -2799,7 +3112,7 @@ export default function App() {
       );
     }
     setAuditLogs((prev) => [auditEntry, ...prev]);
-    const nextOps = [pendingOp, ...pendingOpsRef.current];
+    const nextOps = [pendingOp, ...fulfilOps, ...pendingOpsRef.current];
     pendingOpsRef.current = nextOps;
     setPendingOperations(nextOps);
 
@@ -2985,7 +3298,7 @@ export default function App() {
 
     // Offline atomic IDB refund commit path
     const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(targetInvoice);
-    const actorEmployeeId = currentUser.employeeId || 'emp-1';
+    const actorEmployeeId = resolveEmployeeId(currentUser.employeeId);
     let updatedCustody: CashCustodyAccount | undefined;
     if (payload.refundChannel === 'Cash') {
       const openDrawer = findActiveOpenCustodyAccount(
@@ -3642,6 +3955,25 @@ export default function App() {
     );
   }
 
+  // Temporary-password sessions may only reach the change-password form. The
+  // API enforces the same restriction independently of this UI branch.
+  if (currentUser.mustChangePassword) {
+    return (
+      <I18nProvider locale={locale} setLocale={setLocale}>
+        <ChangePasswordView
+          session={authSession}
+          deviceId={deviceId}
+          onPasswordChanged={(session) => {
+            void handleAuthenticated(session);
+          }}
+          onSignOut={() => {
+            void handleLogout();
+          }}
+        />
+      </I18nProvider>
+    );
+  }
+
   const screenHeader = SCREEN_TITLES_BY_LOCALE[locale][activeScreen];
   const receiptInvoice = receiptModalTx
     ? invoices.find((inv) => inv.id === receiptModalTx.invoiceId) ?? null
@@ -3892,6 +4224,7 @@ export default function App() {
             {activeScreen === 'sessions' && (
               <TreatmentSessionsView
                 currentRole={currentRole}
+                currentUserName={currentUser?.displayName ?? 'Clinical Staff'}
                 sessions={sessions}
                 selectedSessionId={selectedSessionId}
                 onSelectSession={setSelectedSessionId}
@@ -3908,6 +4241,26 @@ export default function App() {
                 onSubmitCollectionRequest={handleSubmitCollectionRequest}
               />
             )}
+
+            {activeScreen === 'doctor-workspace' &&
+              canAccessScreen(currentRole, 'doctor-workspace') && (
+                <DoctorWorkspaceView
+                  currentRole={currentRole}
+                  currentUser={currentUser}
+                  patients={patients}
+                  appointments={appointments}
+                  sessions={sessions}
+                  therapists={therapists}
+                  plans={plans}
+                  bodyAnnotations={bodyAnnotations}
+                  selectedSessionId={selectedSessionId}
+                  onSelectSession={setSelectedSessionId}
+                  onUpdateSession={handleUpdateSession}
+                  onOpenPatientEmr={handleJumpToPatient}
+                  onOpenAppointment={handleOpenAppointment}
+                  onOpenSessionWorkspace={handleOpenSessionWorkspace}
+                />
+              )}
 
             {activeScreen === 'cashier' &&
               canAccessScreen(currentRole, 'cashier') && (
@@ -3983,6 +4336,7 @@ export default function App() {
                 currentRole={currentRole}
                 clinicSettings={clinicSettings}
                 paymentMethods={paymentMethods}
+                staffUsers={staffUsers}
                 onUpdateBodyModel={handleUpdateBodyModel}
                 onUpdateSettings={handleUpdateSettings}
                 onSavePaymentMethod={handleSavePaymentMethod}
@@ -4006,6 +4360,29 @@ export default function App() {
               />
             )}
 
+            {activeScreen === 'users' && currentUser && canViewStaffDirectory && (
+              <UsersView
+                currentUser={currentUser}
+                users={staffUsers}
+                auditLogs={auditLogs}
+                canCreateUsers={canCreateUsers}
+                canChangeRoles={canChangeRoles}
+                canManagePermissions={canManagePermissions}
+                onCreateUser={handleCreateStaffUser}
+                onChangeRole={handleChangeStaffRole}
+                onUpdatePermissions={handleUpdateStaffPermissions}
+                onResetPassword={handleResetStaffPassword}
+              />
+            )}
+
+            {activeScreen === 'audit' &&
+              canAccessTechnicalMonitoring(currentRole) && (
+                <AuditLogView
+                  currentRole={currentRole}
+                  auditLogs={auditLogs}
+                />
+              )}
+
             {activeScreen === 'monitoring' &&
               canAccessTechnicalMonitoring(currentRole) && (
                 <TechnicalMonitoringView
@@ -4025,6 +4402,8 @@ export default function App() {
         <PatientRegisterModal
           open={registerModal.open}
           mode={registerModal.mode}
+          role={currentRole}
+          existingPatientCodes={patients.map((p) => p.patientCode)}
           onClose={() => setRegisterModal((m) => ({ ...m, open: false }))}
           therapists={therapists}
           appointments={appointments}

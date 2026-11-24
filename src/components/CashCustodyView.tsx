@@ -12,6 +12,7 @@ import {
   canCloseCustody,
   computeCustodyReconciliation,
   findActiveOpenCustodyAccount,
+  resolveCustodyCurrency,
   validateHandoverInput,
   ValidationErrors,
 } from '../utils/clinicLogic';
@@ -114,7 +115,7 @@ export function CashCustodyView({
   // Segregated Currency Totals (EGP Active vs USD Legacy — never summed across currencies)
   const currencySummaries = useMemo(() => {
     const computeFor = (curr: CurrencyCode) => {
-      const list = accounts.filter((a) => (a.currency ?? 'USD') === curr);
+      const list = accounts.filter((a) => resolveCustodyCurrency(a.currency) === curr);
       const opening = fromCents(list.reduce((s, a) => s + toCents(a.openingBalance), 0));
       const collections = fromCents(list.reduce((s, a) => s + toCents(a.cashCollections), 0));
       const refunds = fromCents(list.reduce((s, a) => s + toCents(a.cashRefunds ?? 0), 0));

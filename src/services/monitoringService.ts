@@ -51,12 +51,15 @@ export function buildTechnicalIssue(params: {
 export async function reportIssueToServer(issue: TechnicalIssue): Promise<void> {
   try {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    await fetch('/api/monitoring/issues', {
+    const res = await fetch('/api/monitoring/issues', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ issue }),
     });
+    // 401/403 are expected RBAC/session outcomes for roles that cannot report
+    // monitoring issues directly; they must not be escalated into client noise.
+    if (res.status === 401 || res.status === 403) return;
   } catch {
     // Monitoring must never crash application execution.
   }

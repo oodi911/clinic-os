@@ -22,10 +22,12 @@ import {
   PatientRegistrationPayload,
   Therapist,
   TreatmentRoom,
+  UserRole,
   VisitType,
 } from '../types/clinic';
 import {
   calculateAgeFromDob,
+  canWriteClinicalRecords,
   detectAppointmentConflict,
 } from '../utils/clinicLogic';
 import { EGP_TREATMENT_PACKAGES, TODAY_DATE } from '../data/clinicSeed';
@@ -55,10 +57,21 @@ const CHRONIC_DISEASE_OPTIONS = [
   { id: 'ortho_surgery', en: 'Previous Orthopedic Surgery', ar: 'جراحة عظام سابقة' },
 ] as const;
 
+function generatePatientCode(existingCodes: readonly string[]): string {
+  const used = new Set(existingCodes);
+  let code: string;
+  do {
+    code = `PT-${Math.floor(10500 + Math.random() * 89000)}`;
+  } while (used.has(code));
+  return code;
+}
+
 interface PatientRegisterModalProps {
   open: boolean;
   mode: 'quick' | 'walk-in';
+  role: UserRole;
   onClose: () => void;
+  existingPatientCodes: string[];
   therapists: Therapist[];
   appointments: Appointment[];
   selectedBodyModelId: BodyModelId;
@@ -69,7 +82,9 @@ interface PatientRegisterModalProps {
 export function PatientRegisterModal({
   open,
   mode,
+  role,
   onClose,
+  existingPatientCodes,
   therapists,
   appointments,
   selectedBodyModelId,
@@ -78,10 +93,11 @@ export function PatientRegisterModal({
 }: PatientRegisterModalProps) {
   const { locale, tx } = useI18n();
   const isAr = locale === 'ar';
+  const canWriteClinical = canWriteClinicalRecords(role);
 
   const [step, setStep] = useState<number>(1);
   const [generatedCode, setGeneratedCode] = useState(
-    () => `PT-${Math.floor(10500 + Math.random() * 89000)}`
+    () => generatePatientCode(existingPatientCodes)
   );
 
   // Step 1: Personal Info
@@ -336,7 +352,7 @@ export function PatientRegisterModal({
 
   const resetForm = () => {
     setStep(1);
-    setGeneratedCode(`PT-${Math.floor(10500 + Math.random() * 89000)}`);
+    setGeneratedCode(generatePatientCode([...existingPatientCodes, generatedCode]));
     setFirstName('');
     setMiddleName('');
     setLastName('');
@@ -553,36 +569,33 @@ export function PatientRegisterModal({
             hydration: hydration.trim() || undefined,
           }
         : undefined,
-      initialAssessment: compiledAssessment,
-      clinicalEvaluationSummary: evaluationSummary.trim() || undefined,
+      initialAssessment: canWriteClinical ? compiledAssessment : '',
+      clinicalEvaluationSummary: canWriteClinical
+        ? evaluationSummary.trim() || undefined
+        : undefined,
       painBaselineVas,
       treatingTherapistId,
-      referringDoctor: referringDoctor.trim() || undefined,
-      precautions: precautionsText
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
+      referringDoctor: canWriteClinical
+        ? referringDoctor.trim() || undefined
+        : undefined,
+      precautions: canWriteClinical
+        ? precautionsText
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [],
       branch: 'Main Physiotherapy Clinic',
       registeredAt,
       documents: [],
-      clinicalNotes: [
-        {
-          id: createEntityId('cn'),
-          date: registeredAt,
-          author:
-            therapists.find((t) => t.id === treatingTherapistId)?.name ??
-            'Clinician',
-          noteType: 'Initial Assessment',
-          content: compiledAssessment,
-          painScore: painBaselineVas,
-        },
-      ],
+      // Assessment remains on the patient record. It is not duplicated into
+      // clinicalNotes, which are reserved for later progress notes.
+      clinicalNotes: [],
     };
 
     const payload: PatientRegistrationPayload = {
       patient: newPatient,
       initialBodyAnnotation:
-        bodyAreas.length > 0
+        canWriteClinical && bodyAreas.length > 0
           ? {
               modelId: selectedBodyModelId,
               viewOrientation: bodyView,
@@ -593,7 +606,7 @@ export function PatientRegisterModal({
               painScore: painBaselineVas,
             }
           : undefined,
-      initialPlan: createInitialPlan
+      initialPlan: canWriteClinical && createInitialPlan
         ? {
             title:
               planTitle.trim() ||
@@ -734,6 +747,18 @@ export function PatientRegisterModal({
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{stepError}</span>
+            </div>
+          )}
+
+          {!canWriteClinical && (
+            <div
+              role="note"
+              className="rounded-xl border border-line bg-canvas px-4 py-3 typo-helper text-ink-muted dark:border-line dark:bg-canvas dark:text-ink-muted"
+            >
+              {tx(
+                'Demographic registration only: diagnosis, assessment, treatment plans, and body markers are recorded by clinical staff.',
+                'تسجيل بيانات أساسي فقط: التشخيص والتقييم وخطط العلاج وعلامات الجسم تُسجَّل بواسطة الطاقم السريري.'
+              )}
             </div>
           )}
 
@@ -1278,6 +1303,7 @@ export function PatientRegisterModal({
                 existingAnnotations={[]}
                 onSaveAnnotation={() => {}}
                 hideSaveButton
+                readOnly={!canWriteClinical}
                 controlledSelectedAreas={bodyAreas}
                 onChangeSelectedAreas={setBodyAreas}
                 controlledViewOrientation={bodyView}

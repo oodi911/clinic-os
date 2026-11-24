@@ -116,6 +116,11 @@ async function createFixture(t: TestContext): Promise<Fixture> {
       receptionist: sessions['reception-test'],
       therapist: sessions['ther-a-test'],
       therapistB: sessions['ther-b-test'],
+      hr: sessions['admin-test'],
+      it_support: sessions['admin-test'],
+      doctor: sessions['ther-a-test'],
+      doctor_assistant: sessions['ther-a-test'],
+      accountant: sessions['admin-test'],
     },
   };
 }
@@ -134,6 +139,27 @@ async function request(
 }
 
 const jsonBody = (body: unknown): string => JSON.stringify(body);
+
+const financialSyncOp = (
+  operationId: string,
+  entityType: string,
+  entityId: string,
+  operationType: string,
+  payload: unknown,
+  actorUserId = 'u-owner'
+) => ({
+  operationId,
+  actorUserId,
+  idempotencyKey: `idem-${operationId}`,
+  entityType,
+  entityId,
+  operationType,
+  createdAt: new Date().toISOString(),
+  status: 'pending',
+  retryCount: 0,
+  deviceId: 'test-device',
+  payload,
+});
 
 test('unauthenticated clinical snapshot and patient writes are rejected', async (t) => {
   const fixture = await createFixture(t);
@@ -262,6 +288,80 @@ test('sync rejects unassigned patient operations and mismatched session relation
   assert.equal(fixture.db.getPatientById('patient-b')?.diagnosis, 'Diagnosis patient-b');
 });
 
+test('same-batch dependent patient, appointment and session creates all sync', async (t) => {
+  const fixture = await createFixture(t);
+  const patient = patientRecord('patient-new', 'ther-b');
+  const appointment = {
+    id: 'appt-new',
+    patientId: patient.id,
+    therapistId: 'ther-b',
+    date: '2026-11-20',
+    startHour: 11,
+    durationMinutes: 45,
+    visitType: 'In-Clinic',
+    room: 'Room 2',
+    status: 'scheduled',
+    reason: 'New patient booking',
+  };
+  const session = {
+    id: 'session-new',
+    appointmentId: appointment.id,
+    patientId: patient.id,
+    therapistId: 'ther-b',
+    date: appointment.date,
+    startTime: '11:00',
+    visitType: 'In-Clinic',
+    room: 'Room 2',
+    status: 'scheduled',
+    painScoreBefore: 4,
+    treatmentDetails: 'Initial evaluation',
+    therapistNotes: '',
+    patientProgress: '',
+    followUpRecommendation: 'Review after evaluation',
+  };
+  const operation = (
+    operationId: string,
+    entityType: string,
+    entityId: string,
+    operationType: string,
+    payload: unknown
+  ) => ({
+    operationId,
+    actorUserId: 'u-owner',
+    idempotencyKey: `idem-${operationId}`,
+    entityType,
+    entityId,
+    operationType,
+    createdAt: new Date().toISOString(),
+    status: 'pending',
+    retryCount: 0,
+    deviceId: 'test-device',
+    payload,
+  });
+
+  const response = await request(fixture, '/api/sync/push', 'owner', {
+    method: 'POST',
+    body: jsonBody({
+      deviceId: 'test-device',
+      operations: [
+        operation('op-patient-new', 'patient', patient.id, 'create', { patient }),
+        operation('op-appt-new', 'appointment', appointment.id, 'create', { appointment }),
+        operation('op-session-new', 'treatment_session', session.id, 'create', { session }),
+      ],
+    }),
+  });
+  const result = await response.json() as { results: Array<{ status: string; error?: string }> };
+
+  assert.deepEqual(result.results.map((item) => item.status), ['synced', 'synced', 'synced']);
+  assert.ok(fixture.db.getPatientById(patient.id));
+  assert.ok(
+    fixture.db.db.prepare('SELECT id FROM appointments WHERE id = ?').get(appointment.id)
+  );
+  assert.ok(
+    fixture.db.db.prepare('SELECT id FROM treatment_sessions WHERE id = ?').get(session.id)
+  );
+});
+
 test('conflict overrides require owner/admin independently of client UI', async (t) => {
   const fixture = await createFixture(t);
   const operation = (operationId: string, actorUserId: string) => ({
@@ -334,4 +434,162 @@ test('logout invalidates the session used for subsequent clinical requests', asy
   const afterLogout = await request(fixture, '/api/sync/state', 'therapist');
   assert.equal(afterLogout.status, 401);
   await afterLogout.text();
+});
+
+test('offline custody open replays with one legacy currency policy and an audit trail', async (t) => {
+  const fixture = await createFixture(t);
+  // Currency is intentionally omitted: legacy drawers must resolve to EGP on
+  // every path (open, handover, summary) instead of splitting EGP/USD.
+  const account = {
+    id: 'cust-offline-1',
+    employeeId: 'emp-owner',
+    employeeName: 'owner-test',
+    role: 'owner',
+    openingBalance: 500,
+    cashCollections: 0,
+    cashRefunds: 0,
+    cashHandedOver: 0,
+    status: 'Open',
+    date: '2026-11-14',
+  };
+  const response = await request(fixture, '/api/sync/push', 'owner', {
+    method: 'POST',
+    body: jsonBody({
+      deviceId: 'test-device',
+      operations: [
+        financialSyncOp('op-cust-offline-open', 'cash_custody', account.id, 'create', { account }),
+      ],
+    }),
+  });
+  const result = await response.json() as { results: Array<{ status: string; error?: string }> };
+  assert.deepEqual(result.results.map((item) => item.status), ['synced']);
+
+  const row = fixture.db.db
+    .prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get(account.id) as { json: string } | undefined;
+  assert.ok(row);
+  assert.equal(JSON.parse(row!.json).currency, 'EGP');
+  const audits = (fixture.db.db
+    .prepare('SELECT json FROM audit_logs')
+    .all() as Array<{ json: string }>).map((row) => JSON.parse(row.json) as { summary: string });
+  assert.ok(audits.some((entry) => entry.summary.includes('offline replay')));
+});
+
+test('offline invoice discount replays through the policy-enforcing atomic path', async (t) => {
+  const fixture = await createFixture(t);
+  const baseInvoice = {
+    id: 'inv-offline-1',
+    invoiceNumber: 'INV-OFFLINE-1',
+    patientId: 'patient-a',
+    description: 'Offline discount invoice',
+    currency: 'EGP',
+    subtotalAmount: 1000,
+    totalAmount: 1000,
+    paidAmount: 0,
+    status: 'Unpaid',
+    issuedDate: '2026-11-14',
+  };
+  fixture.db.db
+    .prepare('INSERT INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)')
+    .run(baseInvoice.id, baseInvoice.invoiceNumber, JSON.stringify(baseInvoice), new Date().toISOString());
+  const discounted = {
+    ...baseInvoice,
+    discountType: 'fixed',
+    discountValue: 100,
+    discountAmount: 100,
+    discountReason: 'Loyalty adjustment',
+    discountAppliedBy: 'owner-test',
+    discountAppliedAt: new Date().toISOString(),
+    totalAmount: 900,
+  };
+  const response = await request(fixture, '/api/sync/push', 'owner', {
+    method: 'POST',
+    body: jsonBody({
+      deviceId: 'test-device',
+      operations: [
+        financialSyncOp('op-inv-offline-discount', 'invoice', discounted.id, 'update', { invoice: discounted }),
+      ],
+    }),
+  });
+  const result = await response.json() as { results: Array<{ status: string; error?: string }> };
+  assert.deepEqual(result.results.map((item) => item.status), ['synced']);
+  const row = fixture.db.db
+    .prepare('SELECT json FROM invoices WHERE id = ?')
+    .get(discounted.id) as { json: string };
+  const stored = JSON.parse(row.json);
+  assert.equal(stored.discountAmount, 100);
+  assert.equal(stored.totalAmount, 900);
+  assert.equal(stored.discountReason, 'Loyalty adjustment');
+});
+
+test('collection request fulfilment via replay verifies a real linked payment', async (t) => {
+  const fixture = await createFixture(t);
+  const invoice = {
+    id: 'inv-session-a',
+    invoiceNumber: 'INV-SESSION-A',
+    patientId: 'patient-a',
+    sessionId: 'session-a',
+    description: 'Session invoice',
+    currency: 'EGP',
+    totalAmount: 200,
+    paidAmount: 0,
+    status: 'Unpaid',
+    issuedDate: '2026-11-19',
+  };
+  fixture.db.db
+    .prepare('INSERT INTO invoices (id, invoice_number, json, updated_at) VALUES (?, ?, ?, ?)')
+    .run(invoice.id, invoice.invoiceNumber, JSON.stringify(invoice), new Date().toISOString());
+  const pendingRequest = {
+    id: 'cr-offline-1',
+    sessionId: 'session-a',
+    patientId: 'patient-a',
+    therapistId: 'ther-a',
+    amountDue: 200,
+    note: 'Hand-off',
+    status: 'pending',
+    requestedByName: 'ther-a-test',
+    requestedAt: new Date().toISOString(),
+  };
+  fixture.db.db
+    .prepare('INSERT INTO collection_requests (id, session_id, status, json, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(pendingRequest.id, pendingRequest.sessionId, 'pending', JSON.stringify(pendingRequest), new Date().toISOString());
+
+  const fulfilOp = (
+    operationId: string,
+    paymentTransactionId: string | undefined,
+    actorUserId = 'u-owner'
+  ) => financialSyncOp(
+    operationId,
+    'collection_request',
+    pendingRequest.id,
+    'status_change',
+    {
+      request: { ...pendingRequest, status: 'fulfilled', linkedPaymentId: paymentTransactionId },
+      paymentTransactionId,
+    },
+    actorUserId
+  );
+
+  // No real payment on the invoice yet -> the server must refuse to link it.
+  const unbacked = await request(fixture, '/api/sync/push', 'owner', {
+    method: 'POST',
+    body: jsonBody({
+      deviceId: 'test-device',
+      operations: [fulfilOp('op-cr-fulfil-unbacked', 'tx-missing')],
+    }),
+  });
+  const unbackedResult = await unbacked.json() as { results: Array<{ status: string; error?: string }> };
+  assert.equal(unbackedResult.results[0].status, 'rejected');
+  assert.equal(unbackedResult.results[0].error, 'ERR_NO_LINKED_PAYMENT');
+
+  // A therapist must never be able to confirm a hand-off note via replay.
+  const therapistAttempt = await request(fixture, '/api/sync/push', 'therapist', {
+    method: 'POST',
+    body: jsonBody({
+      deviceId: 'test-device',
+      operations: [fulfilOp('op-cr-fulfil-therapist', 'tx-missing', 'u-ther-a')],
+    }),
+  });
+  const therapistResult = await therapistAttempt.json() as { results: Array<{ status: string }> };
+  assert.equal(therapistResult.results[0].status, 'rejected');
 });

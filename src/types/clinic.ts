@@ -1,3 +1,5 @@
+import type { PermissionOverrides } from '../utils/permissions';
+
 /**
  * Operational appointment lifecycle.
  *
@@ -35,7 +37,16 @@ export type DensityMode = 'standard' | 'compact';
 
 export type LanguageDirection = 'ltr' | 'rtl';
 
-export type UserRole = 'owner' | 'admin' | 'receptionist' | 'therapist';
+export type UserRole =
+  | 'owner'
+  | 'admin'
+  | 'receptionist'
+  | 'therapist'
+  | 'hr'
+  | 'it_support'
+  | 'doctor'
+  | 'doctor_assistant'
+  | 'accountant';
 
 export type CurrencyCode = 'EGP' | 'USD';
 
@@ -45,11 +56,14 @@ export type ScreenId =
   | 'appointments'
   | 'patients'
   | 'sessions'
+  | 'doctor-workspace'
   | 'cashier'
   | 'custody'
   | 'financials'
   | 'settings'
-  | 'monitoring';
+  | 'monitoring'
+  | 'users'
+  | 'audit';
 
 export type PaymentMethod =
   | 'Cash'
@@ -348,6 +362,8 @@ export interface TreatmentSession {
   progressStatus?: SessionProgressStatus;
   progressNote?: string;
   followUpRecommendation: string;
+  documentedBy?: string;
+  documentedAt?: string;
   bodyAnnotations?: BodyAnnotationRecord[];
 }
 
@@ -494,6 +510,8 @@ export type AuditEntityType =
   | 'sync'
   | 'auth'
   | 'rbac'
+  | 'user'
+  | 'role'
   | 'settings'
   | 'technical_issue';
 
@@ -521,6 +539,13 @@ export interface AuditLogEntry {
     | 'login'
     | 'logout'
     | 'access_denied'
+    | 'user_create'
+    | 'role_change'
+    | 'permission_grant'
+    | 'permission_revoke'
+    | 'permission_change'
+    | 'password_change'
+    | 'password_reset'
     | 'issue_status_change';
   summary: string;
   beforeValue?: string;
@@ -621,6 +646,18 @@ export interface AuthUser {
   title: string;
   initials: string;
   avatarUrl?: string;
+  /** Per-user overrides; role defaults are applied by utils/permissions.ts. */
+  permissions?: PermissionOverrides | null;
+  /** True only for newly created accounts still using their temporary password. */
+  mustChangePassword?: boolean;
+  passwordChangedAt?: string;
+}
+
+/** Safe administrative projection of a staff account — never includes a password hash. */
+export interface StaffUser extends AuthUser {
+  isCurrentOwner: boolean;
+  mustChangePassword: boolean;
+  permissions: PermissionOverrides | null;
 }
 
 export interface AuthSession {
