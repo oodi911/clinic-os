@@ -211,3 +211,154 @@
     display: none !important;
   }
 }
+
+
+/* Clinic OS — Apple-inspired Liquid Glass sidebar */
+.clinic-sidebar-shell {
+  --sidebar-glass-edge: rgba(255, 255, 255, 0.14);
+  --sidebar-glass-highlight: rgba(255, 255, 255, 0.09);
+  position: relative;
+  isolation: isolate;
+  color: #f7f5f0;
+  background:
+    radial-gradient(115% 58% at 8% 0%, rgba(65, 104, 160, 0.28), transparent 68%),
+    radial-gradient(90% 48% at 100% 100%, rgba(198, 165, 107, 0.10), transparent 72%),
+    linear-gradient(160deg, #1b304d 0%, #14243b 48%, #101d31 100%);
+  border-inline-end: 1px solid rgba(232, 221, 202, 0.16);
+  box-shadow:
+    18px 0 48px rgba(5, 13, 26, 0.24),
+    inset -1px 0 0 rgba(255, 255, 255, 0.045);
+}
+
+.clinic-sidebar-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.8;
+  background:
+    linear-gradient(125deg, rgba(255, 255, 255, 0.075), transparent 26%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 35%);
+}
+
+.sidebar-brand {
+  position: relative;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.018));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.sidebar-brand-mark {
+  background: linear-gradient(145deg, rgba(66, 105, 163, 0.88), rgba(36, 74, 131, 0.58));
+  border: 1px solid rgba(232, 221, 202, 0.35);
+  box-shadow:
+    0 5px 18px rgba(3, 12, 27, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(5, 16, 35, 0.2);
+}
+
+.sidebar-brand-mark svg circle {
+  stroke: #e8ddca;
+}
+
+.sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(232, 221, 202, 0.24) transparent;
+}
+
+.sidebar-group-label {
+  color: rgba(232, 221, 202, 0.72);
+  letter-spacing: 0.075em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.22);
+}
+
+.sidebar-group-separated {
+  border-top: 1px solid rgba(255, 255, 255, 0.105);
+}
+
+.sidebar-nav-item {
+  position: relative;
+  border: 1px solid transparent;
+  color: #d5dce7;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sidebar-nav-item:hover {
+  background: linear-gradient(105deg, rgba(255, 255, 255, 0.105), rgba(255, 255, 255, 0.035));
+  border-color: rgba(255, 255, 255, 0.085);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 5px 16px rgba(4, 13, 28, 0.12);
+}
+
+.sidebar-nav-item.is-active {
+  color: #fff;
+  background:
+    linear-gradient(110deg, rgba(54, 91, 148, 0.58), rgba(36, 74, 131, 0.34)),
+    rgba(255, 255, 255, 0.075);
+  border-color: rgba(190, 210, 239, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.23),
+    inset 0 -1px 0 rgba(7, 20, 40, 0.20),
+    0 7px 20px rgba(3, 12, 27, 0.22),
+    0 0 0 1px rgba(36, 74, 131, 0.16);
+  backdrop-filter: blur(16px) saturate(155%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+}
+
+.sidebar-nav-item.is-active::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.10), transparent 42%);
+}
+
+.sidebar-active-rail {
+  background: linear-gradient(180deg, #f0e6d3, #c6a56b);
+  box-shadow: 0 0 10px rgba(198, 165, 107, 0.55);
+}
+
+.sidebar-nav-item:focus-visible {
+  outline: 2px solid #c6a56b;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(198, 165, 107, 0.16);
+}
+
+.sidebar-wait-badge {
+  color: #f3dfb7;
+  background: rgba(89, 62, 25, 0.46);
+  border: 1px solid rgba(232, 190, 113, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+.sidebar-profile {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.018));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+.sidebar-avatar {
+  color: #f0e6d3;
+  background: linear-gradient(145deg, rgba(65, 104, 160, 0.58), rgba(36, 74, 131, 0.32));
+  border: 1px solid rgba(232, 221, 202, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.17),
+    0 4px 12px rgba(3, 12, 27, 0.18);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar-nav-item.is-active {
+    background: linear-gradient(110deg, rgba(54, 91, 148, 0.96), rgba(36, 74, 131, 0.90));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-nav-item,
+  .sidebar-nav-item::after {
+    transition: none !important;
+  }
+}
