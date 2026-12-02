@@ -134,18 +134,18 @@ export function Sidebar({
         }}
         onMouseLeave={() => setDesktopHovered(false)}
         aria-label={tx('Clinic OS Primary Navigation', 'القائمة الرئيسية لـ Clinic OS')}
-        className={`group/sidebar fixed inset-y-0 start-0 z-50 flex flex-col bg-[#183B3A] text-white transition-[width,transform] duration-200 ease-out lg:static lg:translate-x-0 ${
+        className={`clinic-sidebar-shell group/sidebar fixed inset-y-0 start-0 z-50 flex flex-col text-white transition-[width,transform] duration-200 ease-out lg:static lg:translate-x-0 ${
           mobileOpen
             ? 'translate-x-0 w-[264px]'
             : 'max-lg:hidden -translate-x-full rtl:translate-x-full lg:rtl:translate-x-0'
         } ${
           desktopHovered ? 'lg:w-[260px]' : 'lg:w-[72px]'
-        } lg:hover:w-[260px] shrink-0 border-e border-[#29423D] overflow-hidden`}
+        } lg:hover:w-[260px] shrink-0 overflow-hidden`}
       >
         {/* Brand Block */}
-        <div className="flex h-16 items-center justify-between px-4 border-b border-white/10 shrink-0">
+        <div className="sidebar-brand flex h-16 items-center justify-between px-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#168C83] text-white">
+            <div className="sidebar-brand-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white">
               <svg
                 width="20"
                 height="20"
@@ -198,16 +198,16 @@ export function Sidebar({
         </div>
 
         {/* Grouped Navigation Links */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 space-y-3">
+        <nav className="sidebar-nav flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 space-y-3">
           {visibleGroups.map((group, groupIdx) => (
             <div
               key={group.id}
               className={
-                groupIdx > 0 ? 'border-t border-white/10 pt-3' : undefined
+                groupIdx > 0 ? 'sidebar-group sidebar-group-separated pt-3' : 'sidebar-group'
               }
             >
               <p
-                className={`typo-label px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A8BDA8]/80 whitespace-nowrap ${
+                className={`typo-label px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider sidebar-group-label whitespace-nowrap ${
                   mobileOpen
                     ? 'block'
                     : desktopHovered
@@ -232,24 +232,24 @@ export function Sidebar({
                       title={!desktopHovered && !mobileOpen ? label : undefined}
                       aria-label={label}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`typo-btn group relative flex h-11 lg:h-10 w-full items-center gap-3 rounded-lg px-3.5 typo-control transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#75C5B4] ${
+                      className={`sidebar-nav-item typo-btn group relative flex h-11 lg:h-10 w-full items-center gap-3 rounded-xl px-3.5 typo-control transition-colors duration-200 focus-visible:outline-none ${
                         isActive
-                          ? 'bg-white/10 text-white'
-                          : 'text-[#A8BDA8] hover:bg-white/5 hover:text-white'
+                          ? 'is-active text-white'
+                          : 'text-[#D5DCE7] hover:text-white'
                       }`}
                     >
                       {isActive && (
                         <span
                           aria-hidden="true"
-                          className="absolute start-0 top-1.5 bottom-1.5 w-[3px] rounded-e bg-[#75C5B4]"
+                          className="sidebar-active-rail absolute start-0 top-2 bottom-2 w-[3px] rounded-e"
                         />
                       )}
                       <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
                         <Icon
                           className={`h-[18px] w-[18px] ${
                             isActive
-                              ? 'text-[#75C5B4]'
-                              : 'text-[#A8BDA8] group-hover:text-white'
+                              ? 'text-[#E8DDCA]'
+                              : 'text-[#B8C5D8] group-hover:text-white'
                           }`}
                         />
                         {!desktopHovered && !mobileOpen && item.id === 'reception' && waitingCount > 0 && (
@@ -272,7 +272,7 @@ export function Sidebar({
                       </span>
                       {item.id === 'reception' && waitingCount > 0 && (
                         <span
-                          className={`font-mono-data ltr-isolate typo-label font-semibold text-[#FCD34D] bg-[#382A13] border border-[#FCD34D]/40 rounded px-1.5 py-0.5 tabular-nums shrink-0 ${
+                          className={`sidebar-wait-badge font-mono-data ltr-isolate typo-label font-semibold rounded-md px-1.5 py-0.5 tabular-nums shrink-0 ${
                             mobileOpen
                               ? 'inline-flex'
                               : desktopHovered
@@ -292,10 +292,10 @@ export function Sidebar({
         </nav>
 
         {/* Active Authenticated Staff Summary */}
-        <div className="border-t border-white/10 px-4 py-3 shrink-0">
+        <div className="sidebar-profile px-4 py-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[11px] font-mono-data font-semibold text-[#75C5B4]"
+              className="sidebar-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[11px] font-mono-data font-semibold"
               title={translateUserRole(currentRole, locale)}
             >
               {currentUser?.initials ??
@@ -317,7 +317,7 @@ export function Sidebar({
               <p className="typo-label text-white whitespace-nowrap truncate">
                 {currentUser?.displayName ?? translateUserRole(currentRole, locale)}
               </p>
-              <p className="typo-helper text-[#A8BDA8] whitespace-nowrap truncate">
+              <p className="typo-helper text-[#AEBBD0] whitespace-nowrap truncate">
                 {translateUserRole(currentRole, locale)}
               </p>
             </div>
