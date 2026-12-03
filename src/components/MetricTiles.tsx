@@ -64,19 +64,19 @@ export function MetricTiles({ summary }: MetricTilesProps) {
         return (
           <div
             key={tile.id}
-            className="rounded-xl border border-[#E4EAE6] bg-white p-3.5 sm:p-5 dark:border-[#36504A] dark:bg-[#213633]"
+            className="group relative overflow-hidden rounded-2xl border border-[#DCE4EF] bg-[linear-gradient(145deg,rgba(255,255,255,0.98),rgba(241,246,252,0.94))] p-3.5 shadow-[0_8px_24px_rgba(25,48,78,0.055)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(25,48,78,0.10)] sm:p-5 dark:border-[#34445B] dark:bg-[linear-gradient(145deg,#1B2A40,#152338)]"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="typo-label text-[#64748B] dark:text-[#B3C3BD] truncate">
+              <span className="typo-label text-[#65748A] dark:text-[#B8C5D6] truncate">
                 {tile.label}
               </span>
               <Icon
-                className="h-4 w-4 text-[#64748B] dark:text-[#B3C3BD] shrink-0"
+                className="h-9 w-9 rounded-xl bg-[#E8EEF7] p-2 text-[#294F7F] ring-1 ring-[#D7E1EF] shrink-0 dark:bg-[#263A56] dark:text-[#E0C889] dark:ring-white/10"
                 aria-hidden="true"
               />
             </div>
 
-            <div className="mt-1.5 sm:mt-2 typo-kpi text-[#202B2A] dark:text-[#F2F7F4]">
+            <div className="mt-1.5 sm:mt-2 typo-kpi text-[#17263D] dark:text-[#F5F3EE]">
               {tile.value}
             </div>
 
@@ -84,8 +84,8 @@ export function MetricTiles({ summary }: MetricTilesProps) {
               <span
                 className={`inline-flex items-center rounded px-2 py-0.5 typo-label font-semibold ${
                   tile.trendTone === 'positive'
-                    ? 'bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                    : 'bg-[#FFFBEB] text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]'
+                    ? 'bg-[#E4F3EB] text-[#176B4B] dark:bg-[#183A35] dark:text-[#8FD2B5]'
+                    : 'bg-[#F8F0DE] text-[#8A641F] dark:bg-[#3B321F] dark:text-[#E8CF91]'
                 }`}
               >
                 {tile.trend}
