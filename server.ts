@@ -28,6 +28,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE_NAME = 'clinic_os_session';
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 8;
+const loginFailures = new Map<string, { count: number; windowStartedAt: number }>();
 
 interface AuthenticatedRequest extends express.Request {
   clinicUser?: AuthUser;
@@ -64,6 +67,7 @@ function setSessionCookie(res: express.Response, sessionId: string): void {
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}`,
     'HttpOnly',
     'SameSite=Lax',
+    ...(IS_PROD ? ['Secure'] : []),
     'Path=/',
     `Max-Age=${60 * 60 * 12}`,
   ];
@@ -249,8 +253,31 @@ async function startServer() {
       return;
     }
 
+    const clientAddress = req.ip || req.socket.remoteAddress || 'unknown';
+    const rateLimitKey = `${clientAddress}:${username}`;
+    const now = Date.now();
+    const failureState = loginFailures.get(rateLimitKey);
+    if (
+      failureState &&
+      now - failureState.windowStartedAt < LOGIN_WINDOW_MS &&
+      failureState.count >= LOGIN_MAX_FAILURES
+    ) {
+      res.status(429).json({
+        ok: false,
+        errorCode: 'ERR_LOGIN_RATE_LIMITED',
+        error: 'Too many failed sign-in attempts. Please try again later.',
+      });
+      return;
+    }
+    if (!failureState || now - failureState.windowStartedAt >= LOGIN_WINDOW_MS) {
+      loginFailures.set(rateLimitKey, { count: 0, windowStartedAt: now });
+    }
+
     const row = clinicDb.getUserByUsername(username);
     if (!row || !verifyPassword(password, row.password_hash)) {
+      const currentFailures = loginFailures.get(rateLimitKey)!;
+      currentFailures.count += 1;
+      loginFailures.set(rateLimitKey, currentFailures);
       clinicDb.appendAuditLog({
         id: createId('aud'),
         timestamp: new Date().toISOString(),
@@ -280,6 +307,7 @@ async function startServer() {
       return;
     }
 
+    loginFailures.delete(rateLimitKey);
     const user = clinicDb.mapUserRow(row);
     const session = clinicDb.createSession(user.id);
     setSessionCookie(res, session.sessionId);
