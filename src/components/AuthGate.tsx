@@ -30,7 +30,6 @@ const DEMO_CREDENTIALS = [
     nameEn: 'Dr. Clara Chen',
     nameAr: 'د. كلارا تشين',
     username: 'clara.chen',
-    password: 'ClinicOwner!2026',
     scopeEn: 'Full access, discount policy, payment methods CRUD & monitoring',
     scopeAr: 'صلاحية كاملة، سياسة الخصم، إدارة طرق الدفع والمراقبة',
   },
@@ -40,7 +39,6 @@ const DEMO_CREDENTIALS = [
     nameEn: 'Nadia Farid',
     nameAr: 'نادية فريد',
     username: 'nadia.admin',
-    password: 'ClinicAdmin!2026',
     scopeEn: 'Clinic operations, custody close, printer & intake settings (policy locked)',
     scopeAr: 'تشغيل العيادة، إغلاق العهدة، إعدادات الطابعة والتسجيل',
   },
@@ -50,7 +48,6 @@ const DEMO_CREDENTIALS = [
     nameEn: 'Layla Hassan',
     nameAr: 'ليلى حسن',
     username: 'layla.hassan',
-    password: 'ClinicDesk!2026',
     scopeEn: 'Reception, appointments, cashier, refunds & handovers',
     scopeAr: 'الاستقبال، المواعيد، الكاشير، الاسترداد وتسليم العهدة',
   },
@@ -60,7 +57,6 @@ const DEMO_CREDENTIALS = [
     nameEn: 'Dr. Alexander Bennett',
     nameAr: 'د. ألكسندر بينيت',
     username: 'alex.bennett',
-    password: 'ClinicPT!2026',
     scopeEn: 'Clinical EMR, treatment sessions & 3D body annotations',
     scopeAr: 'الملف الطبي، جلسات العلاج، وتوثيق الجسم ثلاثي الأبعاد',
   },
@@ -299,8 +295,8 @@ export function AuthGate({
                     disabled={submitting}
                     onClick={() => {
                       setUsername(acc.username);
-                      setPassword(acc.password);
-                      void performLogin(acc.username, acc.password);
+                      setPassword('');
+                      document.getElementById('auth-password')?.focus();
                     }}
                     className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#168C83] bg-white px-3 typo-label text-[#168C83] hover:bg-[#E6F4F2] dark:bg-[#213633] dark:hover:bg-[#168C83]/20"
                   >
@@ -312,7 +308,7 @@ export function AuthGate({
                   {isAr ? acc.scopeAr : acc.scopeEn}
                 </p>
                 <p className="mt-1 font-mono-data ltr-isolate typo-helper text-[#64748B] dark:text-[#94A3B8]">
-                  {acc.username} / {acc.password}
+                  {acc.username}
                 </p>
               </div>
             ))}
