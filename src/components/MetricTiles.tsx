@@ -57,44 +57,37 @@ export function MetricTiles({ summary }: MetricTilesProps) {
   return (
     <section
       aria-label={tx('Reception summary metrics', 'مؤشرات ملخص الاستقبال')}
-      className="grid grid-cols-2 gap-3 lg:gap-4 xl:grid-cols-4"
+      className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
     >
       {tiles.map((tile) => {
         const Icon = tile.icon;
         return (
           <div
             key={tile.id}
-            className="glass-panel flex min-h-[148px] flex-col rounded-section border border-line bg-surface p-3.5 shadow-card sm:p-4"
+            className="group relative overflow-hidden rounded-2xl border border-[#DCE4EF] bg-[linear-gradient(145deg,rgba(255,255,255,0.98),rgba(241,246,252,0.94))] p-3.5 shadow-[0_8px_24px_rgba(25,48,78,0.055)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(25,48,78,0.10)] sm:p-5 dark:border-[#34445B] dark:bg-[linear-gradient(145deg,#1B2A40,#152338)]"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="typo-label min-w-0 text-start leading-tight font-medium text-secondary-text">
+              <span className="typo-label text-[#65748A] dark:text-[#B8C5D6] truncate">
                 {tile.label}
               </span>
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-soft-sage text-deep-teal">
-                <Icon className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <Icon
+                className="h-9 w-9 rounded-xl bg-[#E8EEF7] p-2 text-[#294F7F] ring-1 ring-[#D7E1EF] shrink-0 dark:bg-[#263A56] dark:text-[#E0C889] dark:ring-white/10"
+                aria-hidden="true"
+              />
             </div>
 
-            <div className="mt-2 typo-kpi text-ink">
+            <div className="mt-1.5 sm:mt-2 typo-kpi text-[#17263D] dark:text-[#F5F3EE]">
               {tile.value}
             </div>
 
-            <div className="mt-auto flex min-h-6 items-end pt-2">
+            <div className="mt-2 sm:mt-3">
               <span
-                className={`inline-flex items-center gap-1.5 typo-helper font-medium ${
+                className={`inline-flex items-center rounded px-2 py-0.5 typo-label font-semibold ${
                   tile.trendTone === 'positive'
-                    ? 'text-success'
-                    : 'text-warning'
+                    ? 'bg-[#E4F3EB] text-[#176B4B] dark:bg-[#183A35] dark:text-[#8FD2B5]'
+                    : 'bg-[#F8F0DE] text-[#8A641F] dark:bg-[#3B321F] dark:text-[#E8CF91]'
                 }`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    tile.trendTone === 'positive'
-                      ? 'bg-primary'
-                      : 'bg-warning'
-                  }`}
-                />
                 {tile.trend}
               </span>
             </div>
