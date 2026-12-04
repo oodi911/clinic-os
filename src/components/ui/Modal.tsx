@@ -116,7 +116,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-scrim/80 p-[var(--layout-page-gutter)] backdrop-blur-[3px] sm:p-[var(--layout-page-gutter-wide)]"
+      className="glass-scrim fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-scrim/65 p-[var(--layout-page-gutter)] sm:p-[var(--layout-page-gutter-wide)]"
       onMouseDown={(event) => {
         if (closeOnBackdrop && event.target === event.currentTarget) onClose();
       }}

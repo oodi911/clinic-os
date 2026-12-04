@@ -111,6 +111,7 @@ import {
   TableHeader,
   TableRow,
 } from './ui';
+import { TopDoctorsCard } from './TopDoctorsCard';
 
 /**
  * Read-only, role-aware Overview dashboards.
@@ -1543,6 +1544,16 @@ export function OverviewView({
               </Panel>
             );
 
+            const topDoctorsPanel =
+              role === 'owner' && doctorPerformance ? (
+                <TopDoctorsCard
+                  entries={attributedDoctors}
+                  therapists={safeTherapists}
+                  currency={currency}
+                  rangeLabel={formatRangeLabel(rangeWindow, locale)}
+                />
+              ) : null;
+
             const busiestCapacityPanels = (
               <div className="grid gap-3 xl:grid-cols-3">
                 <Panel
@@ -1903,7 +1914,10 @@ export function OverviewView({
                   />
                 </Panel>
 
+                {topDoctorsPanel}
+
                 <Panel
+                  className="xl:col-span-3"
                   title={tx('Session Status Breakdown', 'توزيع حالات الجلسات')}
                   description={tx('Today’s recorded sessions', 'جلسات اليوم المسجلة')}
                 >

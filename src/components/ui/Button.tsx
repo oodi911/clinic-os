@@ -11,9 +11,9 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-white shadow-card enabled:hover:bg-primary-hover',
+  primary: 'bg-primary text-primary-ink enabled:hover:bg-primary-hover',
   secondary:
-    'border border-line bg-surface text-ink shadow-card enabled:hover:border-line-strong enabled:hover:bg-canvas',
+    'border border-line bg-surface text-ink enabled:hover:border-line-strong enabled:hover:bg-canvas',
   ghost: 'text-accent-text enabled:hover:bg-selected',
   danger: 'border border-danger-line bg-danger-bg text-danger enabled:hover:bg-danger/10',
 };
@@ -32,8 +32,8 @@ const ICON_SIZE_CLASSES: Record<ButtonSize, string> = {
 
 const BASE_CLASSES = [
   'typo-btn inline-flex shrink-0 items-center justify-center rounded-control',
-  'font-medium transition-colors duration-150',
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-teal/35',
+  'font-medium transition-[background-color,border-color,color,box-shadow] duration-150',
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-1',
   'disabled:cursor-not-allowed disabled:opacity-50',
 ].join(' ');
 
@@ -131,9 +131,9 @@ export function TabButton({ active, className, children, ...rest }: TabButtonPro
       aria-selected={active}
       className={compose(
         'typo-btn typo-control h-9 rounded-control px-3.5 transition-colors duration-150',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-teal/35',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
         active
-          ? 'bg-primary text-white'
+          ? 'bg-primary text-primary-ink'
           : 'text-ink-muted enabled:hover:bg-canvas enabled:hover:text-ink',
         className
       )}

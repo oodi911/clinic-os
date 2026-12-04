@@ -1,4 +1,4 @@
-import type { UserRole } from '../types/clinic';
+import type { AuditLogEntry, UserRole } from '../types/clinic';
 
 /**
  * Structured permission catalog for Clinic OS.
@@ -247,4 +247,25 @@ export function canModifyUserPermissions(
 export function canAssignRole(actorRole: UserRole, nextRole: UserRole): boolean {
   if (actorRole !== 'owner') return false;
   return nextRole !== 'owner';
+}
+
+const ROLE_PERMISSION_CHANGE_ACTIONS = new Set<AuditLogEntry['action']>([
+  'user_create',
+  'role_change',
+  'permission_change',
+  'permission_grant',
+  'permission_revoke',
+]);
+
+/**
+ * Narrow feed for the Staff & Roles page. Generic `access_denied` records are
+ * security events and must not appear under role/permission changes.
+ */
+export function isRolePermissionChangeAudit(
+  log: Pick<AuditLogEntry, 'entityType' | 'action'>
+): boolean {
+  return (
+    ['user', 'role', 'rbac'].includes(log.entityType) &&
+    ROLE_PERMISSION_CHANGE_ACTIONS.has(log.action)
+  );
 }

@@ -21,7 +21,7 @@ export function Table({
   ...rest
 }: TableHTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="glass-panel-strong w-full overflow-x-auto rounded-section border border-line bg-surface shadow-card">
+    <div className="glass-panel-strong w-full overflow-x-auto rounded-section border border-line bg-surface">
       <table
         {...rest}
         className={compose(
@@ -40,7 +40,7 @@ export function TableHeader({
   return (
     <thead
       {...rest}
-      className={compose('bg-soft-sage/50 text-secondary-text', className)}
+      className={compose('border-b border-line bg-canvas text-secondary-text', className)}
     />
   );
 }
@@ -72,7 +72,7 @@ export function TableHead({
     <th
       {...rest}
       className={compose(
-        'whitespace-nowrap px-3 py-2.5 text-start typo-label font-medium',
+        'whitespace-nowrap px-3 py-2 text-start typo-label font-medium',
         className
       )}
     />
@@ -84,7 +84,7 @@ export function TableCell({
   ...rest
 }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
-    <td {...rest} className={compose('px-3 py-2.5 align-middle', className)} />
+    <td {...rest} className={compose('px-3 py-2 align-middle', className)} />
   );
 }
 

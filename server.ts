@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -52,6 +53,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE_NAME = 'clinic_os_session';
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 8;
+// Production HTTPS gets Secure by default; local HTTP stays usable.
+// SESSION_COOKIE_SECURE=true can opt in; =false can explicitly opt out.
+const SESSION_COOKIE_SECURE =
+  process.env.SESSION_COOKIE_SECURE === 'true' ||
+  (IS_PROD && process.env.SESSION_COOKIE_SECURE !== 'false');
 
 interface AuthenticatedRequest extends express.Request {
   clinicUser?: AuthUser;
@@ -83,21 +91,33 @@ function extractSessionToken(req: express.Request): string | null {
   return null;
 }
 
-function setSessionCookie(res: express.Response, sessionId: string): void {
+export function setSessionCookie(
+  res: express.Response,
+  sessionId: string,
+  secure = SESSION_COOKIE_SECURE
+): void {
   const attributes = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}`,
     'HttpOnly',
     'SameSite=Lax',
     'Path=/',
     `Max-Age=${60 * 60 * 12}`,
+    ...(secure ? ['Secure'] : []),
   ];
   res.setHeader('Set-Cookie', attributes.join('; '));
 }
 
-function clearSessionCookie(res: express.Response): void {
+export function clearSessionCookie(res: express.Response, secure = SESSION_COOKIE_SECURE): void {
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
+    [
+      `${SESSION_COOKIE_NAME}=`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/',
+      'Max-Age=0',
+      ...(secure ? ['Secure'] : []),
+    ].join('; ')
   );
 }
 
@@ -374,12 +394,29 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
       return;
     }
 
+    // Persistent server-side throttle shared across processes/instances.
+    // Hash the normalized username so raw usernames are not stored.
+    const rateKey = crypto
+      .createHash('sha256')
+      .update(`clinic-login:${username}`)
+      .digest('hex');
+
+    if (clinicDb.isLoginRateLimited(rateKey, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS)) {
+      res.status(429).json({
+        ok: false,
+        errorCode: 'ERR_LOGIN_RATE_LIMITED',
+        error: 'Too many failed sign-in attempts. Please try again later.',
+      });
+      return;
+    }
+
     const row = clinicDb.getUserByUsername(username);
     const isDisabledDemoAccount =
       row !== null &&
       !clinicDb.demoAccountsEnabled &&
       isDemoAccountIdentity(row);
     if (!row || isDisabledDemoAccount || !verifyPassword(password, row.password_hash)) {
+      clinicDb.recordLoginFailure(rateKey, LOGIN_WINDOW_MS);
       clinicDb.appendAuditLog({
         id: createId('aud'),
         timestamp: new Date().toISOString(),
@@ -408,6 +445,8 @@ export function createClinicApp(database: ClinicDatabase = getClinicDatabase()) 
       });
       return;
     }
+
+    clinicDb.clearLoginFailures(rateKey);
 
     const user = clinicDb.mapUserRow(row);
     const session = clinicDb.createSession(user.id);

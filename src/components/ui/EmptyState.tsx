@@ -25,7 +25,7 @@ export function EmptyState({
     <div
       className={compose(
         'flex flex-col items-center justify-center rounded-section border border-dashed',
-        'border-line bg-canvas/60 px-6 py-10 text-center',
+        'border-line bg-canvas/60 px-4 py-6 text-center',
         className
       )}
     >

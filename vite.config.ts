@@ -40,8 +40,8 @@ export default defineConfig(() => {
           short_name: 'Clinic OS',
           description:
             'Physiotherapy and rehabilitation clinic management system with offline-first IndexedDB persistence.',
-          theme_color: '#168C83',
-          background_color: '#F7F9F7',
+          theme_color: '#101D31',
+          background_color: '#F8F7F4',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',
@@ -115,7 +115,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

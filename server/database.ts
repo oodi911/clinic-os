@@ -280,6 +280,15 @@ export class ClinicDatabase {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
 
+      -- Server-side login throttling shared by every process using this DB.
+      -- Rate keys are SHA-256 hashes; raw usernames/IP addresses are not stored.
+      CREATE TABLE IF NOT EXISTS login_rate_limits (
+        rate_key TEXT NOT NULL,
+        window_started_at INTEGER NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (rate_key, window_started_at)
+      );
+
       CREATE TABLE IF NOT EXISTS patients (
         id TEXT PRIMARY KEY,
         json TEXT NOT NULL,
@@ -1037,6 +1046,51 @@ export class ClinicDatabase {
       )
       .run(sessionId, userId, expiresAt, createdAt);
     return { sessionId, expiresAt };
+  }
+
+  /** True when this rate key has reached maxFailures in the current window. */
+  public isLoginRateLimited(
+    rateKey: string,
+    maxFailures: number,
+    windowMs: number,
+    now = Date.now()
+  ): boolean {
+    const windowStartedAt = Math.floor(now / windowMs) * windowMs;
+    const row = this.db
+      .prepare(
+        `SELECT count FROM login_rate_limits
+         WHERE rate_key = ? AND window_started_at = ?`
+      )
+      .get(rateKey, windowStartedAt) as { count: number } | undefined;
+    return (row?.count ?? 0) >= maxFailures;
+  }
+
+  /**
+   * Atomically record a failed login. SQLite serializes concurrent writers, so
+   * multiple server instances sharing this DB cannot lose increments.
+   */
+  public recordLoginFailure(rateKey: string, windowMs: number, now = Date.now()): number {
+    const windowStartedAt = Math.floor(now / windowMs) * windowMs;
+    this.db
+      .prepare(
+        `INSERT INTO login_rate_limits (rate_key, window_started_at, count)
+         VALUES (?, ?, 1)
+         ON CONFLICT(rate_key, window_started_at)
+         DO UPDATE SET count = count + 1`
+      )
+      .run(rateKey, windowStartedAt);
+    const row = this.db
+      .prepare(
+        `SELECT count FROM login_rate_limits
+         WHERE rate_key = ? AND window_started_at = ?`
+      )
+      .get(rateKey, windowStartedAt) as { count: number };
+    return row.count;
+  }
+
+  /** Successful authentication clears prior failures for this key. */
+  public clearLoginFailures(rateKey: string): void {
+    this.db.prepare('DELETE FROM login_rate_limits WHERE rate_key = ?').run(rateKey);
   }
 
   public getSessionUser(sessionId: string): { sessionId: string; expiresAt: string; user: AuthUser } | null {

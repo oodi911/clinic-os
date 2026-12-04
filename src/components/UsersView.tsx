@@ -16,16 +16,19 @@ import {
 } from '../types/clinic';
 import { useI18n } from '../i18n/I18nContext';
 import {
+  type AppLocale,
   translatePermissionAction,
   translatePermissionModule,
   translateStaffManagementError,
   translateUserRole,
 } from '../i18n/translations';
+import { TODAY_DATE } from '../data/clinicSeed';
 import { requiresTherapistLink } from '../utils/clinicLogic';
 import {
   canAssignRole,
   canModifyUserPermissions,
   effectivePermissions,
+  isRolePermissionChangeAudit,
   PERMISSION_ACTIONS,
   PERMISSION_MODULES,
   type PermissionOverrides,
@@ -62,6 +65,17 @@ const ASSIGNABLE_ROLES: UserRole[] = [
   'doctor_assistant',
   'accountant',
 ];
+
+/** Show only the event time; the clinic date comes from the shared TODAY_DATE. */
+function formatAuditTime(timestamp: string, locale: AppLocale): string {
+  const parsed = new Date(timestamp);
+  if (Number.isNaN(parsed.getTime())) return '--:--';
+  return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(parsed);
+}
 
 interface PermissionMatrixProps {
   role: UserRole;
@@ -183,14 +197,7 @@ export function UsersView({
   );
 
   const recentAdminActions = useMemo(
-    () =>
-      auditLogs
-        .filter(
-          (log) =>
-            ['user', 'role', 'rbac', 'auth'].includes(log.entityType) &&
-            (log.entityType !== 'auth' || log.action.startsWith('password_'))
-        )
-        .slice(0, 8),
+    () => auditLogs.filter(isRolePermissionChangeAudit).slice(0, 8),
     [auditLogs]
   );
 
@@ -673,11 +680,20 @@ export function UsersView({
         </div>
       )}
 
-      {recentAdminActions.length > 0 && (
-        <div className="rounded-xl border border-line bg-surface p-5 dark:border-line dark:bg-surface">
-          <h3 className="typo-section-title mb-3 text-ink dark:text-ink">
+      <div
+        className="rounded-xl border border-line bg-surface p-5 dark:border-line dark:bg-surface"
+        data-testid="recent-role-permission-changes"
+      >
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="typo-section-title text-ink dark:text-ink">
             {tx('Recent Role & Permission Changes', 'آخر تغييرات الأدوار والصلاحيات')}
           </h3>
+          <span className="typo-helper text-ink-muted dark:text-ink-muted">
+            {tx('Clinic date', 'تاريخ العيادة')}:{' '}
+            <span className="font-mono-data ltr-isolate">{TODAY_DATE}</span>
+          </span>
+        </div>
+        {recentAdminActions.length > 0 ? (
           <div className="space-y-2">
             {recentAdminActions.map((log) => (
               <div
@@ -686,13 +702,23 @@ export function UsersView({
               >
                 <span className="typo-body text-ink dark:text-ink">{log.summary}</span>
                 <span className="typo-helper text-ink-muted dark:text-ink-muted">
-                  {log.actor} · {new Date(log.timestamp).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}
+                  {log.actor} · {formatAuditTime(log.timestamp, locale)}
                 </span>
               </div>
             ))}
           </div>
-        </div>
-      )}
+        ) : (
+          <p
+            className="typo-body text-ink-muted dark:text-ink-muted"
+            data-testid="role-permission-empty"
+          >
+            {tx(
+              'No role or permission changes recorded yet.',
+              'لم تُسجّل أي تغييرات في الأدوار أو الصلاحيات بعد.'
+            )}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -656,12 +656,12 @@ export function PatientRegisterModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay-base/45 p-3 sm:p-4 backdrop-blur-[8px]"
+      className="glass-scrim fixed inset-0 z-50 flex items-center justify-center bg-scrim/65 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="register-modal-title"
     >
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line/15 bg-white shadow-menu dark:border-line dark:bg-surface-elevated">
+      <div className="flex max-h-[var(--modal-max-height)] w-full max-w-4xl flex-col overflow-hidden rounded-modal border border-line bg-surface shadow-modal">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4 dark:border-line">
           <div>

@@ -10,6 +10,7 @@ import {
   effectivePermissions,
   hasPermission,
   isDelegatableBy,
+  isRolePermissionChangeAudit,
   type PermissionActor,
   type PermissionOverrides,
 } from './permissions.ts';
@@ -98,5 +99,40 @@ test('delegation cannot exceed the actor own authority', () => {
   assert.equal(
     canModifyUserPermissions(delegatedAdmin, { id: 'usr-admin', role: 'receptionist' }, {}),
     false
+  );
+});
+
+test('role and permission feed excludes security events and password events', () => {
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'rbac', action: 'access_denied' }),
+    false
+  );
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'auth', action: 'password_reset' }),
+    false
+  );
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'auth', action: 'password_change' }),
+    false
+  );
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'user', action: 'user_create' }),
+    true
+  );
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'role', action: 'role_change' }),
+    true
+  );
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'rbac', action: 'permission_change' }),
+    true
+  );
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'rbac', action: 'permission_grant' }),
+    true
+  );
+  assert.equal(
+    isRolePermissionChangeAudit({ entityType: 'rbac', action: 'permission_revoke' }),
+    true
   );
 });

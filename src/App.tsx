@@ -681,6 +681,10 @@ export default function App() {
     setSyncDrawerOpen(false);
   };
 
+  const requestLogout = () => {
+    void handleLogout();
+  };
+
   const recordAuditAndOutbox = useCallback(
     async (
       audit: Omit<AuditLogEntry, 'id' | 'timestamp' | 'deviceId'>,
@@ -3997,6 +4001,7 @@ export default function App() {
           currentUser={currentUser}
           mobileOpen={mobileNavOpen}
           onCloseMobile={() => setMobileNavOpen(false)}
+          onLogout={requestLogout}
           waitingCount={summary.waitingCount}
         />
 
@@ -4007,9 +4012,7 @@ export default function App() {
             liveStatus={liveStatus}
             onChangeLiveStatus={handleChangeLiveStatus}
             currentUser={currentUser}
-            onLogout={() => {
-              void handleLogout();
-            }}
+            onLogout={requestLogout}
             onOpenMonitoring={
               canAccessTechnicalMonitoring(currentRole)
                 ? () => handleSelectScreen('monitoring')
@@ -4027,7 +4030,7 @@ export default function App() {
             onOpenSyncDrawer={() => setSyncDrawerOpen(true)}
           />
 
-          <main className="app-main min-w-0 flex-1 p-4 lg:p-6">
+          <main className="app-main min-w-0 flex-1 p-3 sm:p-4 lg:p-4">
             <div className="mx-auto w-full max-w-[var(--layout-content-max)] space-y-5">
             {/* Multi-device Conflict Banner */}
             {conflictCount > 0 && (

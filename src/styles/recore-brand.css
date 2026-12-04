@@ -1,0 +1,223 @@
+/* ============================================================
+   Clinic OS — premium clinical brand foundation
+   Canonical token file for Clinic OS. The separate marketing website
+   is not modified here; do not blindly copy historical palette values.
+
+   Brand primitives are the only brand colours. Secondary neutrals
+   are tonal or alpha derivations of Deep Navy / Warm Beige / Silver.
+   Functional clinical status colours stay product-specific and are
+   intentionally not defined here.
+   ============================================================ */
+
+:root {
+  /* Brand primitives */
+  --recore-royal: #294f7f;
+  --recore-navy: #101d31;
+  --recore-gold: #d6b978;
+  --recore-ivory: #f8f7f4;
+  --recore-silver: #b8c4d5;
+  --recore-white: #ffffff;
+
+  /* Derived brand tones */
+  --recore-royal-hover: #1e3f66;
+  --recore-royal-deep: #16345a;
+  --recore-navy-deep: #0a1422;
+  --recore-navy-elevated: #1a3050;
+  --recore-royal-300: #7fa3d6;
+  --recore-royal-200: #9bb8e0;
+  --recore-gold-strong: #e6cf9a;
+  --recore-gold-soft: rgba(214, 185, 120, 0.16);
+  --recore-muted: #4d5868;
+  --recore-faint: #616b79;
+  --recore-dark-muted: #b8c4d5;
+  --recore-dark-faint: #9aa3b2;
+
+  /* Lines, focus and overlays */
+  --recore-line: rgba(16, 29, 49, 0.12);
+  --recore-line-strong: rgba(16, 29, 49, 0.22);
+  --recore-line-dark: rgba(184, 196, 213, 0.14);
+  --recore-line-dark-strong: rgba(184, 196, 213, 0.26);
+  --recore-focus: rgba(41, 79, 127, 0.28);
+  --recore-focus-dark: rgba(214, 185, 120, 0.45);
+  --recore-scrim: rgba(16, 29, 49, 0.46);
+  --recore-scrim-dark: rgba(4, 10, 20, 0.72);
+
+  /* Semantic light theme */
+  --recore-canvas: var(--recore-ivory);
+  --recore-surface: var(--recore-ivory);
+  --recore-surface-elevated: #ffffff;
+  --recore-surface-sunken: var(--recore-silver);
+  --recore-text: var(--recore-navy);
+  --recore-text-muted: var(--recore-muted);
+  --recore-text-faint: var(--recore-faint);
+  --recore-action: var(--recore-royal);
+  --recore-action-hover: var(--recore-royal-hover);
+  --recore-action-ink: var(--recore-white);
+  --recore-link: var(--recore-royal);
+  --recore-border: var(--recore-line);
+  --recore-border-strong: var(--recore-line-strong);
+  --recore-selected: rgba(41, 79, 127, 0.1);
+  --recore-selected-ink: var(--recore-royal);
+  --recore-focus-ring: var(--recore-focus);
+  --recore-overlay: var(--recore-scrim);
+  --recore-hover-surface: rgba(184, 196, 213, 0.35);
+  --recore-active-surface: rgba(41, 79, 127, 0.12);
+  --recore-disabled-fg: #7d8794;
+  --recore-disabled-bg: rgba(16, 29, 49, 0.05);
+  --recore-disabled-line: rgba(16, 29, 49, 0.12);
+  --recore-scrollbar: rgba(16, 29, 49, 0.3);
+
+  /* Navigation rail */
+  --recore-sidebar: var(--recore-navy);
+  --recore-sidebar-line: rgba(184, 196, 213, 0.12);
+  --recore-sidebar-muted: #b8c4d5;
+  --recore-sidebar-active: rgba(214, 185, 120, 0.14);
+  --recore-sidebar-active-ink: var(--recore-ivory);
+
+  /* Glass surfaces */
+  --recore-glass-bg: rgba(248, 247, 244, 0.82);
+  --recore-glass-strong: rgba(248, 247, 244, 0.9);
+  --recore-glass-control: rgba(255, 255, 255, 0.92);
+  --recore-glass-sidebar: rgba(16, 29, 49, 0.96);
+  --recore-glass-border: rgba(16, 29, 49, 0.12);
+  --recore-glass-border-soft: rgba(16, 29, 49, 0.09);
+  --recore-glass-highlight: rgba(255, 255, 255, 0.55);
+  --recore-glass-sheen: rgba(255, 255, 255, 0.22);
+  --recore-glass-fallback: var(--recore-ivory);
+  --recore-blur-glass: 10px;
+  --recore-blur-glass-strong: 16px;
+  --recore-blur-glass-control: 2px;
+  --recore-blur-nav: 12px;
+  --recore-blur-scrim: 12px;
+
+  /* Header chrome */
+  --recore-nav-glass: rgba(248, 247, 244, 0.72);
+  --recore-nav-glass-hover: rgba(184, 196, 213, 0.84);
+  --recore-nav-glass-active: rgba(41, 79, 127, 0.14);
+  --recore-nav-glass-border: rgba(16, 29, 49, 0.13);
+  --recore-nav-glow: rgba(41, 79, 127, 0.12);
+
+  /* Typography */
+  --recore-font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --recore-font-ui: "DM Sans", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --recore-font-arabic: "IBM Plex Sans Arabic", "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, Tahoma, Arial, sans-serif;
+  --recore-font-numeric: "DM Sans", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --recore-weight-regular: 400;
+  --recore-weight-medium: 500;
+  --recore-weight-semibold: 600;
+  --recore-weight-bold: 700;
+
+  /* Spacing */
+  --recore-space-1: 4px;
+  --recore-space-2: 8px;
+  --recore-space-3: 12px;
+  --recore-space-4: 16px;
+  --recore-space-5: 20px;
+  --recore-space-6: 24px;
+  --recore-space-8: 32px;
+  --recore-space-10: 40px;
+  --recore-space-12: 48px;
+  --recore-space-16: 64px;
+  --recore-space-26: 104px;
+
+  /* Radius */
+  --recore-radius-editorial: 2px;
+  --recore-radius-sm: 4px;
+  --recore-radius-control: 8px;
+  --recore-radius-card: 12px;
+  --recore-radius-section: 14px;
+  --recore-radius-modal: 16px;
+  --recore-radius-pill: 999px;
+
+  /* Elevation */
+  --recore-shadow-card: 0 1px 1px rgba(16, 29, 49, 0.04), 0 8px 22px -18px rgba(16, 29, 49, 0.18);
+  --recore-shadow-menu: 0 16px 36px -18px rgba(16, 29, 49, 0.28);
+  --recore-shadow-modal: 0 28px 64px -26px rgba(16, 29, 49, 0.38);
+  --recore-shadow-float: 0 18px 42px rgba(16, 29, 49, 0.12);
+  --recore-shadow-focus: 0 0 0 3px rgba(41, 79, 127, 0.2);
+
+  /* Motion */
+  --recore-duration-micro: 120ms;
+  --recore-duration-hover: 180ms;
+  --recore-duration-state: 240ms;
+  --recore-duration-panel: 320ms;
+  --recore-duration-reveal: 560ms;
+  --recore-duration-cinematic: 760ms;
+  --recore-ease-standard: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --recore-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --recore-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Layout */
+  --recore-container: 1320px;
+  --recore-content-max: 1560px;
+  --recore-gutter: 24px;
+  --recore-gutter-wide: 56px;
+  --recore-header-height: 64px;
+  --recore-sidebar-expanded: 260px;
+  --recore-sidebar-rail: 72px;
+  --recore-sidebar-mobile: 264px;
+  --recore-control-height-sm: 32px;
+  --recore-control-height-md: 40px;
+  --recore-control-height-lg: 44px;
+  --recore-control-height-touch: 44px;
+  --recore-modal-max-height: min(92vh, 92dvh);
+}
+
+:root.dark {
+  /* Semantic dark theme */
+  --recore-canvas: var(--recore-navy-deep);
+  --recore-surface: var(--recore-navy);
+  --recore-surface-elevated: var(--recore-navy-elevated);
+  --recore-surface-sunken: #0a1220;
+  --recore-text: var(--recore-ivory);
+  --recore-text-muted: var(--recore-dark-muted);
+  --recore-text-faint: var(--recore-dark-faint);
+  --recore-action: var(--recore-royal-300);
+  --recore-action-hover: var(--recore-royal-200);
+  --recore-action-ink: var(--recore-navy);
+  --recore-link: var(--recore-royal-300);
+  --recore-border: var(--recore-line-dark);
+  --recore-border-strong: var(--recore-line-dark-strong);
+  --recore-selected: rgba(127, 163, 214, 0.16);
+  --recore-selected-ink: #bfd0e8;
+  --recore-focus-ring: var(--recore-focus-dark);
+  --recore-overlay: var(--recore-scrim-dark);
+  --recore-hover-surface: var(--recore-navy-elevated);
+  --recore-active-surface: rgba(127, 163, 214, 0.18);
+  --recore-disabled-fg: #7e8b9c;
+  --recore-disabled-bg: rgba(184, 196, 213, 0.05);
+  --recore-disabled-line: rgba(184, 196, 213, 0.14);
+  --recore-scrollbar: rgba(184, 196, 213, 0.24);
+
+  /* Navigation rail */
+  --recore-sidebar: var(--recore-navy-deep);
+  --recore-sidebar-line: var(--recore-line-dark);
+  --recore-sidebar-muted: #b8c4d5;
+  --recore-sidebar-active: rgba(214, 185, 120, 0.16);
+  --recore-sidebar-active-ink: var(--recore-ivory);
+
+  /* Glass surfaces */
+  --recore-glass-bg: rgba(16, 29, 49, 0.72);
+  --recore-glass-strong: rgba(26, 48, 80, 0.86);
+  --recore-glass-control: rgba(16, 29, 49, 0.94);
+  --recore-glass-sidebar: rgba(10, 20, 34, 0.96);
+  --recore-glass-border: rgba(184, 196, 213, 0.15);
+  --recore-glass-border-soft: rgba(184, 196, 213, 0.11);
+  --recore-glass-highlight: rgba(255, 255, 255, 0.1);
+  --recore-glass-sheen: rgba(255, 255, 255, 0.06);
+  --recore-glass-fallback: var(--recore-navy);
+
+  /* Header chrome */
+  --recore-nav-glass: rgba(16, 29, 49, 0.78);
+  --recore-nav-glass-hover: rgba(26, 48, 80, 0.84);
+  --recore-nav-glass-active: rgba(214, 185, 120, 0.14);
+  --recore-nav-glass-border: rgba(184, 196, 213, 0.16);
+  --recore-nav-glow: rgba(214, 185, 120, 0.12);
+
+  /* Elevation */
+  --recore-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2), 0 14px 30px -18px rgba(0, 0, 0, 0.56);
+  --recore-shadow-menu: 0 18px 40px -18px rgba(0, 0, 0, 0.66);
+  --recore-shadow-modal: 0 30px 68px -24px rgba(0, 0, 0, 0.76);
+  --recore-shadow-float: 0 20px 48px rgba(0, 0, 0, 0.42);
+  --recore-shadow-focus: 0 0 0 3px rgba(214, 185, 120, 0.24);
+}

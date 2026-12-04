@@ -8,6 +8,7 @@ import {
   ClipboardList,
   CreditCard,
   LayoutDashboard,
+  LogOut,
   Receipt,
   ScrollText,
   Settings,
@@ -33,6 +34,7 @@ interface SidebarProps {
   currentUser?: AuthUser | null;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  onLogout?: () => void;
   waitingCount: number;
 }
 
@@ -137,11 +139,15 @@ export function Sidebar({
   currentUser,
   mobileOpen,
   onCloseMobile,
+  onLogout,
   waitingCount,
 }: SidebarProps) {
   const { locale, tx } = useI18n();
   const [isCollapsed, setIsCollapsed] = useState(readSidebarCollapsedPreference);
-  const isExpanded = mobileOpen || !isCollapsed;
+  // Hover/focus expansion is ephemeral; manual collapse stays persisted.
+  const [isHoverExpanded, setIsHoverExpanded] = useState(false);
+  const isRail = isCollapsed && !mobileOpen && !isHoverExpanded;
+  const isExpanded = !isRail;
 
   useEffect(() => {
     try {
@@ -173,20 +179,32 @@ export function Sidebar({
 
       <aside
         data-testid="clinic-sidebar"
-        data-expanded={!isCollapsed ? 'true' : 'false'}
+        data-expanded={isExpanded ? 'true' : 'false'}
         aria-label={tx('Clinic OS Primary Navigation', 'القائمة الرئيسية لـ Clinic OS')}
+        onMouseEnter={() => {
+          if (isCollapsed && !mobileOpen) setIsHoverExpanded(true);
+        }}
+        onMouseLeave={() => setIsHoverExpanded(false)}
+        onFocusCapture={() => {
+          if (isCollapsed && !mobileOpen) setIsHoverExpanded(true);
+        }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setIsHoverExpanded(false);
+          }
+        }}
         className={`glass-sidebar fixed inset-y-0 start-0 z-50 flex h-screen flex-col overflow-hidden border-e border-sidebar-line bg-sidebar text-deep-text transition-[width,transform] duration-200 ease-out md:static md:h-full md:translate-x-0 md:shrink-0 ${
           mobileOpen
             ? 'translate-x-0 w-[var(--sidebar-width-mobile)]'
             : 'max-md:hidden -translate-x-full rtl:translate-x-full md:rtl:translate-x-0'
         } ${
-          isCollapsed ? 'md:w-[var(--sidebar-width-rail)]' : 'md:w-[var(--sidebar-width-expanded)]'
+          isRail ? 'md:w-[var(--sidebar-width-rail)]' : 'md:w-[var(--sidebar-width-expanded)]'
         }`}
       >
         {/* Brand Block */}
-        <div className={`nav-glass-panel flex h-[var(--header-height)] shrink-0 items-center border-b border-sidebar-line bg-soft-surface/60 ${isExpanded ? 'justify-between px-4' : 'flex-col justify-center px-2'}`}>
+        <div className={`nav-glass-panel sidebar-brand flex h-[var(--header-height)] shrink-0 items-center border-b border-sidebar-line ${isExpanded ? 'justify-between px-4' : 'flex-col justify-center px-2'}`}>
           <div className={`flex min-w-0 items-center ${isExpanded ? 'gap-3' : 'justify-center'}`}>
-            <div className={`flex shrink-0 items-center justify-center rounded-control bg-clinical-teal text-white shadow-card ${isExpanded ? 'h-9 w-9' : 'h-8 w-8'}`}>
+            <div className={`sidebar-brand-mark flex shrink-0 items-center justify-center rounded-control bg-clinical-teal text-white shadow-card ${isExpanded ? 'h-9 w-9' : 'h-8 w-8'}`}>
               <svg
                 width="20"
                 height="20"
@@ -211,7 +229,7 @@ export function Sidebar({
                 />
               </svg>
             </div>
-            <div className={`min-w-0 overflow-hidden transition-[opacity,width] duration-200 ${mobileOpen || !isCollapsed ? 'w-auto opacity-100' : 'w-0 opacity-0'}`}>
+            <div className={`min-w-0 overflow-hidden transition-[opacity,width] duration-200 ${isExpanded ? 'w-auto opacity-100' : 'w-0 opacity-0'}`}>
               <span className="block typo-section-title text-deep-text whitespace-nowrap ltr-isolate text-start">
                 Clinic OS
               </span>
@@ -246,15 +264,17 @@ export function Sidebar({
         </div>
 
         {/* Grouped Navigation Links */}
-        <nav className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-4">
+        <nav className="sidebar-nav min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-4">
           {visibleGroups.map((group, groupIdx) => (
             <div
               key={group.id}
               className={
-                groupIdx > 0 ? 'border-t border-sidebar-line pt-3' : undefined
+                groupIdx > 0
+                  ? 'sidebar-group border-t border-sidebar-line pt-3'
+                  : 'sidebar-group'
               }
             >
-              <p className={`typo-label whitespace-nowrap px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted ${mobileOpen || !isCollapsed ? 'block' : 'hidden'}`}>
+              <p className={`sidebar-group-label typo-label whitespace-nowrap px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted ${isExpanded ? 'block' : 'hidden'}`}>
                 {tx(group.titleEn, group.titleAr)}
               </p>
 
@@ -269,13 +289,13 @@ export function Sidebar({
                       type="button"
                       data-testid={`nav-item-${item.id}`}
                       data-active={isActive ? 'true' : undefined}
-                      data-rail={isCollapsed && !mobileOpen ? 'true' : undefined}
+                      data-rail={isRail ? 'true' : undefined}
                       onClick={() => handleSelect(item.id)}
-                      title={isCollapsed && !mobileOpen ? label : undefined}
+                      title={isRail ? label : undefined}
                       aria-label={label}
                       aria-current={isActive ? 'page' : undefined}
                       className={`nav-glass-item typo-btn group relative flex h-11 w-full items-center rounded-control typo-control transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-teal/35 ${
-                        isCollapsed && !mobileOpen ? 'justify-center px-0 md:px-0' : 'gap-3 px-3'
+                        isRail ? 'justify-center px-0 md:px-0' : 'gap-3 px-3'
                       } ${
                         isActive
                           ? 'bg-sidebar-active text-sidebar-active-ink shadow-card'
@@ -285,30 +305,30 @@ export function Sidebar({
                       {isActive && (
                         <span
                           aria-hidden="true"
-                          className="absolute inset-y-1.5 start-0 w-[3px] rounded-e bg-clinical-teal"
+                          className="sidebar-active-rail absolute inset-y-1.5 start-0 w-[3px] rounded-e"
                         />
                       )}
                       <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
                         <Icon
                           className={`h-[18px] w-[18px] ${
                             isActive
-                              ? 'text-clinical-teal'
-                              : 'text-sidebar-muted group-hover:text-deep-teal'
+                              ? 'text-brand-gold'
+                              : 'text-sidebar-muted group-hover:text-brand-gold'
                           }`}
                         />
-                        {isCollapsed && !mobileOpen && item.id === 'reception' && waitingCount > 0 && (
+                        {isRail && item.id === 'reception' && waitingCount > 0 && (
                           <span
                             aria-hidden="true"
                             className="absolute -end-1 -top-1 h-2 w-2 rounded-full border border-soft-surface bg-clinical-teal"
                           />
                         )}
                       </span>
-                      <span className={`min-w-0 flex-1 truncate whitespace-nowrap text-start transition-[opacity,width] duration-200 ${mobileOpen || !isCollapsed ? 'w-auto opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>
+                      <span className={`min-w-0 flex-1 truncate whitespace-nowrap text-start transition-[opacity,width] duration-200 ${isExpanded ? 'w-auto opacity-100' : 'w-0 overflow-hidden opacity-0'}`}>
                         {label}
                       </span>
                       {item.id === 'reception' && waitingCount > 0 && (
                         <span
-                          className={`nav-glass-panel font-mono-data ltr-isolate typo-label shrink-0 rounded-full border border-clinical-teal/25 bg-soft-sage px-2 py-0.5 font-semibold text-deep-teal ${mobileOpen || !isCollapsed ? 'inline-flex' : 'hidden'}`}
+                          className={`sidebar-wait-badge nav-glass-panel font-mono-data ltr-isolate typo-label shrink-0 rounded-full border border-clinical-teal/25 bg-soft-sage px-2 py-0.5 font-semibold text-deep-teal ${isExpanded ? 'inline-flex' : 'hidden'}`}
                         >
                           {waitingCount}
                         </span>
@@ -322,10 +342,10 @@ export function Sidebar({
         </nav>
 
         {/* Active Authenticated Staff Summary */}
-        <div className={`nav-glass-panel shrink-0 border-t border-sidebar-line bg-soft-surface/50 py-3 ${isExpanded ? 'px-4' : 'px-2'}`}>
+        <div className={`nav-glass-panel sidebar-profile shrink-0 border-t border-sidebar-line py-3 ${isExpanded ? 'px-4' : 'px-2'}`}>
           <div className={`flex min-w-0 items-center ${isExpanded ? 'gap-3' : 'justify-center'}`}>
             <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft-sage text-[11px] font-mono-data font-semibold text-deep-teal"
+              className="sidebar-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[11px] font-mono-data font-semibold text-deep-teal"
               title={translateUserRole(currentRole, locale)}
             >
               {currentUser?.initials ??
@@ -343,7 +363,7 @@ export function Sidebar({
                   } as Record<UserRole, string>
                 )[currentRole]}
             </span>
-            <div className={`min-w-0 overflow-hidden transition-[opacity,width] duration-200 ${mobileOpen || !isCollapsed ? 'w-auto opacity-100' : 'w-0 opacity-0'}`}>
+            <div className={`min-w-0 overflow-hidden transition-[opacity,width] duration-200 ${isExpanded ? 'w-auto opacity-100' : 'w-0 opacity-0'}`}>
               <p className="typo-label text-deep-text whitespace-nowrap truncate">
                 {currentUser?.displayName ?? translateUserRole(currentRole, locale)}
               </p>
@@ -352,6 +372,20 @@ export function Sidebar({
               </p>
             </div>
           </div>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label={tx('Logout', 'تسجيل الخروج')}
+              title={tx('Logout', 'تسجيل الخروج')}
+              className={`nav-glass-item mt-2 flex h-9 shrink-0 items-center rounded-control text-sidebar-muted hover:bg-soft-sage/80 hover:text-brand-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold ${
+                isExpanded ? 'w-full justify-start gap-2 px-3' : 'w-9 justify-center px-0'
+              }`}
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              {isExpanded && <span className="text-sm font-medium">{tx('Logout', 'تسجيل الخروج')}</span>}
+            </button>
+          )}
         </div>
       </aside>
     </>
