@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Runtime SQLite WAL / SHM files
+data/clinic-os.sqlite-wal
+data/clinic-os.sqlite-shm
+*.sqlite-wal
+*.sqlite-shm

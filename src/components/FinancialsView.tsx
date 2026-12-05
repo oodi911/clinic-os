@@ -686,56 +686,72 @@ export function FinancialsView({
         className="space-y-3"
       >
         <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <div className="min-w-0 rounded-xl border border-[#E4EAE6] bg-white p-4 sm:p-5 dark:border-[#36504A] dark:bg-[#213633]">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+          <div className="glass-surface relative overflow-hidden min-w-0 rounded-2xl p-4 sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#101D31] to-[#294F7F]"
+            />
+            <span className="typo-label text-[#52637A] dark:text-[#B8C4D5]">
               {i18nTx('Net Revenue (Active EGP)', 'صافي الإيرادات (ج.م)')}
             </span>
-            <div className="typo-kpi font-mono-data mt-1.5 text-[#202B2A] dark:text-[#F2F7F4]">
+            <div className="typo-kpi font-mono-data mt-1.5 text-[#101D31] dark:text-[#F4F6FA]">
               {formatCurrency(egpSummary.netRevenue, 'EGP', locale)}
             </div>
             <span className="typo-helper mt-2 inline-block text-[#176B67] dark:text-[#75C5B4]">
               {i18nTx('Refunds:', 'الاستردادات:')}{' '}
               <bdi dir="ltr" className="font-mono-data inline-block">
-                {formatCurrencyAmount(egpSummary.refundsTotal, 'EGP', locale)}
+                {formatCurrency(egpSummary.refundsTotal, 'EGP', locale)}
               </bdi>
             </span>
           </div>
 
-          <div className="min-w-0 rounded-xl border border-[#E4EAE6] bg-white p-4 sm:p-5 dark:border-[#36504A] dark:bg-[#213633]">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+          <div className="glass-surface relative overflow-hidden min-w-0 rounded-2xl p-4 sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#168C83] to-[#176B67]"
+            />
+            <span className="typo-label text-[#52637A] dark:text-[#B8C4D5]">
               {i18nTx("Today's Revenue (EGP)", 'إيرادات اليوم (ج.م)')}
             </span>
             <div className="typo-kpi font-mono-data mt-1.5 text-[#176B67] dark:text-[#75C5B4]">
-              {formatCurrencyAmount(egpSummary.dailyRevenue, 'EGP', locale)}
+              {formatCurrency(egpSummary.dailyRevenue, 'EGP', locale)}
             </div>
-            <span className="typo-helper mt-2 inline-block font-mono-data ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-helper mt-2 inline-block font-mono-data ltr-isolate text-[#52637A] dark:text-[#B8C4D5]">
               {TODAY_DATE}
             </span>
           </div>
 
-          <div className="min-w-0 rounded-xl border border-[#E4EAE6] bg-white p-4 sm:p-5 dark:border-[#36504A] dark:bg-[#213633]">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+          <div className="glass-surface relative overflow-hidden min-w-0 rounded-2xl p-4 sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#294F7F] to-[#4A78B0]"
+            />
+            <span className="typo-label text-[#52637A] dark:text-[#B8C4D5]">
               {i18nTx('Monthly Revenue (EGP)', 'الإيراد الشهري (ج.م)')}
             </span>
-            <div className="typo-kpi font-mono-data mt-1.5 text-[#202B2A] dark:text-[#F2F7F4]">
-              {formatCurrencyAmount(egpSummary.monthlyRevenue, 'EGP', locale)}
+            <div className="typo-kpi font-mono-data mt-1.5 text-[#101D31] dark:text-[#F4F6FA]">
+              {formatCurrency(egpSummary.monthlyRevenue, 'EGP', locale)}
             </div>
-            <span className="typo-helper mt-2 inline-block text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-helper mt-2 inline-block text-[#52637A] dark:text-[#B8C4D5]">
               {i18nTx('Discounts Granted:', 'إجمالي الخصومات:')}{' '}
               <span className="font-mono-data ltr-isolate">
-                {formatCurrencyAmount(egpSummary.totalDiscountsGranted, 'EGP', locale)}
+                {formatCurrency(egpSummary.totalDiscountsGranted, 'EGP', locale)}
               </span>
             </span>
           </div>
 
-          <div className="min-w-0 rounded-xl border border-[#E4EAE6] bg-white p-4 sm:p-5 dark:border-[#36504A] dark:bg-[#213633]">
-            <span className="typo-label text-[#64748B] dark:text-[#B3C3BD]">
+          <div className="glass-surface relative overflow-hidden min-w-0 rounded-2xl p-4 sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#D6B978] to-[#B89242]"
+            />
+            <span className="typo-label text-[#52637A] dark:text-[#B8C4D5]">
               {i18nTx('Outstanding Balances (EGP)', 'الأرصدة المستحقة (ج.م)')}
             </span>
-            <div className="typo-kpi font-mono-data mt-1.5 text-[#92400E] dark:text-[#FCD34D]">
-              {formatCurrencyAmount(egpSummary.outstandingBalance, 'EGP', locale)}
+            <div className="typo-kpi font-mono-data mt-1.5 text-[#8A6920] dark:text-[#E8CF96]">
+              {formatCurrency(egpSummary.outstandingBalance, 'EGP', locale)}
             </div>
-            <span className="typo-helper mt-2 inline-block text-[#64748B] dark:text-[#B3C3BD]">
+            <span className="typo-helper mt-2 inline-block text-[#52637A] dark:text-[#B8C4D5]">
               {i18nTx(
                 `${egpSummary.invoiceCount} EGP invoice(s)`,
                 `${egpSummary.invoiceCount} فواتير بالجنيه`
@@ -746,30 +762,30 @@ export function FinancialsView({
 
         {/* Legacy USD Segregated Bar */}
         {usdSummary.invoiceCount > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] px-4 py-3 dark:border-[#36504A] dark:bg-[#172927]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 px-4 py-3 dark:border-white/10 dark:bg-[#0E1B2F]/80">
             <div className="flex items-center gap-2">
-              <span className="typo-label rounded border border-[#CBD5E1] bg-white px-2 py-0.5 font-semibold text-[#475569] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#B3C3BD]">
+              <span className="typo-label rounded-md border border-[#DDE4EE] bg-white px-2 py-0.5 font-semibold text-[#52637A] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5]">
                 USD {i18nTx('Legacy Historical', 'سجلات تاريخية')}
               </span>
-              <span className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <span className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                 {i18nTx(
                   'Pre-existing USD records preserved separately without currency conversion:',
                   'يتم عرض السجلات التاريخية بالدولار بشكل منفصل دون خلط أو تحويل عملة:'
                 )}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-4 typo-label font-mono-data ltr-isolate text-[#202B2A] dark:text-[#F2F7F4]">
+            <div className="flex flex-wrap items-center gap-4 typo-label font-mono-data ltr-isolate text-[#101D31] dark:text-[#F4F6FA]">
               <span>
                 {i18nTx('Net Revenue:', 'صافي الإيراد:')}{' '}
-                <strong>{formatCurrencyAmount(usdSummary.netRevenue, 'USD', locale)}</strong>
+                <strong>{formatCurrency(usdSummary.netRevenue, 'USD', locale)}</strong>
               </span>
               <span>
                 {i18nTx('Daily:', 'اليومي:')}{' '}
-                {formatCurrencyAmount(usdSummary.dailyRevenue, 'USD', locale)}
+                {formatCurrency(usdSummary.dailyRevenue, 'USD', locale)}
               </span>
-              <span className="text-[#92400E] dark:text-[#FCD34D]">
+              <span className="text-[#8A6920] dark:text-[#E8CF96]">
                 {i18nTx('Outstanding:', 'المستحق:')}{' '}
-                {formatCurrencyAmount(usdSummary.outstandingBalance, 'USD', locale)}
+                {formatCurrency(usdSummary.outstandingBalance, 'USD', locale)}
               </span>
             </div>
           </div>
@@ -777,9 +793,9 @@ export function FinancialsView({
       </section>
 
       {/* Main Financial Workspace */}
-      <section className="min-w-0 rounded-xl border border-[#E4EAE6] bg-white dark:border-[#36504A] dark:bg-[#213633]">
-        <div className="flex flex-col gap-3 border-b border-[#E4EAE6] p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#36504A]">
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-1 dark:border-[#36504A] dark:bg-[#172927]">
+      <section className="glass-surface min-w-0 rounded-2xl overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-[#DDE4EE] p-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#DDE4EE] bg-[#F4F6FA] p-1 dark:border-white/10 dark:bg-[#0D1A2D]">
             {(
               [
                 { id: 'invoices', label: i18nTx('Invoices & Payments', 'الفواتير والمدفوعات') },
@@ -792,10 +808,10 @@ export function FinancialsView({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`typo-btn typo-label rounded-md px-3 py-2 sm:py-1.5 whitespace-nowrap transition-colors ${
+                className={`typo-btn typo-label rounded-lg px-3 py-2 sm:py-1.5 whitespace-nowrap transition-colors ${
                   activeTab === tab.id
-                    ? 'bg-white text-[#202B2A] shadow-xs dark:bg-[#29423D] dark:text-[#F2F7F4]'
-                    : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD]'
+                    ? 'bg-[#101D31] text-white shadow-xs dark:bg-[#294F7F] dark:text-white'
+                    : 'text-[#52637A] hover:text-[#101D31] dark:text-[#B8C4D5] dark:hover:text-white'
                 }`}
               >
                 {tab.label}
@@ -808,7 +824,7 @@ export function FinancialsView({
               type="button"
               data-testid="new-package-invoice-btn"
               onClick={() => setNewInvoiceOpen(true)}
-              className="typo-btn typo-control inline-flex h-11 sm:h-10 items-center gap-1.5 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] whitespace-nowrap shrink-0"
+              className="typo-btn typo-control inline-flex h-11 sm:h-10 items-center gap-1.5 rounded-lg bg-[#101D31] px-4 text-white shadow-xs transition-colors hover:bg-[#1B2F4D] whitespace-nowrap shrink-0 dark:bg-[#294F7F] dark:hover:bg-[#35629B]"
             >
               <Plus className="h-4 w-4" />
               <span>{i18nTx('New Package Invoice', 'فاتورة باقة جديدة')}</span>
@@ -821,7 +837,7 @@ export function FinancialsView({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-start">
               <thead>
-                <tr className="typo-label border-b border-[#E4EAE6] bg-[#F7F9F7]/70 text-[#64748B] dark:border-[#36504A] dark:bg-[#172927]/60 dark:text-[#B3C3BD]">
+                <tr className="typo-label border-b border-[#DDE4EE] bg-[#F8F7F4]/90 text-[#52637A] dark:border-white/10 dark:bg-[#0D1A2D]/70 dark:text-[#B8C4D5]">
                   <th className="py-3 ps-5 pe-3 text-start font-medium">{i18nTx('Invoice', 'الفاتورة')}</th>
                   <th className="py-3 px-3 text-start font-medium">{i18nTx('Patient', 'المريض')}</th>
                   <th className="py-3 px-3 text-start font-medium">{i18nTx('Package / Service', 'الباقة / الخدمة')}</th>
@@ -832,7 +848,7 @@ export function FinancialsView({
                   <th className="py-3 ps-3 pe-5 text-end font-medium">{i18nTx('Actions', 'الإجراءات')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4EAE6] dark:divide-[#36504A]">
+              <tbody className="divide-y divide-[#E6ECF4] dark:divide-white/8">
                 {invoices.map((inv) => {
                   const pat = patientsById[inv.patientId];
                   const invCurr: CurrencyCode = inv.currency ?? 'USD';
@@ -840,70 +856,70 @@ export function FinancialsView({
                   return (
                     <tr
                       key={inv.id}
-                      className="typo-body hover:bg-[#F7F9F7] dark:hover:bg-[#29423D]/50"
+                      className="typo-body transition-colors hover:bg-[#F4F7FB]/80 dark:hover:bg-[#162740]/50"
                     >
-                      <td className="py-3.5 ps-5 pe-3 font-mono-data font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+                      <td className="py-3.5 ps-5 pe-3 font-mono-data font-medium text-[#101D31] dark:text-[#F4F6FA]">
                         <div className="flex items-center gap-1.5">
                           <span className="ltr-isolate">{inv.invoiceNumber}</span>
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
                               invCurr === 'EGP'
-                                ? 'bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                                : 'bg-[#F1F5F9] text-[#475569] dark:bg-[#243336] dark:text-[#B3C3BD]'
+                                ? 'border-[#168C83]/30 bg-[#E9F5F2] text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]'
+                                : 'border-[#DDE4EE] bg-[#F4F6FA] text-[#52637A] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5]'
                             }`}
                           >
                             {invCurr === 'USD' ? 'USD Legacy' : 'EGP'}
                           </span>
                         </div>
-                        <div className="typo-helper ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+                        <div className="typo-helper ltr-isolate text-[#52637A] dark:text-[#B8C4D5]">
                           {inv.issuedDate}
                         </div>
                       </td>
                       <td className="py-3.5 px-3">
-                        <div className="font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+                        <div className="font-medium text-[#101D31] dark:text-[#F4F6FA]">
                           {pat?.name ?? i18nTx('Patient', 'مريض')}
                         </div>
-                        <div className="typo-helper font-mono-data ltr-isolate inline-block text-[#64748B] dark:text-[#B3C3BD]">
+                        <div className="typo-helper font-mono-data ltr-isolate inline-block text-[#52637A] dark:text-[#B8C4D5]">
                           {pat?.patientCode}
                         </div>
                       </td>
-                      <td className="py-3.5 px-3 text-[#202B2A] dark:text-[#F2F7F4]">
+                      <td className="py-3.5 px-3 text-[#101D31] dark:text-[#F4F6FA]">
                         <div>{translatePackageName(inv.description, locale)}</div>
                         {toCents(inv.discountAmount ?? 0) > 0 && (
-                          <div className="typo-helper text-[#92400E] dark:text-[#FCD34D]">
+                          <div className="typo-helper text-[#8A6920] dark:text-[#E8CF96]">
                             {i18nTx('Discount:', 'خصم:')}{' '}
                             <span className="font-mono-data ltr-isolate">
-                              -{formatCurrencyAmount(inv.discountAmount ?? 0, invCurr, locale)}
+                              -{formatCurrency(inv.discountAmount ?? 0, invCurr, locale)}
                             </span>
                             {inv.discountReason ? ` (${inv.discountReason})` : ''}
                           </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-3 text-end font-mono-data text-[#202B2A] dark:text-[#F2F7F4]">
+                      <td className="py-3.5 px-3 text-end font-mono-data text-[#101D31] dark:text-[#F4F6FA]">
                         <span className="ltr-isolate">
-                          {formatCurrencyAmount(inv.totalAmount, invCurr, locale)}
+                          {formatCurrency(inv.totalAmount, invCurr, locale)}
                         </span>
                       </td>
                       <td className="py-3.5 px-3 text-end font-mono-data text-[#176B67] dark:text-[#75C5B4]">
                         <span className="ltr-isolate">
-                          {formatCurrencyAmount(inv.paidAmount, invCurr, locale)}
+                          {formatCurrency(inv.paidAmount, invCurr, locale)}
                         </span>
                       </td>
-                      <td className="py-3.5 px-3 text-end font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                      <td className="py-3.5 px-3 text-end font-mono-data font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                         <span className="ltr-isolate">
-                          {formatCurrencyAmount(balance, invCurr, locale)}
+                          {formatCurrency(balance, invCurr, locale)}
                         </span>
                       </td>
                       <td className="py-3.5 px-3">
                         <span
-                          className={`typo-label inline-flex rounded border px-2 py-0.5 font-semibold ${
+                          className={`typo-label inline-flex rounded-md border px-2 py-0.5 font-semibold ${
                             inv.status === 'Paid'
-                              ? 'bg-[#E8F0E8] border-[#A8BDA8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
+                              ? 'border-[#168C83]/30 bg-[#E9F5F2] text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]'
                               : inv.status === 'Partial'
-                                ? 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]'
+                                ? 'border-[#D6B978]/50 bg-[#FDF8EC] text-[#8A6920] dark:border-[#D6B978]/35 dark:bg-[#D6B978]/15 dark:text-[#E8CF96]'
                                 : inv.status === 'Refunded'
-                                  ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#475569] dark:bg-[#243336] dark:text-[#94A3B8]'
-                                  : 'bg-[#FEF2F2] border-[#F87171] text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]'
+                                  ? 'border-[#DDE4EE] bg-[#F4F6FA] text-[#52637A] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5]'
+                                  : 'border-[#F87171]/50 bg-[#FEF2F2] text-[#991B1B] dark:border-[#F87171]/35 dark:bg-[#3B1C1D]/80 dark:text-[#FCA5A5]'
                           }`}
                         >
                           {translateInvoiceStatus(inv.status, locale)}
@@ -915,9 +931,9 @@ export function FinancialsView({
                             <button
                               type="button"
                               onClick={() => openDiscountModal(inv)}
-                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-[#E4EAE6] px-2.5 text-[#202B2A] hover:border-[#168C83] dark:border-[#36504A] dark:text-[#F2F7F4]"
+                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-[#DDE4EE] bg-white px-2.5 text-[#101D31] transition-colors hover:border-[#294F7F] hover:bg-[#F1F5FA] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
                             >
-                              <Percent className="h-3.5 w-3.5 text-[#168C83]" />
+                              <Percent className="h-3.5 w-3.5 text-[#294F7F] dark:text-[#93B8E8]" />
                               <span>{i18nTx('Discount', 'خصم')}</span>
                             </button>
                           )}
@@ -926,7 +942,7 @@ export function FinancialsView({
                               type="button"
                               data-testid={`collect-btn-${inv.id}`}
                               onClick={() => openPaymentModal(inv)}
-                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg bg-[#168C83] px-2.5 text-white hover:bg-[#176B67]"
+                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg bg-[#168C83] px-2.5 text-white shadow-xs transition-colors hover:bg-[#176B67]"
                             >
                               <CreditCard className="h-3.5 w-3.5" />
                               <span>{i18nTx('Collect', 'تحصيل')}</span>
@@ -937,7 +953,7 @@ export function FinancialsView({
                               type="button"
                               data-testid={`refund-btn-${inv.id}`}
                               onClick={() => openRefundModal(inv)}
-                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-[#E4EAE6] px-2.5 text-[#64748B] hover:text-[#991B1B] dark:border-[#36504A] dark:text-[#B3C3BD]"
+                              className="typo-btn typo-label inline-flex h-9 items-center gap-1 rounded-lg border border-[#DDE4EE] bg-white px-2.5 text-[#52637A] transition-colors hover:border-[#F87171]/60 hover:bg-[#FEF2F2] hover:text-[#991B1B] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#3B1C1D]/60 dark:hover:text-[#FCA5A5]"
                             >
                               <RotateCcw className="h-3 w-3" />
                               <span>{i18nTx('Refund', 'استرداد')}</span>
@@ -958,7 +974,7 @@ export function FinancialsView({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-start">
               <thead>
-                <tr className="typo-label border-b border-[#E4EAE6] bg-[#F7F9F7]/70 text-[#64748B] dark:border-[#36504A] dark:bg-[#172927]/60 dark:text-[#B3C3BD]">
+                <tr className="typo-label border-b border-[#DDE4EE] bg-[#F8F7F4]/90 text-[#52637A] dark:border-white/10 dark:bg-[#0D1A2D]/70 dark:text-[#B8C4D5]">
                   <th className="py-3 ps-5 pe-3 text-start font-medium">{i18nTx('Receipt #', 'رقم الإيصال')}</th>
                   <th className="py-3 px-3 text-start font-medium">{i18nTx('Date / Time', 'التاريخ / الوقت')}</th>
                   <th className="py-3 px-3 text-start font-medium">{i18nTx('Patient', 'المريض')}</th>
@@ -969,7 +985,7 @@ export function FinancialsView({
                   <th className="py-3 ps-3 pe-5 text-end font-medium">{i18nTx('Receipt', 'الإيصال')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4EAE6] dark:divide-[#36504A]">
+              <tbody className="divide-y divide-[#E6ECF4] dark:divide-white/8">
                 {transactions.map((txItem) => {
                   const pat = patientsById[txItem.patientId];
                   const txCurr: CurrencyCode = txItem.currency ?? 'USD';
@@ -977,43 +993,46 @@ export function FinancialsView({
                     ? attachmentsById[txItem.refundProofAttachmentId]
                     : undefined;
                   return (
-                    <tr key={txItem.id} className="typo-body">
-                      <td className="py-3 ps-5 pe-3 font-mono-data font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                    <tr
+                      key={txItem.id}
+                      className="typo-body transition-colors hover:bg-[#F4F7FB]/80 dark:hover:bg-[#162740]/50"
+                    >
+                      <td className="py-3 ps-5 pe-3 font-mono-data font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                         <div className="flex items-center gap-1.5">
                           <span className="ltr-isolate">{txItem.receiptNumber}</span>
                           {(txItem.reprintCount ?? 0) > 0 && (
-                            <span className="rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-semibold text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]">
+                            <span className="rounded-md border border-[#D6B978]/50 bg-[#FDF8EC] px-1.5 py-0.5 text-[10px] font-semibold text-[#8A6920] dark:border-[#D6B978]/35 dark:bg-[#D6B978]/15 dark:text-[#E8CF96]">
                               {i18nTx(`Reprint #${txItem.reprintCount}`, `إعادة طباعة #${txItem.reprintCount}`)}
                             </span>
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-3 font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                      <td className="py-3 px-3 font-mono-data text-[#52637A] dark:text-[#B8C4D5]">
                         <span className="ltr-isolate">
                           {txItem.date} · {txItem.timestamp}
                         </span>
                       </td>
-                      <td className="py-3 px-3 font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+                      <td className="py-3 px-3 font-medium text-[#101D31] dark:text-[#F4F6FA]">
                         {pat?.name ?? i18nTx('Patient', 'مريض')}
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`typo-label rounded px-2 py-0.5 font-semibold border ${
+                          className={`typo-label rounded-md px-2 py-0.5 font-semibold border ${
                             txItem.type === 'Payment'
-                              ? 'bg-[#E8F0E8] border-[#A8BDA8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                              : 'bg-[#FEF2F2] border-[#F87171] text-[#991B1B] dark:bg-[#3B1C1D] dark:text-[#FCA5A5]'
+                              ? 'border-[#168C83]/30 bg-[#E9F5F2] text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]'
+                              : 'border-[#F87171]/50 bg-[#FEF2F2] text-[#991B1B] dark:border-[#F87171]/35 dark:bg-[#3B1C1D]/80 dark:text-[#FCA5A5]'
                           }`}
                         >
                           {translateTxType(txItem.type, locale)}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-[#202B2A] dark:text-[#F2F7F4]">
+                      <td className="py-3 px-3 text-[#101D31] dark:text-[#F4F6FA]">
                         {txItem.type === 'Refund' && txItem.refundChannel === 'InstaPay' ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-[#E0F2FE] px-2 py-0.5 text-xs font-semibold text-[#0369A1] dark:bg-[#152E3D] dark:text-[#38BDF8]">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-[#294F7F]/25 bg-[#F1F5FA] px-2 py-0.5 text-xs font-semibold text-[#294F7F] dark:border-[#294F7F]/40 dark:bg-[#294F7F]/25 dark:text-[#C5D8F2]">
                             InstaPay
                           </span>
                         ) : txItem.type === 'Refund' && txItem.refundChannel === 'Cash' ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-[#FEF3C7] px-2 py-0.5 text-xs font-semibold text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-[#D6B978]/50 bg-[#FDF8EC] px-2 py-0.5 text-xs font-semibold text-[#8A6920] dark:border-[#D6B978]/35 dark:bg-[#D6B978]/15 dark:text-[#E8CF96]">
                             {i18nTx('Cash (Drawer)', 'نقدي (العهدة)')}
                           </span>
                         ) : txItem.allocations && txItem.allocations.length > 1 ? (
@@ -1021,7 +1040,7 @@ export function FinancialsView({
                             {txItem.allocations
                               .map(
                                 (a) =>
-                                  `${locale === 'ar' ? a.methodNameAr : a.methodNameEn}: ${formatCurrencyAmount(a.amount, txCurr, locale)}`
+                                  `${locale === 'ar' ? a.methodNameAr : a.methodNameEn}: ${formatCurrency(a.amount, txCurr, locale)}`
                               )
                               .join(' + ')}
                           </span>
@@ -1038,16 +1057,16 @@ export function FinancialsView({
                       >
                         <span className="ltr-isolate">
                           {txItem.type === 'Refund' ? '-' : '+'}
-                          {formatCurrencyAmount(txItem.amount, txCurr, locale)}
+                          {formatCurrency(txItem.amount, txCurr, locale)}
                         </span>
                       </td>
-                      <td dir="auto" className="typo-helper py-3 px-3 text-[#64748B] dark:text-[#B3C3BD]">
+                      <td dir="auto" className="typo-helper py-3 px-3 text-[#52637A] dark:text-[#B8C4D5]">
                         <span>{txItem.notes}</span>
                         {attachedProof?.dataUrl && (
                           <button
                             type="button"
                             onClick={() => setProofPreviewModal(attachedProof)}
-                            className="ms-2 inline-flex items-center gap-1 rounded border border-[#168C83]/40 bg-[#E6F4F2] px-1.5 py-0.5 text-[11px] font-medium text-[#176B67] hover:bg-[#D1EBE7] dark:bg-[#168C83]/20 dark:text-[#75C5B4]"
+                            className="ms-2 inline-flex items-center gap-1 rounded-md border border-[#294F7F]/30 bg-[#F1F5FA] px-1.5 py-0.5 text-[11px] font-medium text-[#294F7F] transition-colors hover:bg-[#E4EDF8] dark:border-[#294F7F]/40 dark:bg-[#294F7F]/25 dark:text-[#C5D8F2]"
                           >
                             {i18nTx('View Proof', 'عرض الإثبات')}
                           </button>
@@ -1057,7 +1076,7 @@ export function FinancialsView({
                         <button
                           type="button"
                           onClick={() => onPrintReceipt(txItem)}
-                          className="typo-btn inline-flex h-8 items-center gap-1 rounded border border-[#E4EAE6] px-2 text-xs text-[#168C83] hover:border-[#168C83] dark:border-[#36504A] dark:text-[#75C5B4]"
+                          className="typo-btn inline-flex h-8 items-center gap-1 rounded-lg border border-[#DDE4EE] bg-white px-2 text-xs text-[#294F7F] transition-colors hover:border-[#294F7F] hover:bg-[#F1F5FA] dark:border-white/12 dark:bg-[#132238] dark:text-[#C5D8F2] dark:hover:bg-[#1A2D49]"
                         >
                           <Printer className="h-3 w-3" />
                           <span>{i18nTx('Print 80mm', 'طباعة')}</span>
@@ -1079,42 +1098,42 @@ export function FinancialsView({
               return (
                 <div
                   key={pkg.id}
-                  className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 flex flex-col justify-between gap-3 dark:border-[#36504A] dark:bg-[#172927]"
+                  className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 flex flex-col justify-between gap-3 dark:border-white/10 dark:bg-[#0E1B2F]/80"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-1">
-                        <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                        <h3 className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]">
                           {translatePackageName(pkg.name, locale)}
                         </h3>
                         <span
-                          className={`typo-label inline-block rounded border px-1.5 py-0.5 font-mono-data font-semibold ${
+                          className={`typo-label inline-block rounded-md border px-1.5 py-0.5 font-mono-data font-semibold ${
                             pkgCurr === 'EGP'
-                              ? 'border-[#A8BDA8] bg-[#E8F0E8] text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                              : 'border-[#CBD5E1] bg-white text-[#64748B] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#B3C3BD]'
+                              ? 'border-[#168C83]/30 bg-[#E9F5F2] text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]'
+                              : 'border-[#DDE4EE] bg-white text-[#52637A] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5]'
                           }`}
                         >
                           {pkgCurr === 'USD' ? 'USD Legacy' : 'EGP Active'}
                         </span>
                       </div>
                       <span className="typo-section-title font-mono-data ltr-isolate text-[#168C83] dark:text-[#75C5B4] shrink-0">
-                        {formatCurrencyAmount(pkg.price, pkgCurr, locale)}
+                        {formatCurrency(pkg.price, pkgCurr, locale)}
                       </span>
                     </div>
-                    <p className="typo-helper mt-2 text-[#64748B] dark:text-[#B3C3BD]">
+                    <p className="typo-helper mt-2 text-[#52637A] dark:text-[#B8C4D5]">
                       {translatePackageDesc(pkg.description, locale)}
                     </p>
                   </div>
-                  <div className="typo-label flex items-center justify-between border-t border-[#E4EAE6] pt-2.5 dark:border-[#36504A]">
-                    <span className="font-mono-data text-[#202B2A] dark:text-[#F2F7F4]">
+                  <div className="typo-label flex items-center justify-between border-t border-[#DDE4EE] pt-2.5 dark:border-white/10">
+                    <span className="font-mono-data text-[#101D31] dark:text-[#F4F6FA]">
                       {i18nTx(
                         `${pkg.sessionsIncluded} sessions included`,
                         `تشمل ${pkg.sessionsIncluded} جلسات`
                       )}
                     </span>
-                    <span className="font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                    <span className="font-mono-data text-[#52637A] dark:text-[#B8C4D5]">
                       <span className="ltr-isolate">
-                        {formatCurrencyAmount(pkg.price / pkg.sessionsIncluded, pkgCurr, locale)}
+                        {formatCurrency(pkg.price / pkg.sessionsIncluded, pkgCurr, locale)}
                       </span>{' '}
                       {i18nTx('/ session', '/ للجلسة')}
                     </span>
@@ -1131,81 +1150,81 @@ export function FinancialsView({
             {([egpSummary, usdSummary] as const).map((bucket) => (
               <div key={bucket.currency} className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+                  <h3 className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]">
                     {bucket.currency === 'EGP'
                       ? i18nTx('Active Operations Report — EGP (ج.م)', 'تقرير العمليات النشطة — جنيه مصري (ج.م)')
                       : i18nTx('Legacy Historical Report — USD ($)', 'التقرير التاريخي المنفصل — دولار أمريكي ($)')}
                   </h3>
-                  <span className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                  <span className="typo-helper font-mono-data text-[#52637A] dark:text-[#B8C4D5]">
                     {i18nTx(`${bucket.invoiceCount} invoice(s)`, `${bucket.invoiceCount} فاتورة`)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-5 space-y-3 dark:border-[#36504A] dark:bg-[#172927]">
-                    <h4 className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                  <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-5 space-y-3 dark:border-white/10 dark:bg-[#0E1B2F]/80">
+                    <h4 className="typo-body font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                       {i18nTx('Net Collections by Payment Method', 'صافي التحصيل حسب طريقة الدفع')}
                     </h4>
                     <div className="space-y-2">
                       {Object.entries(bucket.byMethod).map(([method, val]) => (
                         <div
                           key={method}
-                          className="typo-body flex items-center justify-between border-b border-[#E4EAE6] pb-1.5 last:border-0 dark:border-[#36504A]"
+                          className="typo-body flex items-center justify-between border-b border-[#E6ECF4] pb-1.5 last:border-0 dark:border-white/8"
                         >
-                          <span className="font-medium text-[#202B2A] dark:text-[#F2F7F4]">
+                          <span className="font-medium text-[#101D31] dark:text-[#F4F6FA]">
                             {translatePaymentMethod(method, locale)}
                           </span>
-                          <span className="font-mono-data ltr-isolate font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
-                            {formatCurrencyAmount(val, bucket.currency, locale)}
+                          <span className="font-mono-data ltr-isolate font-semibold text-[#101D31] dark:text-[#F4F6FA]">
+                            {formatCurrency(val, bucket.currency, locale)}
                           </span>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-5 space-y-3 dark:border-[#36504A] dark:bg-[#172927]">
-                    <h4 className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                  <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-5 space-y-3 dark:border-white/10 dark:bg-[#0E1B2F]/80">
+                    <h4 className="typo-body font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                       {i18nTx('Daily & Monthly Closing Summary', 'ملخص الإقفال اليومي والشهري')}
                     </h4>
                     <div className="typo-body space-y-2">
-                      <div className="flex items-center justify-between border-b border-[#E4EAE6] pb-1.5 dark:border-[#36504A]">
-                        <span className="text-[#64748B] dark:text-[#B3C3BD]">
+                      <div className="flex items-center justify-between border-b border-[#E6ECF4] pb-1.5 dark:border-white/8">
+                        <span className="text-[#52637A] dark:text-[#B8C4D5]">
                           {i18nTx('Daily Net Collections', 'صافي التحصيل اليومي')}
                         </span>
                         <span className="font-mono-data ltr-isolate font-semibold text-[#176B67] dark:text-[#75C5B4]">
-                          {formatCurrencyAmount(bucket.dailyRevenue, bucket.currency, locale)}
+                          {formatCurrency(bucket.dailyRevenue, bucket.currency, locale)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between border-b border-[#E4EAE6] pb-1.5 dark:border-[#36504A]">
-                        <span className="text-[#64748B] dark:text-[#B3C3BD]">
+                      <div className="flex items-center justify-between border-b border-[#E6ECF4] pb-1.5 dark:border-white/8">
+                        <span className="text-[#52637A] dark:text-[#B8C4D5]">
                           {i18nTx('Monthly Net Collections', 'صافي التحصيل الشهري')}
                         </span>
-                        <span className="font-mono-data ltr-isolate font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
-                          {formatCurrencyAmount(bucket.monthlyRevenue, bucket.currency, locale)}
+                        <span className="font-mono-data ltr-isolate font-semibold text-[#101D31] dark:text-[#F4F6FA]">
+                          {formatCurrency(bucket.monthlyRevenue, bucket.currency, locale)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between border-b border-[#E4EAE6] pb-1.5 dark:border-[#36504A]">
-                        <span className="text-[#64748B] dark:text-[#B3C3BD]">
+                      <div className="flex items-center justify-between border-b border-[#E6ECF4] pb-1.5 dark:border-white/8">
+                        <span className="text-[#52637A] dark:text-[#B8C4D5]">
                           {i18nTx('Cash Refunds (Drawer)', 'استردادات نقدية')}
                         </span>
                         <span className="font-mono-data ltr-isolate font-semibold text-[#991B1B] dark:text-[#FCA5A5]">
-                          {formatCurrencyAmount(bucket.cashRefundsTotal, bucket.currency, locale)}
+                          {formatCurrency(bucket.cashRefundsTotal, bucket.currency, locale)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between border-b border-[#E4EAE6] pb-1.5 dark:border-[#36504A]">
-                        <span className="text-[#64748B] dark:text-[#B3C3BD]">
+                      <div className="flex items-center justify-between border-b border-[#E6ECF4] pb-1.5 dark:border-white/8">
+                        <span className="text-[#52637A] dark:text-[#B8C4D5]">
                           {i18nTx('Discounts Granted', 'الخصومات الممنوحة')}
                         </span>
-                        <span className="font-mono-data ltr-isolate font-semibold text-[#92400E] dark:text-[#FCD34D]">
-                          {formatCurrencyAmount(bucket.totalDiscountsGranted, bucket.currency, locale)}
+                        <span className="font-mono-data ltr-isolate font-semibold text-[#8A6920] dark:text-[#E8CF96]">
+                          {formatCurrency(bucket.totalDiscountsGranted, bucket.currency, locale)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[#64748B] dark:text-[#B3C3BD]">
+                        <span className="text-[#52637A] dark:text-[#B8C4D5]">
                           {i18nTx('Accounts Receivable', 'الذمم المدينة المستحقة')}
                         </span>
-                        <span className="font-mono-data ltr-isolate font-semibold text-[#92400E] dark:text-[#FCD34D]">
-                          {formatCurrencyAmount(bucket.outstandingBalance, bucket.currency, locale)}
+                        <span className="font-mono-data ltr-isolate font-semibold text-[#8A6920] dark:text-[#E8CF96]">
+                          {formatCurrency(bucket.outstandingBalance, bucket.currency, locale)}
                         </span>
                       </div>
                     </div>
@@ -1220,16 +1239,16 @@ export function FinancialsView({
       {/* Multi-Method Split Payment Modal */}
       {paymentTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/40 p-4 backdrop-blur-[8px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1524]/60 p-4 backdrop-blur-md overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="pay-modal-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#183B3A]/15 bg-white shadow-[0_20px_25px_-5px_rgba(24,59,58,0.12)] dark:border-[#36504A] dark:bg-[#29423D] max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] px-6 py-4 dark:border-[#36504A]">
+          <div className="w-full max-w-lg rounded-2xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl shadow-2xl dark:border-white/14 dark:bg-[#122036]/96 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#DDE4EE] px-6 py-4 dark:border-white/10">
               <h2
                 id="pay-modal-title"
-                className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]"
+                className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]"
               >
                 {i18nTx('Collect Split Payment', 'تحصيل دفعة (أو دفع مقسم)')} ·{' '}
                 <span className="font-mono-data ltr-isolate">
@@ -1240,21 +1259,21 @@ export function FinancialsView({
                 type="button"
                 onClick={() => setPaymentTarget(null)}
                 aria-label={i18nTx('Close payment modal', 'إغلاق نافذة الدفع')}
-                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#64748B] dark:border-[#36504A]"
+                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#52637A] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <form onSubmit={(e) => void handlePaymentSubmit(e)} className="p-6 space-y-4">
-              <div className="typo-helper rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3 dark:border-[#36504A] dark:bg-[#213633]">
-                <p className="typo-body font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+              <div className="typo-helper rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-3 dark:border-white/10 dark:bg-[#0E1B2F]/80">
+                <p className="typo-body font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                   {patientsById[paymentTarget.patientId]?.name}
                 </p>
-                <p className="mt-0.5 text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="mt-0.5 text-[#52637A] dark:text-[#B8C4D5]">
                   {i18nTx('Remaining Balance:', 'الرصيد المتبقي:')}{' '}
                   <span className="font-mono-data ltr-isolate font-semibold">
-                    {formatCurrencyAmount(
+                    {formatCurrency(
                       subtractCurrency(paymentTarget.totalAmount, paymentTarget.paidAmount),
                       paymentCurrency,
                       locale
@@ -1264,7 +1283,7 @@ export function FinancialsView({
               </div>
 
               {toCents(liveCashPortion) > 0 && !activePaymentDrawer && (
-                <div className="flex flex-col gap-2 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] p-3 text-[#92400E] sm:flex-row sm:items-center sm:justify-between dark:border-[#FCD34D]/40 dark:bg-[#382A13] dark:text-[#FCD34D]">
+                <div className="flex flex-col gap-2 rounded-xl border border-[#D6B978]/50 bg-[#FDF8EC] p-3 text-[#8A6920] sm:flex-row sm:items-center sm:justify-between dark:border-[#D6B978]/35 dark:bg-[#D6B978]/15 dark:text-[#E8CF96]">
                   <span className="typo-helper">
                     {i18nTx(
                       `Open a ${paymentCurrency} Cash Custody drawer before accepting Cash.`,
@@ -1275,7 +1294,7 @@ export function FinancialsView({
                     <button
                       type="button"
                       onClick={() => void onOpenCustodyDrawer(0, paymentCurrency)}
-                      className="typo-btn h-8 rounded-lg bg-[#168C83] px-3 typo-label text-white shrink-0"
+                      className="typo-btn h-8 rounded-lg bg-[#101D31] px-3 typo-label text-white shadow-xs transition-colors hover:bg-[#1B2F4D] shrink-0 dark:bg-[#294F7F] dark:hover:bg-[#35629B]"
                     >
                       {i18nTx(`Open ${paymentCurrency} Drawer`, `فتح درج ${paymentCurrency}`)}
                     </button>
@@ -1286,7 +1305,7 @@ export function FinancialsView({
               {(submitError || payErrors.total || payErrors.custody) && (
                 <div
                   role="alert"
-                  className="flex items-center gap-2 rounded-lg border border-[#F87171] bg-[#FEF2F2] px-3 py-2 typo-helper text-[#991B1B] dark:border-[#F87171]/40 dark:bg-[#3B1C1D] dark:text-[#FCA5A5]"
+                  className="flex items-center gap-2 rounded-xl border border-[#F87171]/50 bg-[#FEF2F2] px-3 py-2 typo-helper text-[#991B1B] dark:border-[#F87171]/35 dark:bg-[#3B1C1D]/80 dark:text-[#FCA5A5]"
                 >
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   <span>{submitError || payErrors.total || payErrors.custody}</span>
@@ -1297,7 +1316,7 @@ export function FinancialsView({
                 {splitRows.map((row, idx) => (
                   <div key={row.rowKey} className="grid grid-cols-12 gap-2 items-end">
                     <div className="col-span-6">
-                      <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                      <label className="typo-label block text-[#101D31] dark:text-[#F4F6FA]">
                         {i18nTx(`Method #${idx + 1}`, `الوسيلة #${idx + 1}`)}
                       </label>
                       <select
@@ -1311,7 +1330,7 @@ export function FinancialsView({
                             )
                           )
                         }
-                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                       >
                         {activeMethods.map((m) => (
                           <option key={m.id} value={m.code}>
@@ -1321,7 +1340,7 @@ export function FinancialsView({
                       </select>
                     </div>
                     <div className="col-span-4">
-                      <label className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                      <label className="typo-label block text-[#101D31] dark:text-[#F4F6FA]">
                         {i18nTx(`Amount (${paymentCurrency})`, `المبلغ`)}
                       </label>
                       <input
@@ -1336,7 +1355,7 @@ export function FinancialsView({
                           );
                           setPayErrors({});
                         }}
-                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data dark:border-[#36504A] dark:bg-[#213633]"
+                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                       />
                     </div>
                     <div className="col-span-2 flex justify-end">
@@ -1344,7 +1363,7 @@ export function FinancialsView({
                         <button
                           type="button"
                           onClick={() => removeSplitRow(row.rowKey)}
-                          className="typo-btn inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#991B1B] dark:border-[#36504A] dark:text-[#FCA5A5]"
+                          className="typo-btn inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#991B1B] transition-colors hover:bg-[#FEF2F2] dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#FCA5A5]"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -1357,7 +1376,7 @@ export function FinancialsView({
                   <button
                     type="button"
                     onClick={addSplitRow}
-                    className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-[#168C83] px-2.5 text-[#168C83] dark:text-[#75C5B4]"
+                    className="typo-btn typo-label inline-flex h-8 items-center gap-1 rounded-lg border border-[#294F7F]/35 bg-[#F1F5FA] px-2.5 text-[#294F7F] transition-colors hover:bg-[#E4EDF8] dark:border-[#294F7F]/45 dark:bg-[#294F7F]/20 dark:text-[#C5D8F2]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>{i18nTx('Add Split Method', 'إضافة وسيلة أخرى')}</span>
@@ -1365,7 +1384,7 @@ export function FinancialsView({
                   <span className="typo-helper font-mono-data text-[#176B67] dark:text-[#75C5B4]">
                     {i18nTx('Cash Drawer +:', 'للعهدة النقدية:')}{' '}
                     <strong className="ltr-isolate">
-                      {formatCurrencyAmount(liveCashPortion, paymentCurrency, locale)}
+                      {formatCurrency(liveCashPortion, paymentCurrency, locale)}
                     </strong>
                   </span>
                 </div>
@@ -1374,7 +1393,7 @@ export function FinancialsView({
               <div>
                 <label
                   htmlFor="pay-notes"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-[#101D31] dark:text-[#F4F6FA]"
                 >
                   {i18nTx('Receipt Notes', 'ملاحظات الإيصال')}
                 </label>
@@ -1387,22 +1406,22 @@ export function FinancialsView({
                     'Installment or full settlement',
                     'دفعة جزئية أو سداد كامل'
                   )}
-                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E4EAE6] dark:border-[#36504A]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#DDE4EE] dark:border-white/10">
                 <button
                   type="button"
                   onClick={() => setPaymentTarget(null)}
-                  className="typo-btn typo-control h-10 rounded-lg border border-[#E4EAE6] px-4 text-[#202B2A] dark:border-[#36504A] dark:text-[#F2F7F4]"
+                  className="typo-btn typo-control h-10 rounded-lg border border-[#DDE4EE] bg-white px-4 text-[#101D31] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
                 >
                   {i18nTx('Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="typo-btn typo-control h-10 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67] disabled:opacity-50"
+                  className="typo-btn typo-control h-10 rounded-lg bg-[#168C83] px-4 text-white shadow-xs transition-colors hover:bg-[#176B67] disabled:opacity-50"
                 >
                   {submitting
                     ? i18nTx('Saving...', 'جارٍ الحفظ...')
@@ -1417,20 +1436,20 @@ export function FinancialsView({
       {/* Manual Discount Modal */}
       {discountTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/40 p-4 backdrop-blur-[8px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1524]/60 p-4 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#183B3A]/15 bg-white shadow-xl dark:border-[#36504A] dark:bg-[#29423D]">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] px-6 py-4 dark:border-[#36504A]">
-              <h2 className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]">
+          <div className="w-full max-w-md rounded-2xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl shadow-2xl dark:border-white/14 dark:bg-[#122036]/96">
+            <div className="flex items-center justify-between border-b border-[#DDE4EE] px-6 py-4 dark:border-white/10">
+              <h2 className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]">
                 {i18nTx('Apply Invoice Discount', 'تطبيق خصم على الفاتورة')} ·{' '}
                 <span className="font-mono-data ltr-isolate">{discountTarget.invoiceNumber}</span>
               </h2>
               <button
                 type="button"
                 onClick={() => setDiscountTarget(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4EAE6] dark:border-[#36504A]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#52637A] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1442,11 +1461,13 @@ export function FinancialsView({
                 </p>
               )}
               <div>
-                <label className="typo-label block">{i18nTx('Discount Type', 'نوع الخصم')}</label>
+                <label className="typo-label block text-[#101D31] dark:text-[#F4F6FA]">
+                  {i18nTx('Discount Type', 'نوع الخصم')}
+                </label>
                 <select
                   value={discountType}
                   onChange={(e) => setDiscountType(e.target.value as 'fixed' | 'percent')}
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 >
                   <option value="fixed">
                     {i18nTx(
@@ -1458,34 +1479,36 @@ export function FinancialsView({
                 </select>
               </div>
               <div>
-                <label className="typo-label block">{i18nTx('Value', 'القيمة')}</label>
+                <label className="typo-label block text-[#101D31] dark:text-[#F4F6FA]">
+                  {i18nTx('Value', 'القيمة')}
+                </label>
                 <input
                   type="number"
                   dir="ltr"
                   step="0.01"
                   value={discountValue}
                   onChange={(e) => setDiscountValue(e.target.value)}
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 />
               </div>
               <div>
-                <label className="typo-label block">
+                <label className="typo-label block text-[#101D31] dark:text-[#F4F6FA]">
                   {i18nTx('Mandatory Reason *', 'سبب الخصم (إلزامي) *')}
                 </label>
                 <input
                   type="text"
                   value={discountReason}
                   onChange={(e) => setDiscountReason(e.target.value)}
-                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 dark:border-[#36504A] dark:bg-[#213633]"
+                  className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 />
               </div>
               {discountPreview && (
-                <div className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-3 typo-helper dark:border-[#36504A] dark:bg-[#172927]">
+                <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-3 typo-helper dark:border-white/10 dark:bg-[#0E1B2F]/80">
                   {discountPreview.valid ? (
                     <span className="text-[#176B67] dark:text-[#75C5B4]">
                       {i18nTx('New Total:', 'الإجمالي النهائي:')}{' '}
                       <strong className="font-mono-data ltr-isolate">
-                        {formatCurrencyAmount(
+                        {formatCurrency(
                           discountPreview.finalTotal,
                           discountTarget.currency ?? 'USD',
                           locale
@@ -1501,14 +1524,14 @@ export function FinancialsView({
                 <button
                   type="button"
                   onClick={() => setDiscountTarget(null)}
-                  className="typo-btn h-9 rounded-lg border border-[#E4EAE6] px-3.5 typo-label dark:border-[#36504A]"
+                  className="typo-btn h-9 rounded-lg border border-[#DDE4EE] bg-white px-3.5 typo-label text-[#101D31] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
                 >
                   {i18nTx('Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="typo-btn h-9 rounded-lg bg-[#168C83] px-4 typo-label text-white hover:bg-[#176B67]"
+                  className="typo-btn h-9 rounded-lg bg-[#168C83] px-4 typo-label text-white shadow-xs transition-colors hover:bg-[#176B67]"
                 >
                   {i18nTx('Apply Discount', 'تطبيق الخصم')}
                 </button>
@@ -1521,28 +1544,28 @@ export function FinancialsView({
       {/* Enhanced Refund Modal */}
       {refundTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/40 p-4 backdrop-blur-[8px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1524]/60 p-4 backdrop-blur-md overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="refund-modal-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#183B3A]/15 bg-white shadow-[0_20px_25px_-5px_rgba(24,59,58,0.12)] dark:border-[#36504A] dark:bg-[#29423D] max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] px-6 py-4 dark:border-[#36504A]">
+          <div className="w-full max-w-lg rounded-2xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl shadow-2xl dark:border-white/14 dark:bg-[#122036]/96 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#DDE4EE] px-6 py-4 dark:border-white/10">
               <div>
                 <h2
                   id="refund-modal-title"
-                  className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]"
                 >
                   {i18nTx('Issue Official Refund', 'إصدار استرداد رسمي')} ·{' '}
                   <span className="font-mono-data ltr-isolate">
                     {refundTarget.invoiceNumber}
                   </span>
                 </h2>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                   {patientsById[refundTarget.patientId]?.name} ·{' '}
                   {i18nTx('Refundable Paid:', 'المدفوع القابل للاسترداد:')}{' '}
                   <span className="font-mono-data ltr-isolate font-semibold">
-                    {formatCurrencyAmount(refundTarget.paidAmount, refundCurrency, locale)}
+                    {formatCurrency(refundTarget.paidAmount, refundCurrency, locale)}
                   </span>
                   {refundOriginPayment && (
                     <>
@@ -1556,7 +1579,7 @@ export function FinancialsView({
                 type="button"
                 onClick={() => setRefundTarget(null)}
                 aria-label={i18nTx('Close refund modal', 'إغلاق نافذة الاسترداد')}
-                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#64748B] dark:border-[#36504A]"
+                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#52637A] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1566,7 +1589,7 @@ export function FinancialsView({
               {submitError && (
                 <div
                   role="alert"
-                  className="flex items-center gap-2 rounded-lg border border-[#F87171] bg-[#FEF2F2] px-3 py-2 typo-helper text-[#991B1B] dark:border-[#F87171]/40 dark:bg-[#3B1C1D] dark:text-[#FCA5A5]"
+                  className="flex items-center gap-2 rounded-xl border border-[#F87171]/50 bg-[#FEF2F2] px-3 py-2 typo-helper text-[#991B1B] dark:border-[#F87171]/35 dark:bg-[#3B1C1D]/80 dark:text-[#FCA5A5]"
                 >
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   <span>{submitError}</span>
@@ -1574,7 +1597,7 @@ export function FinancialsView({
               )}
 
               <div className="space-y-2">
-                <span className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]">
+                <span className="typo-label block text-[#101D31] dark:text-[#F4F6FA]">
                   {i18nTx('Select Refund Channel', 'اختر قناة الاسترداد')}
                 </span>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1587,15 +1610,15 @@ export function FinancialsView({
                     }}
                     className={`rounded-xl border p-3 text-start transition-colors ${
                       refundChannel === 'Cash'
-                        ? 'border-[#168C83] bg-[#E8F0E8]/80 dark:border-[#75C5B4] dark:bg-[#1D3732]'
-                        : 'border-[#E4EAE6] bg-[#F7F9F7] hover:border-[#168C83]/60 dark:border-[#36504A] dark:bg-[#213633]'
+                        ? 'border-[#294F7F] bg-[#F1F5FA] dark:border-[#93B8E8] dark:bg-[#294F7F]/25'
+                        : 'border-[#DDE4EE] bg-[#F8F7F4]/90 hover:border-[#294F7F]/50 dark:border-white/10 dark:bg-[#0E1B2F]/80'
                     }`}
                   >
-                    <div className="flex items-center gap-2 typo-control font-semibold">
-                      <Banknote className="h-4 w-4 text-[#168C83]" />
+                    <div className="flex items-center gap-2 typo-control font-semibold text-[#101D31] dark:text-[#F4F6FA]">
+                      <Banknote className="h-4 w-4 text-[#168C83] dark:text-[#75C5B4]" />
                       <span>{i18nTx('Option A: Cash Refund', 'الخيار أ: استرداد نقدي')}</span>
                     </div>
-                    <p className="mt-1 typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                    <p className="mt-1 typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                       {i18nTx(
                         `Deducts directly from your open ${refundCurrency} Cash Custody drawer.`,
                         `يُخصم مباشرة من درج العهدة بعملة ${refundCurrency}.`
@@ -1612,15 +1635,15 @@ export function FinancialsView({
                     }}
                     className={`rounded-xl border p-3 text-start transition-colors ${
                       refundChannel === 'InstaPay'
-                        ? 'border-[#168C83] bg-[#E8F0E8]/80 dark:border-[#75C5B4] dark:bg-[#1D3732]'
-                        : 'border-[#E4EAE6] bg-[#F7F9F7] hover:border-[#168C83]/60 dark:border-[#36504A] dark:bg-[#213633]'
+                        ? 'border-[#294F7F] bg-[#F1F5FA] dark:border-[#93B8E8] dark:bg-[#294F7F]/25'
+                        : 'border-[#DDE4EE] bg-[#F8F7F4]/90 hover:border-[#294F7F]/50 dark:border-white/10 dark:bg-[#0E1B2F]/80'
                     }`}
                   >
-                    <div className="flex items-center gap-2 typo-control font-semibold">
-                      <Smartphone className="h-4 w-4 text-[#168C83]" />
+                    <div className="flex items-center gap-2 typo-control font-semibold text-[#101D31] dark:text-[#F4F6FA]">
+                      <Smartphone className="h-4 w-4 text-[#294F7F] dark:text-[#93B8E8]" />
                       <span>{i18nTx('Option B: InstaPay', 'الخيار ب: تحويل InstaPay')}</span>
                     </div>
-                    <p className="mt-1 typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                    <p className="mt-1 typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                       {i18nTx(
                         'Requires screenshot proof upload. Does not affect Cash Custody.',
                         'يتطلب رفع صورة إثبات التحويل. لا يؤثر على العهدة النقدية.'
@@ -1631,15 +1654,15 @@ export function FinancialsView({
               </div>
 
               {refundChannel === 'Cash' ? (
-                <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 space-y-2 dark:border-[#36504A] dark:bg-[#172927]">
+                <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-3.5 space-y-2 dark:border-white/10 dark:bg-[#0E1B2F]/80">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="typo-label flex items-center gap-1.5 text-[#202B2A] dark:text-[#F2F7F4]">
-                      <Wallet className="h-4 w-4 text-[#168C83]" />
+                    <span className="typo-label flex items-center gap-1.5 text-[#101D31] dark:text-[#F4F6FA]">
+                      <Wallet className="h-4 w-4 text-[#168C83] dark:text-[#75C5B4]" />
                       {i18nTx(`Active ${refundCurrency} Custody Drawer`, `درج العهدة (${refundCurrency})`)}
                     </span>
                     <span className="font-mono-data ltr-isolate typo-control font-bold text-[#176B67] dark:text-[#75C5B4]">
                       {activeRefundDrawerExpectedCash !== null
-                        ? formatCurrencyAmount(activeRefundDrawerExpectedCash, refundCurrency, locale)
+                        ? formatCurrency(activeRefundDrawerExpectedCash, refundCurrency, locale)
                         : i18nTx('Not Open', 'غير مفتوح')}
                     </span>
                   </div>
@@ -1647,7 +1670,7 @@ export function FinancialsView({
                     <button
                       type="button"
                       onClick={() => void onOpenCustodyDrawer(0, refundCurrency)}
-                      className="typo-btn h-9 rounded-lg bg-[#168C83] px-3 typo-label text-white hover:bg-[#176B67]"
+                      className="typo-btn h-9 rounded-lg bg-[#101D31] px-3 typo-label text-white shadow-xs transition-colors hover:bg-[#1B2F4D] dark:bg-[#294F7F] dark:hover:bg-[#35629B]"
                     >
                       {i18nTx(`Open ${refundCurrency} Shift Drawer`, `فتح درج ${refundCurrency}`)}
                     </button>
@@ -1659,9 +1682,9 @@ export function FinancialsView({
                   )}
                 </div>
               ) : (
-                <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 space-y-3 dark:border-[#36504A] dark:bg-[#172927]">
-                  <div className="flex items-start gap-2 typo-helper text-[#64748B] dark:text-[#B3C3BD]">
-                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#168C83]" />
+                <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-3.5 space-y-3 dark:border-white/10 dark:bg-[#0E1B2F]/80">
+                  <div className="flex items-start gap-2 typo-helper text-[#52637A] dark:text-[#B8C4D5]">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#294F7F] dark:text-[#93B8E8]" />
                     <span>
                       {i18nTx(
                         'Upload transfer screenshot (PNG, JPG, WEBP <= 3 MB). Stored encrypted in clinical financial attachments; reflects staff-recorded evidence rather than automated bank settlement.',
@@ -1670,7 +1693,7 @@ export function FinancialsView({
                     </span>
                   </div>
 
-                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#168C83]/50 bg-white px-4 py-3 typo-label text-[#176B67] hover:bg-[#E8F0E8]/40 dark:bg-[#213633] dark:text-[#75C5B4]">
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#294F7F]/40 bg-white/95 px-4 py-3 typo-label text-[#294F7F] transition-colors hover:bg-[#F1F5FA] dark:border-[#294F7F]/50 dark:bg-[#132238] dark:text-[#C5D8F2] dark:hover:bg-[#1A2D49]">
                     <ImagePlus className="h-4 w-4" />
                     <span>
                       {refundProof
@@ -1690,7 +1713,7 @@ export function FinancialsView({
                     <img
                       src={refundProof.dataUrl}
                       alt="InstaPay transfer screenshot preview"
-                      className="max-h-40 w-full rounded-lg border border-[#E4EAE6] object-contain bg-white dark:border-[#36504A]"
+                      className="max-h-40 w-full rounded-lg border border-[#DDE4EE] object-contain bg-white dark:border-white/12 dark:bg-[#0E1B2F]"
                     />
                   )}
 
@@ -1705,7 +1728,7 @@ export function FinancialsView({
               <div>
                 <label
                   htmlFor="refund-amount"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-[#101D31] dark:text-[#F4F6FA]"
                 >
                   {i18nTx(`Refund Amount (${refundCurrency})`, `مبلغ الاسترداد (${refundCurrency})`)}
                 </label>
@@ -1719,7 +1742,7 @@ export function FinancialsView({
                     setPayAmount(e.target.value);
                     setPayErrors({});
                   }}
-                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 />
                 {payErrors.amount && (
                   <p className="typo-helper mt-1 text-[#991B1B] dark:text-[#FCA5A5]">
@@ -1731,7 +1754,7 @@ export function FinancialsView({
               <div>
                 <label
                   htmlFor="refund-notes"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-[#101D31] dark:text-[#F4F6FA]"
                 >
                   {i18nTx('Reason for Refund *', 'سبب الاسترداد *')}
                 </label>
@@ -1748,7 +1771,7 @@ export function FinancialsView({
                     });
                   }}
                   placeholder={i18nTx('Unused package sessions / cancellation', 'جلسات باقة غير مستخدمة / إلغاء')}
-                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 />
                 {payErrors.notes && (
                   <p className="typo-helper mt-1 text-[#991B1B] dark:text-[#FCA5A5]">
@@ -1757,11 +1780,11 @@ export function FinancialsView({
                 )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E4EAE6] dark:border-[#36504A]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#DDE4EE] dark:border-white/10">
                 <button
                   type="button"
                   onClick={() => setRefundTarget(null)}
-                  className="typo-btn typo-control h-10 rounded-lg border border-[#E4EAE6] px-4 text-[#202B2A] dark:border-[#36504A] dark:text-[#F2F7F4]"
+                  className="typo-btn typo-control h-10 rounded-lg border border-[#DDE4EE] bg-white px-4 text-[#101D31] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
                 >
                   {i18nTx('Cancel', 'إلغاء')}
                 </button>
@@ -1769,7 +1792,7 @@ export function FinancialsView({
                   type="submit"
                   data-testid="confirm-refund-btn"
                   disabled={submitting}
-                  className="typo-btn typo-control h-10 rounded-lg bg-[#991B1B] px-4 text-white hover:bg-[#7F1D1D] disabled:opacity-50"
+                  className="typo-btn typo-control h-10 rounded-lg bg-[#991B1B] px-4 text-white shadow-xs transition-colors hover:bg-[#7F1D1D] disabled:opacity-50"
                 >
                   {submitting
                     ? i18nTx('Processing...', 'جارٍ المعالجة...')
@@ -1784,29 +1807,31 @@ export function FinancialsView({
       {/* Proof Image Lightbox Modal */}
       {proofPreviewModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1524]/60 p-4 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#E4EAE6] bg-white p-5 space-y-3 dark:border-[#36504A] dark:bg-[#213633]">
+          <div className="w-full max-w-md rounded-2xl border border-[#DDE4EE] bg-white/95 p-5 space-y-3 backdrop-blur-xl shadow-2xl dark:border-white/14 dark:bg-[#122036]/96">
             <div className="flex items-center justify-between">
-              <h3 className="typo-section-title">{proofPreviewModal.title}</h3>
+              <h3 className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]">
+                {proofPreviewModal.title}
+              </h3>
               <button
                 type="button"
                 onClick={() => setProofPreviewModal(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4EAE6] dark:border-[#36504A]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#52637A] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
               {proofPreviewModal.notes}
             </p>
             {proofPreviewModal.dataUrl && (
               <img
                 src={proofPreviewModal.dataUrl}
                 alt={proofPreviewModal.title}
-                className="max-h-72 w-full rounded-lg border border-[#E4EAE6] object-contain bg-[#F7F9F7] dark:border-[#36504A]"
+                className="max-h-72 w-full rounded-xl border border-[#DDE4EE] object-contain bg-[#F8F7F4] dark:border-white/12 dark:bg-[#0E1B2F]"
               />
             )}
           </div>
@@ -1816,16 +1841,16 @@ export function FinancialsView({
       {/* Create Package Invoice Modal */}
       {newInvoiceOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/40 p-4 backdrop-blur-[8px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1524]/60 p-4 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-labelledby="new-inv-title"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#183B3A]/15 bg-white shadow-[0_20px_25px_-5px_rgba(24,59,58,0.12)] dark:border-[#36504A] dark:bg-[#29423D]">
-            <div className="flex items-center justify-between border-b border-[#E4EAE6] px-6 py-4 dark:border-[#36504A]">
+          <div className="w-full max-w-md rounded-2xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl shadow-2xl dark:border-white/14 dark:bg-[#122036]/96">
+            <div className="flex items-center justify-between border-b border-[#DDE4EE] px-6 py-4 dark:border-white/10">
               <h2
                 id="new-inv-title"
-                className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]"
+                className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]"
               >
                 {i18nTx(
                   'Create Treatment Package Invoice',
@@ -1836,7 +1861,7 @@ export function FinancialsView({
                 type="button"
                 onClick={() => setNewInvoiceOpen(false)}
                 aria-label={i18nTx('Close new invoice modal', 'إغلاق نافذة الفاتورة الجديدة')}
-                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#64748B] dark:border-[#36504A]"
+                className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#52637A] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1846,7 +1871,7 @@ export function FinancialsView({
               <div>
                 <label
                   htmlFor="new-inv-pat"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-[#101D31] dark:text-[#F4F6FA]"
                 >
                   {i18nTx('Patient', 'المريض')}
                 </label>
@@ -1854,7 +1879,7 @@ export function FinancialsView({
                   id="new-inv-pat"
                   value={newInvPatientId}
                   onChange={(e) => setNewInvPatientId(e.target.value)}
-                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 >
                   {patients.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -1867,7 +1892,7 @@ export function FinancialsView({
               <div>
                 <label
                   htmlFor="new-inv-pkg"
-                  className="typo-label block text-[#202B2A] dark:text-[#F2F7F4]"
+                  className="typo-label block text-[#101D31] dark:text-[#F4F6FA]"
                 >
                   {i18nTx('Treatment Package / Service', 'الباقة العلاجية / الخدمة')}
                 </label>
@@ -1875,31 +1900,31 @@ export function FinancialsView({
                   id="new-inv-pkg"
                   value={newInvPackageId}
                   onChange={(e) => setNewInvPackageId(e.target.value)}
-                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1.5 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 >
                   {packages.map((pkg) => {
                     const curr: CurrencyCode = pkg.currency ?? 'USD';
                     return (
                       <option key={pkg.id} value={pkg.id}>
                         {translatePackageName(pkg.name, locale)} —{' '}
-                        {formatCurrencyAmount(pkg.price, curr, locale)}
+                        {formatCurrency(pkg.price, curr, locale)}
                       </option>
                     );
                   })}
                 </select>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E4EAE6] dark:border-[#36504A]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#DDE4EE] dark:border-white/10">
                 <button
                   type="button"
                   onClick={() => setNewInvoiceOpen(false)}
-                  className="typo-btn typo-control h-10 rounded-lg border border-[#E4EAE6] px-4 text-[#202B2A] dark:border-[#36504A] dark:text-[#F2F7F4]"
+                  className="typo-btn typo-control h-10 rounded-lg border border-[#DDE4EE] bg-white px-4 text-[#101D31] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
                 >
                   {i18nTx('Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
-                  className="typo-btn typo-control h-10 rounded-lg bg-[#168C83] px-4 text-white hover:bg-[#176B67]"
+                  className="typo-btn typo-control h-10 rounded-lg bg-[#168C83] px-4 text-white shadow-xs transition-colors hover:bg-[#176B67]"
                 >
                   {i18nTx('Generate Invoice', 'إصدار الفاتورة')}
                 </button>

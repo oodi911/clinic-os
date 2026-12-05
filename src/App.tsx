@@ -106,7 +106,12 @@ import { AuthGate } from './components/AuthGate';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
 import { MetricTiles } from './components/MetricTiles';
+import { DashboardAnalytics } from './components/DashboardAnalytics';
 import { ReceptionBoard } from './components/ReceptionBoard';
+import {
+  computeDashboardAnalytics,
+  DashboardDateRange,
+} from './utils/dashboardMetrics';
 import {
   PatientRegisterModal,
 } from './components/PatientRegisterModal';
@@ -209,8 +214,11 @@ export default function App() {
     mode: 'quick' | 'walk-in';
   }>({ open: false, mode: 'walk-in' });
 
+  const [dashboardRange, setDashboardRange] = useState<DashboardDateRange>('today');
   const deviceIdRef = useRef(deviceId);
   deviceIdRef.current = deviceId;
+  const authSessionRef = useRef(authSession);
+  authSessionRef.current = authSession;
   const pendingOpsRef = useRef(pendingOperations);
   pendingOpsRef.current = pendingOperations;
   const processedFinancialKeysRef = useRef<Set<string>>(new Set());
@@ -237,7 +245,9 @@ export default function App() {
         });
         setTechnicalIssues((prev) => [issue, ...prev.slice(0, 199)]);
         void putTechnicalIssue(issue).catch(() => {});
-        void reportIssueToServer(issue);
+        if (authSessionRef.current) {
+          void reportIssueToServer(issue);
+        }
       } finally {
         reportingErrorRef.current = false;
       }
@@ -548,6 +558,12 @@ export default function App() {
 
   const handleLogout = async () => {
     await logoutSession(deviceIdRef.current);
+    try {
+      sessionStorage.removeItem('clinic_os_intake_draft_v1');
+      localStorage.removeItem('clinic_os_intake_draft_v1');
+    } catch {
+      // ignore storage cleanup errors
+    }
     setAuthSession(null);
     setActiveScreen('reception');
     setInvoices([]);
@@ -622,6 +638,20 @@ export default function App() {
   const summary = useMemo(
     () => computeReceptionSummary(appointments, therapists, TODAY_DATE),
     [appointments, therapists]
+  );
+
+  const dashboardAnalytics = useMemo(
+    () =>
+      computeDashboardAnalytics({
+        appointments,
+        sessions,
+        therapists,
+        invoices,
+        transactions,
+        range: dashboardRange,
+        referenceDate: TODAY_DATE,
+      }),
+    [appointments, sessions, therapists, invoices, transactions, dashboardRange]
   );
 
   const todaysFilteredAppointments = useMemo(
@@ -2923,7 +2953,7 @@ export default function App() {
       entityType: 'cash_handover',
       entityId: handover.id,
       action: 'handover',
-      summary: `Offline handover $${handover.actualAmount.toFixed(2)} to ${handover.toEmployeeName}`,
+      summary: `Offline handover ${hoCurrency} ${handover.actualAmount.toFixed(2)} to ${handover.toEmployeeName}`,
       result: 'Success',
     });
     const pendingOp = createPendingOperation({
@@ -3027,7 +3057,7 @@ export default function App() {
       entityType: 'cash_custody',
       entityId: accountId,
       action: 'close',
-      summary: `Offline close custody ($${closedAccount.actualCountedCash?.toFixed(2)})`,
+      summary: `Offline close custody (${closedAccount.currency ?? 'EGP'} ${closedAccount.actualCountedCash?.toFixed(2)})`,
       result: 'Success',
     });
     const pendingOp = createPendingOperation({
@@ -3291,10 +3321,10 @@ export default function App() {
   // Fail-closed local crypto/IDB protection notice
   if (persistenceError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F9F7] p-6 text-[#202B2A] dark:bg-[#172927] dark:text-[#F2F7F4]">
+      <div className="flex min-h-screen items-center justify-center bg-[#F8F7F4] p-6 text-[#101D31] dark:bg-[#0B1524] dark:text-[#F4F6FA]">
         <div
           role="alert"
-          className="max-w-lg rounded-2xl border border-[#FCA5A5] bg-white p-6 shadow-md space-y-3 dark:border-[#F87171]/40 dark:bg-[#213633]"
+          className="glass-surface max-w-lg rounded-2xl border border-[#F87171]/50 p-6 shadow-xl space-y-3 dark:border-[#F87171]/40"
         >
           <div className="flex items-center gap-2.5 text-[#991B1B] dark:text-[#FCA5A5]">
             <ShieldAlert className="h-6 w-6 shrink-0" />
@@ -3304,10 +3334,10 @@ export default function App() {
                 : 'Fail-Closed Encrypted Storage Error'}
             </h1>
           </div>
-          <p className="typo-body text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="typo-body text-[#52637A] dark:text-[#B8C4D5]">
             {persistenceError.message}
           </p>
-          <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+          <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
             {locale === 'ar'
               ? 'يرجى التحقق من سياق التصفح الآمن (Web Crypto HTTPS/localhost) وعدم تعطيل IndexedDB.'
               : 'Clinic OS refuses to store unencrypted PHI or financial data. Ensure Web Crypto & IndexedDB are available.'}
@@ -3319,8 +3349,8 @@ export default function App() {
 
   if (!isHydrated || !authChecked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F9F7] text-[#202B2A] dark:bg-[#172927] dark:text-[#F2F7F4]">
-        <div className="rounded-xl border border-[#E4EAE6] bg-white px-6 py-4 typo-control shadow-xs dark:border-[#36504A] dark:bg-[#213633]">
+      <div className="flex min-h-screen items-center justify-center bg-[#F8F7F4] text-[#101D31] dark:bg-[#0B1524] dark:text-[#F4F6FA]">
+        <div className="glass-surface rounded-2xl px-6 py-4 typo-control shadow-sm">
           {locale === 'ar'
             ? 'جارٍ التحقق من الجلسة وتحميل قاعدة بيانات Clinic OS المشفرة...'
             : 'Verifying staff session and loading encrypted Clinic OS database...'}
@@ -3371,12 +3401,15 @@ export default function App() {
 
   return (
     <I18nProvider locale={locale} setLocale={setLocale}>
-      <div className="flex min-h-screen bg-[#F7F9F7] text-[#202B2A] dark:bg-[#172927] dark:text-[#F2F7F4]">
+      <div className="flex min-h-screen bg-[#F8F7F4] text-[#101D31] dark:bg-[#0B1524] dark:text-[#F4F6FA]">
         <Sidebar
           activeScreen={activeScreen}
           onSelectScreen={handleSelectScreen}
           currentRole={currentRole}
           currentUser={currentUser}
+          onLogout={() => {
+            void handleLogout();
+          }}
           mobileOpen={mobileNavOpen}
           onCloseMobile={() => setMobileNavOpen(false)}
           waitingCount={summary.waitingCount}
@@ -3451,29 +3484,79 @@ export default function App() {
                     ? 'ابحث عن مريض، رقم ملف، أو تشخيص...'
                     : 'Search patient, ID, or diagnosis...'
                 }
-                className="h-11 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 typo-control font-normal text-[#202B2A] placeholder:text-[#64748B] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4] dark:placeholder:text-[#B3C3BD]"
+                className="h-11 w-full rounded-xl border border-[#DDE4EE] bg-white/95 px-3 typo-control font-normal text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA] dark:placeholder:text-[#8E9EB3]"
               />
             </div>
 
             {/* Page Header */}
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h1 className="typo-page-title text-[#202B2A] dark:text-[#F2F7F4]">
+                <h1 className="typo-page-title text-[#101D31] dark:text-[#F4F6FA]">
                   {screenHeader.title}
                 </h1>
-                <p className="typo-body text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-body mt-0.5 text-[#52637A] dark:text-[#B8C4D5]">
                   {screenHeader.subtitle}
                 </p>
               </div>
-              <div className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
-                <span className="font-mono-data ltr-isolate">{TODAY_DATE}</span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {activeScreen === 'reception' && (
+                  <div
+                    role="group"
+                    data-testid="dashboard-range-switcher"
+                    aria-label={
+                      locale === 'ar'
+                        ? 'نطاق بيانات لوحة التحكم'
+                        : 'Dashboard analytics date range'
+                    }
+                    className="inline-flex items-center rounded-xl border border-[#DDE4EE] bg-white/85 p-1 shadow-xs dark:border-white/12 dark:bg-[#122036]"
+                  >
+                    {(
+                      [
+                        { id: 'today' as const, en: 'Today', ar: 'اليوم' },
+                        { id: 'month' as const, en: 'This Month', ar: 'هذا الشهر' },
+                        { id: 'all' as const, en: 'All Data', ar: 'الكل' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = dashboardRange === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDashboardRange(opt.id)}
+                          aria-pressed={active}
+                          className={`typo-helper typo-btn rounded-lg px-3 py-1.5 font-semibold transition-colors ${
+                            active
+                              ? 'bg-[#101D31] text-white shadow-xs dark:bg-[#294F7F] dark:text-white'
+                              : 'text-[#52637A] hover:text-[#101D31] dark:text-[#B8C4D5] dark:hover:text-white'
+                          }`}
+                        >
+                          {locale === 'ar' ? opt.ar : opt.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="typo-helper rounded-xl border border-[#DDE4EE] bg-white/75 px-3 py-1.5 text-[#52637A] dark:border-white/10 dark:bg-[#122036]/80 dark:text-[#B8C4D5]">
+                  <span className="font-mono-data ltr-isolate font-medium">{TODAY_DATE}</span>
+                </div>
               </div>
             </div>
 
             {/* Module Views */}
             {activeScreen === 'reception' && (
               <div className="space-y-6">
-                <MetricTiles summary={summary} />
+                <MetricTiles summary={summary} analytics={dashboardAnalytics} />
+                <DashboardAnalytics
+                  analytics={dashboardAnalytics}
+                  canViewFinancials={canAccessFinancials(currentRole)}
+                  activeCurrency={clinicSettings.activeCurrency ?? 'EGP'}
+                  onOpenFinancials={
+                    canAccessFinancials(currentRole)
+                      ? () => handleSelectScreen('financials')
+                      : undefined
+                  }
+                  onOpenSessions={() => handleSelectScreen('sessions')}
+                />
                 <ReceptionBoard
                   appointments={todaysFilteredAppointments}
                   patientsById={patientsById}

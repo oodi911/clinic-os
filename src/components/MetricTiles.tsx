@@ -1,99 +1,162 @@
-import { Activity, CalendarCheck, CheckCircle2, Clock } from 'lucide-react';
+import { Activity, CalendarCheck2, CheckCircle2, Clock } from 'lucide-react';
 import { ReceptionSummary } from '../utils/clinicLogic';
 import { useI18n } from '../i18n/I18nContext';
+import { DashboardAnalyticsSnapshot } from '../utils/dashboardMetrics';
 
 interface MetricTilesProps {
   summary: ReceptionSummary;
+  analytics?: DashboardAnalyticsSnapshot;
 }
 
-export function MetricTiles({ summary }: MetricTilesProps) {
+export function MetricTiles({ summary, analytics }: MetricTilesProps) {
   const { tx } = useI18n();
-  const occupiedRooms = [summary.room1Busy, summary.room2Busy].filter(Boolean).length;
+
+  const clinical = analytics?.clinical;
+  const range = analytics?.range ?? 'today';
+
+  const appointmentsVal = clinical
+    ? clinical.appointmentsCount
+    : summary.todaysTotal;
+  const waitingVal = clinical ? clinical.waitingCount : summary.waitingCount;
+  const activeVal = clinical
+    ? clinical.activeSessionsCount
+    : summary.inSessionCount;
+  const completedVal = clinical
+    ? clinical.completedSessionsCount
+    : summary.completedCount;
+  const availTherapists = clinical
+    ? clinical.availableTherapistsCount
+    : summary.availableTherapistsCount;
+  const occupiedRooms = clinical
+    ? clinical.occupiedRoomsCount
+    : (summary.room1Busy ? 1 : 0) + (summary.room2Busy ? 1 : 0);
+  const totalRooms = clinical ? clinical.totalRoomsCount : 2;
+  const completionPct = clinical ? clinical.completionRatePct : 0;
+  const cancelledAppts = clinical ? clinical.cancelledAppointmentsCount : 0;
+
+  const appointmentsLabel =
+    range === 'today'
+      ? tx("Today's Appointments", 'مواعيد اليوم')
+      : range === 'month'
+        ? tx('Monthly Appointments', 'مواعيد الشهر')
+        : tx('Recorded Appointments', 'إجمالي المواعيد');
 
   const tiles = [
     {
-      id: 'appointments',
-      label: tx("Today's Appointments", 'مواعيد اليوم'),
-      value: String(summary.todaysTotal),
-      icon: CalendarCheck,
-      trend: tx(
-        `${summary.availableTherapistsCount} therapists available`,
-        `متاح ${summary.availableTherapistsCount} أخصائيين`
-      ),
-      trendTone: 'positive',
+      label: appointmentsLabel,
+      value: appointmentsVal,
+      sub:
+        cancelledAppts > 0
+          ? tx(
+              `${availTherapists} therapists available · ${cancelledAppts} cancelled`,
+              `${availTherapists} أخصائيين متاحين · ${cancelledAppts} ملغاة`
+            )
+          : tx(
+              `${availTherapists} therapists available now`,
+              `${availTherapists} أخصائيين متاحين الآن`
+            ),
+      icon: CalendarCheck2,
+      iconBg:
+        'bg-[#294F7F]/10 text-[#294F7F] border-[#294F7F]/20 dark:bg-[#294F7F]/25 dark:text-[#B8D2F4] dark:border-[#294F7F]/40',
+      badgeBg:
+        'bg-[#F1F5FA] text-[#294F7F] dark:bg-[#294F7F]/20 dark:text-[#C5D8F2]',
+      topAccent: 'from-[#294F7F] to-[#4A78B0]',
     },
     {
-      id: 'waiting',
       label: tx('Waiting Queue', 'قائمة الانتظار'),
-      value: String(summary.waitingCount),
+      value: waitingVal,
+      sub:
+        waitingVal > 0
+          ? tx('Patients awaiting therapist', 'مرضى بانتظار بدء الجلسة')
+          : tx('Queue clear — prompt flow', 'لا يوجد انتظار — تدفق سلس'),
       icon: Clock,
-      trend:
-        summary.waitingCount > 3
-          ? tx('High reception wait', 'انتظار مرتفع بالاستقبال')
-          : tx('Prompt intake flow', 'تدفق استقبال سريع'),
-      trendTone: summary.waitingCount > 3 ? 'alert' : 'positive',
+      iconBg:
+        waitingVal > 0
+          ? 'bg-[#D6B978]/18 text-[#8A6920] border-[#D6B978]/40 dark:bg-[#D6B978]/20 dark:text-[#E8CF96] dark:border-[#D6B978]/35'
+          : 'bg-[#168C83]/10 text-[#176B67] border-[#168C83]/20 dark:bg-[#168C83]/20 dark:text-[#75C5B4] dark:border-[#168C83]/30',
+      badgeBg:
+        waitingVal > 0
+          ? 'bg-[#FDF8EC] text-[#8A6920] dark:bg-[#D6B978]/15 dark:text-[#E8CF96]'
+          : 'bg-[#E9F5F2] text-[#176B67] dark:bg-[#168C83]/20 dark:text-[#75C5B4]',
+      topAccent:
+        waitingVal > 0
+          ? 'from-[#D6B978] to-[#B89242]'
+          : 'from-[#168C83] to-[#2AA49B]',
     },
     {
-      id: 'active',
-      label: tx('Active Sessions', 'الجلسات النشطة'),
-      value: String(summary.inSessionCount),
-      icon: Activity,
-      trend: tx(
-        `${occupiedRooms}/2 rooms occupied`,
-        `${occupiedRooms}/2 غرف مشغولة`
+      label: tx('Active Sessions', 'الجلسات الجارية'),
+      value: activeVal,
+      sub: tx(
+        `${occupiedRooms}/${totalRooms} treatment rooms occupied`,
+        `${occupiedRooms}/${totalRooms} غرف علاجية مشغولة`
       ),
-      trendTone: 'positive',
+      icon: Activity,
+      iconBg:
+        'bg-[#168C83]/12 text-[#168C83] border-[#168C83]/25 dark:bg-[#168C83]/22 dark:text-[#75C5B4] dark:border-[#168C83]/35',
+      badgeBg:
+        'bg-[#E9F5F2] text-[#176B67] dark:bg-[#168C83]/20 dark:text-[#75C5B4]',
+      topAccent: 'from-[#168C83] to-[#176B67]',
     },
     {
-      id: 'completed',
       label: tx('Completed Sessions', 'الجلسات المكتملة'),
-      value: String(summary.completedCount),
+      value: completedVal,
+      sub:
+        analytics && appointmentsVal > 0
+          ? tx(
+              `${completionPct}% completion rate (excl. cancelled)`,
+              `نسبة الإنجاز ${completionPct}% (باستثناء الملغاة)`
+            )
+          : tx('Verified completed sessions', 'جلسات موثّقة ومكتملة'),
       icon: CheckCircle2,
-      trend: tx('Sessions documented', 'جلسات موثقة'),
-      trendTone: 'positive',
+      iconBg:
+        'bg-[#101D31]/8 text-[#101D31] border-[#101D31]/15 dark:bg-white/10 dark:text-[#E2E8F0] dark:border-white/15',
+      badgeBg:
+        'bg-[#EEF2F7] text-[#101D31] dark:bg-white/10 dark:text-[#DCE5F2]',
+      topAccent: 'from-[#101D31] to-[#294F7F]',
     },
-  ] as const;
+  ];
 
   return (
-    <section
-      aria-label={tx('Reception summary metrics', 'مؤشرات ملخص الاستقبال')}
-      className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
-    >
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {tiles.map((tile) => {
         const Icon = tile.icon;
         return (
           <div
-            key={tile.id}
-            className="group relative overflow-hidden rounded-2xl border border-[#DCE4EF] bg-[linear-gradient(145deg,rgba(255,255,255,0.98),rgba(241,246,252,0.94))] p-3.5 shadow-[0_8px_24px_rgba(25,48,78,0.055)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(25,48,78,0.10)] sm:p-5 dark:border-[#34445B] dark:bg-[linear-gradient(145deg,#1B2A40,#152338)]"
+            key={tile.label}
+            className="glass-surface relative overflow-hidden rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 hover:-translate-y-[1px] hover:border-[#C5D2E4] dark:hover:border-white/20"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="typo-label text-[#65748A] dark:text-[#B8C5D6] truncate">
-                {tile.label}
-              </span>
-              <Icon
-                className="h-9 w-9 rounded-xl bg-[#E8EEF7] p-2 text-[#294F7F] ring-1 ring-[#D7E1EF] shrink-0 dark:bg-[#263A56] dark:text-[#E0C889] dark:ring-white/10"
-                aria-hidden="true"
-              />
-            </div>
+            {/* Subtle top hairline accent */}
+            <div
+              className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r opacity-75 ${tile.topAccent}`}
+            />
 
-            <div className="mt-1.5 sm:mt-2 typo-kpi text-[#17263D] dark:text-[#F5F3EE]">
-              {tile.value}
-            </div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="typo-label block truncate text-[#52637A] dark:text-[#B8C4D5]">
+                  {tile.label}
+                </span>
+                <div className="typo-kpi font-mono-data mt-2 text-[#101D31] dark:text-[#F4F6FA]">
+                  <span className="ltr-isolate">{tile.value}</span>
+                </div>
+              </div>
 
-            <div className="mt-2 sm:mt-3">
-              <span
-                className={`inline-flex items-center rounded px-2 py-0.5 typo-label font-semibold ${
-                  tile.trendTone === 'positive'
-                    ? 'bg-[#E4F3EB] text-[#176B4B] dark:bg-[#183A35] dark:text-[#8FD2B5]'
-                    : 'bg-[#F8F0DE] text-[#8A641F] dark:bg-[#3B321F] dark:text-[#E8CF91]'
-                }`}
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${tile.iconBg}`}
               >
-                {tile.trend}
+                <Icon className="h-[18px] w-[18px]" strokeWidth={1.9} />
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[#E8EDF4] dark:border-white/8">
+              <span
+                className={`typo-helper inline-flex items-center rounded-lg px-2.5 py-1 font-medium ${tile.badgeBg}`}
+              >
+                {tile.sub}
               </span>
             </div>
           </div>
         );
       })}
-    </section>
+    </div>
   );
 }

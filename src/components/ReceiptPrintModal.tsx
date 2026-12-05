@@ -138,25 +138,28 @@ export function ReceiptPrintModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1524]/60 p-4 backdrop-blur-md overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="receipt-modal-title"
     >
-      <div className="w-full max-w-2xl rounded-2xl border border-[#E4EAE6] bg-white shadow-xl dark:border-[#36504A] dark:bg-[#213633] max-h-[94vh] overflow-y-auto">
+      <div className="w-full max-w-2xl rounded-2xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl shadow-2xl dark:border-white/14 dark:bg-[#122036]/96 max-h-[94vh] overflow-y-auto">
         {/* Modal Chrome Controls */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#E4EAE6] px-5 py-3.5 dark:border-[#36504A]">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#DDE4EE] px-5 py-3.5 dark:border-white/10">
           <div className="flex items-center gap-2">
-            <FileCheck2 className="h-5 w-5 text-[#168C83]" />
+            <FileCheck2 className="h-5 w-5 text-[#168C83] dark:text-[#75C5B4]" />
             <div>
-              <h2 id="receipt-modal-title" className="typo-section-title">
+              <h2
+                id="receipt-modal-title"
+                className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]"
+              >
                 {docTitle}
               </h2>
-              <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                 {printerConfig?.model ?? 'Xprinter XP-D200N'} ·{' '}
                 {printerConfig?.paperWidthMm ?? 80}mm {isAr ? 'ورق حراري' : 'Thermal Roll'}
                 {reprintCount > 0 && (
-                  <span className="ms-2 rounded bg-[#FFFBEB] px-1.5 py-0.5 font-mono-data text-[11px] font-semibold text-[#92400E] dark:bg-[#382A13] dark:text-[#FCD34D]">
+                  <span className="ms-2 rounded-md border border-[#D6B978]/50 bg-[#FDF8EC] px-1.5 py-0.5 font-mono-data text-[11px] font-semibold text-[#8A6920] dark:border-[#D6B978]/35 dark:bg-[#D6B978]/15 dark:text-[#E8CF96]">
                     {isAr ? `إعادة طباعة #${reprintCount}` : `Reprint #${reprintCount}`}
                   </span>
                 )}
@@ -168,9 +171,9 @@ export function ReceiptPrintModal({
               type="button"
               data-testid="receipt-lang-toggle"
               onClick={() => setReceiptLang((l) => (l === 'en' ? 'ar' : 'en'))}
-              className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4EAE6] px-2.5 typo-label text-[#202B2A] hover:bg-[#F7F9F7] dark:border-[#36504A] dark:text-[#F2F7F4] dark:hover:bg-[#172927]"
+              className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDE4EE] bg-white px-2.5 typo-label text-[#101D31] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
             >
-              <Languages className="h-3.5 w-3.5 text-[#168C83]" />
+              <Languages className="h-3.5 w-3.5 text-[#168C83] dark:text-[#75C5B4]" />
               <span>{receiptLang === 'en' ? 'العربية' : 'English'}</span>
             </button>
 
@@ -180,9 +183,9 @@ export function ReceiptPrintModal({
                 data-testid="log-reprint-btn"
                 disabled={reprinting}
                 onClick={() => void handleLogReprint()}
-                className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4EAE6] px-3 typo-label text-[#202B2A] hover:bg-[#F7F9F7] disabled:opacity-50 dark:border-[#36504A] dark:text-[#F2F7F4] dark:hover:bg-[#172927]"
+                className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDE4EE] bg-white px-3 typo-label text-[#101D31] transition-colors hover:bg-[#F4F7FB] disabled:opacity-50 dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
               >
-                <RotateCw className="h-3.5 w-3.5 text-[#168C83]" />
+                <RotateCw className="h-3.5 w-3.5 text-[#168C83] dark:text-[#75C5B4]" />
                 <span>
                   {reprinting
                     ? isAr
@@ -201,7 +204,7 @@ export function ReceiptPrintModal({
                 data-testid="send-escpos-btn"
                 disabled={sendingEscPos}
                 onClick={() => void handleSendEscPos()}
-                className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#168C83] px-3 typo-label text-[#168C83] hover:bg-[#E8F0E8] disabled:opacity-50 dark:border-[#75C5B4] dark:text-[#75C5B4]"
+                className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#168C83]/45 bg-[#E9F5F2] px-3 typo-label text-[#176B67] transition-colors hover:bg-[#DDF0EB] disabled:opacity-50 dark:border-[#168C83]/40 dark:bg-[#168C83]/18 dark:text-[#75C5B4] dark:hover:bg-[#168C83]/28"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>{isAr ? 'إرسال ESC/POS' : 'Send ESC/POS'}</span>
@@ -211,7 +214,7 @@ export function ReceiptPrintModal({
             <button
               type="button"
               onClick={() => window.print()}
-              className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#168C83] px-3.5 typo-label text-white hover:bg-[#176B67]"
+              className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#168C83] px-3.5 typo-label text-white shadow-xs transition-colors hover:bg-[#176B67]"
             >
               <Printer className="h-4 w-4" />
               <span>{isAr ? 'طباعة (80mm)' : 'Print Receipt (80mm)'}</span>
@@ -221,7 +224,7 @@ export function ReceiptPrintModal({
               type="button"
               onClick={onClose}
               aria-label={isAr ? 'إغلاق الإيصال' : 'Close receipt'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#64748B] hover:text-[#202B2A] dark:border-[#36504A] dark:text-[#B3C3BD]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#52637A] transition-colors hover:bg-[#F4F7FB] hover:text-[#101D31] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49] dark:hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -461,7 +464,7 @@ export function ReceiptPrintModal({
           {escPosPreview && (
             <div
               data-testid="escpos-bridge-preview"
-              className="no-print rounded-xl border border-[#A8BDA8] bg-[#F7F9F7] p-4 space-y-2 dark:border-[#36504A] dark:bg-[#172927]"
+              className="no-print rounded-xl border border-[#168C83]/30 bg-[#F8F7F4]/90 p-4 space-y-2 dark:border-white/10 dark:bg-[#0E1B2F]/80"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[#176B67] dark:text-[#75C5B4]">
@@ -472,24 +475,24 @@ export function ReceiptPrintModal({
                       : 'ESC/POS Command Payload (Simulated Local Bridge)'}
                   </span>
                 </div>
-                <span className="typo-helper font-mono-data text-[#64748B] dark:text-[#B3C3BD]">
+                <span className="typo-helper font-mono-data text-[#52637A] dark:text-[#B8C4D5]">
                   {escPosPreview.timestamp}
                 </span>
               </div>
-              <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                 {isAr
                   ? 'ملاحظة: لا يمكن لمتصفح الويب إرسال نبضة 24V لدرج النقدية أو منفذ USB مباشرة بدون تشغيل وكيل جسر الطباعة المحلي.'
                   : 'Hardware Notice: Web browsers cannot directly fire USB or RJ11 24V cash-drawer kick pulses without a local native ESC/POS bridge service running on the workstation.'}
               </p>
               <pre
                 dir="ltr"
-                className="overflow-x-auto rounded-lg border border-[#E4EAE6] bg-white p-2.5 text-[11px] font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                className="overflow-x-auto rounded-lg border border-[#DDE4EE] bg-white p-2.5 text-[11px] font-mono-data text-[#101D31] dark:border-white/12 dark:bg-[#122036] dark:text-[#F4F6FA]"
               >
                 {escPosPreview.textPreview}
               </pre>
               <p
                 dir="ltr"
-                className="truncate text-[11px] font-mono-data text-[#64748B] dark:text-[#B3C3BD]"
+                className="truncate text-[11px] font-mono-data text-[#52637A] dark:text-[#B8C4D5]"
               >
                 HEX: {escPosPreview.hexPreview}
               </p>

@@ -1126,7 +1126,7 @@ class ClinicDatabase {
         entityType: 'payment',
         entityId: newTx.id,
         action: 'payment',
-        summary: `Collected ${params.method} payment $${fromCents(amountCents).toFixed(2)} (${receiptNumber})`,
+        summary: `Collected ${params.method} payment ${newTx.currency ?? 'EGP'} ${fromCents(amountCents).toFixed(2)} (${receiptNumber})`,
         beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
         afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
         result: 'Success',
@@ -1353,7 +1353,7 @@ class ClinicDatabase {
         entityType: 'payment',
         entityId: newTx.id,
         action: 'refund',
-        summary: `Issued ${params.refundChannel} refund $${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}`,
+        summary: `Issued ${params.refundChannel} refund ${newTx.currency ?? 'EGP'} ${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}`,
         beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
         afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
         result: 'Success',
@@ -1482,7 +1482,7 @@ class ClinicDatabase {
         entityType: 'cash_handover',
         entityId: params.handover.id,
         action: 'handover',
-        summary: `Cash handover $${params.handover.actualAmount.toFixed(2)} from ${params.handover.fromEmployeeName} to ${params.handover.toEmployeeName}`,
+        summary: `Cash handover ${targetCurrency} ${params.handover.actualAmount.toFixed(2)} from ${params.handover.fromEmployeeName} to ${params.handover.toEmployeeName}`,
         result: 'Success',
       });
 
@@ -1540,7 +1540,7 @@ class ClinicDatabase {
         entityType: 'cash_custody',
         entityId: nextAcc.id,
         action: 'close',
-        summary: `Closed cash custody drawer for ${nextAcc.employeeName} ($${nextAcc.actualCountedCash?.toFixed(2)})`,
+        summary: `Closed cash custody drawer for ${nextAcc.employeeName} (${nextAcc.currency ?? 'EGP'} ${nextAcc.actualCountedCash?.toFixed(2)})`,
         beforeValue: 'status=Open',
         afterValue: `status=Closed counted=${nextAcc.actualCountedCash?.toFixed(2)}`,
         result: 'Success',
@@ -2330,6 +2330,14 @@ class ClinicDatabase {
           operationId: op.operationId,
           status: 'rejected',
           error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+      if (op.entityType === 'payment_method' && params.actor.role !== 'owner') {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_OWNER_ONLY',
         });
         continue;
       }

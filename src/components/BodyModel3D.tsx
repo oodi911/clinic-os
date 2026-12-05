@@ -605,43 +605,45 @@ export function BodyModel3D({
       data-testid="body-model-3d-panel"
     >
       {/* Left/Main Interactive 3D Viewport (Always dir="ltr" so anatomical left/right never flip in RTL) */}
-      <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-3 xl:col-span-6 dark:border-[#36504A] dark:bg-[#172927]">
+      <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-3 xl:col-span-6 dark:border-white/10 dark:bg-[#0E1B2F]/80">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-[#168C83]" />
-            <span className="typo-label font-semibold">
+            <Layers className="h-4 w-4 text-[#294F7F] dark:text-[#93B8E8]" />
+            <span className="typo-label font-semibold text-[#101D31] dark:text-[#F4F6FA]">
               {isAr ? modelMeta.nameAr : modelMeta.nameEn}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => switchView('front')}
-              className={`typo-btn h-8 rounded-lg px-2.5 typo-label ${
-                viewOrientation === 'front'
-                  ? 'bg-[#168C83] text-white'
-                  : 'border border-[#E4EAE6] bg-white text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]'
-              }`}
-            >
-              {isAr ? 'أمامي' : 'Front'}
-            </button>
-            <button
-              type="button"
-              onClick={() => switchView('back')}
-              className={`typo-btn h-8 rounded-lg px-2.5 typo-label ${
-                viewOrientation === 'back'
-                  ? 'bg-[#168C83] text-white'
-                  : 'border border-[#E4EAE6] bg-white text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]'
-              }`}
-            >
-              {isAr ? 'خلفي' : 'Back'}
-            </button>
+            <div className="inline-flex rounded-lg border border-[#DDE4EE] bg-[#F4F6FA] p-0.5 dark:border-white/10 dark:bg-[#0D1A2D]">
+              <button
+                type="button"
+                onClick={() => switchView('front')}
+                className={`typo-btn h-7 rounded-md px-2.5 typo-label transition-colors ${
+                  viewOrientation === 'front'
+                    ? 'bg-[#101D31] text-white shadow-xs dark:bg-[#294F7F] dark:text-white'
+                    : 'text-[#52637A] hover:text-[#101D31] dark:text-[#B8C4D5] dark:hover:text-white'
+                }`}
+              >
+                {isAr ? 'أمامي' : 'Front'}
+              </button>
+              <button
+                type="button"
+                onClick={() => switchView('back')}
+                className={`typo-btn h-7 rounded-md px-2.5 typo-label transition-colors ${
+                  viewOrientation === 'back'
+                    ? 'bg-[#101D31] text-white shadow-xs dark:bg-[#294F7F] dark:text-white'
+                    : 'text-[#52637A] hover:text-[#101D31] dark:text-[#B8C4D5] dark:hover:text-white'
+                }`}
+              >
+                {isAr ? 'خلفي' : 'Back'}
+              </button>
+            </div>
             {selectedAreas.length > 0 && !readOnly && (
               <button
                 type="button"
                 onClick={() => setSelectedAreas([])}
                 aria-label={isAr ? 'مسح التحديد' : 'Clear selection'}
-                className="typo-btn inline-flex h-8 items-center gap-1 rounded-lg border border-[#E4EAE6] bg-white px-2.5 typo-label text-[#64748B] hover:text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#B3C3BD]"
+                className="typo-btn inline-flex h-8 items-center gap-1 rounded-lg border border-[#DDE4EE] bg-white px-2.5 typo-label text-[#52637A] hover:bg-[#F4F7FB] hover:text-[#101D31] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{isAr ? 'مسح' : 'Clear'}</span>
@@ -653,21 +655,21 @@ export function BodyModel3D({
         {/* Dedicated non-blurred mount for WebGL canvas; forced LTR preserves anatomical Left/Right */}
         <div
           dir="ltr"
-          className="relative h-[360px] w-full overflow-hidden rounded-xl border border-[#E4EAE6] bg-[#EEF5F4] dark:border-[#36504A]"
+          className="relative h-[360px] w-full overflow-hidden rounded-xl border border-[#DDE4EE] bg-[#EEF5F4] dark:border-white/12"
         >
           <div ref={mountRef} className="h-full w-full" />
-          <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1.5 text-[10px] font-medium text-[#183B3A]">
-            <span className="shrink-0 whitespace-nowrap rounded bg-white/95 px-2 py-0.5 shadow-2xs">
+          <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1.5 text-[10px] font-medium text-[#101D31]">
+            <span className="shrink-0 whitespace-nowrap rounded-md border border-[#DDE4EE] bg-white/95 px-2 py-0.5 shadow-2xs">
               R · Patient Right
             </span>
-            <span className="truncate whitespace-nowrap rounded bg-white/95 px-2 py-0.5 shadow-2xs">
+            <span className="truncate whitespace-nowrap rounded-md border border-[#DDE4EE] bg-white/95 px-2 py-0.5 shadow-2xs">
               {hoveredArea
                 ? getRegionLabel(hoveredArea, locale)
                 : isAr
                   ? 'اسحب للتدوير • انقر للتحديد'
                   : 'Drag to orbit • Click region'}
             </span>
-            <span className="shrink-0 whitespace-nowrap rounded bg-white/95 px-2 py-0.5 shadow-2xs">
+            <span className="shrink-0 whitespace-nowrap rounded-md border border-[#DDE4EE] bg-white/95 px-2 py-0.5 shadow-2xs">
               L · Patient Left
             </span>
           </div>
@@ -676,18 +678,18 @@ export function BodyModel3D({
 
       {/* Right Column: Accessible Region Selector, Note Input & Saved Clinical Annotations */}
       <div className="space-y-4 xl:col-span-6">
-        <div className="rounded-xl border border-[#E4EAE6] bg-white p-4 space-y-3 dark:border-[#36504A] dark:bg-[#213633]">
+        <div className="rounded-xl border border-[#DDE4EE] bg-white/85 p-4 space-y-3 dark:border-white/10 dark:bg-[#0E1B2F]/75">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="typo-control font-semibold">
+            <h3 className="typo-control font-semibold text-[#101D31] dark:text-[#F4F6FA]">
               {isAr ? 'المناطق التشريحية المحددة' : 'Selected Anatomical Regions'}
             </h3>
-            <span className="font-mono-data typo-label text-[#168C83]">
+            <span className="font-mono-data typo-label font-semibold text-[#294F7F] dark:text-[#C5D8F2]">
               {selectedAreas.length}
             </span>
           </div>
 
           {selectedAreas.length === 0 ? (
-            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
               {isAr
                 ? 'انقر على المجسم ثلاثي الأبعاد أو اختر منطقة تشريحية أدناه لتوثيق موضع الألم أو العلاج.'
                 : 'Click regions directly on the 3D body model or select from the anatomical index below.'}
@@ -710,7 +712,7 @@ export function BodyModel3D({
           )}
 
           {/* Bilateral Accessible Anatomical Region Index (exact 3D region parity) */}
-          <div className="max-h-36 overflow-y-auto rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-2 dark:border-[#36504A] dark:bg-[#172927]">
+          <div className="max-h-36 overflow-y-auto rounded-lg border border-[#DDE4EE] bg-[#F8F7F4]/90 p-2 dark:border-white/10 dark:bg-[#0B1524]/80">
             <div className="flex flex-wrap gap-1.5">
               {ANATOMICAL_REGIONS.filter(
                 (r) =>
@@ -728,7 +730,7 @@ export function BodyModel3D({
                     className={`rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                       active
                         ? 'bg-[#E11D48] text-white'
-                        : 'border border-[#E4EAE6] bg-white text-[#202B2A] hover:border-[#168C83] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]'
+                        : 'border border-[#DDE4EE] bg-white text-[#101D31] hover:border-[#294F7F] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA]'
                     }`}
                   >
                     {isAr ? region.labelAr : region.labelEn}
@@ -742,7 +744,7 @@ export function BodyModel3D({
             <div className="space-y-2.5 pt-1">
               <label
                 htmlFor="body-annotation-note"
-                className="block typo-label text-[#202B2A] dark:text-[#F2F7F4]"
+                className="block typo-label text-[#101D31] dark:text-[#F4F6FA]"
               >
                 {isAr ? 'ملاحظة التوثيق السريري' : 'Clinical Finding / Treatment Note'}
               </label>
@@ -756,7 +758,7 @@ export function BodyModel3D({
                     ? 'مثال: شد عضلي بالكتف الأيمن — علاج يدوي وتحفيز كهربائي'
                     : 'e.g. Right subacromial tenderness — manual mobilization + US'
                 }
-                className="w-full rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-2.5 typo-body text-[#202B2A] focus:border-[#168C83] focus:outline-none dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4]"
+                className="w-full rounded-lg border border-[#DDE4EE] bg-white p-2.5 typo-body text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA]"
               />
               {!hideSaveButton && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -778,7 +780,7 @@ export function BodyModel3D({
                     </span>
                   </button>
                   {savedNotice && (
-                    <span className="inline-flex items-center gap-1 typo-helper text-[#168C83]">
+                    <span className="inline-flex items-center gap-1 typo-helper text-[#168C83] dark:text-[#75C5B4]">
                       <CheckCircle2 className="h-4 w-4" />
                       <span>{savedNotice}</span>
                     </span>
@@ -791,13 +793,13 @@ export function BodyModel3D({
 
         {/* Saved Annotations History */}
         {!hideSaveButton && (
-          <div className="rounded-xl border border-[#E4EAE6] bg-white p-4 space-y-2.5 dark:border-[#36504A] dark:bg-[#213633]">
-            <h3 className="typo-control font-semibold">
+          <div className="rounded-xl border border-[#DDE4EE] bg-white/85 p-4 space-y-2.5 dark:border-white/10 dark:bg-[#0E1B2F]/75">
+            <h3 className="typo-control font-semibold text-[#101D31] dark:text-[#F4F6FA]">
               {isAr ? 'سجل المواضع الموثقة' : 'Saved Anatomical Annotations'} (
               {patientAnnotations.length})
             </h3>
             {patientAnnotations.length === 0 ? (
-              <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+              <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                 {isAr
                   ? 'لا توجد توثيقات تشريحية مسجلة بعد.'
                   : 'No anatomical body annotations recorded yet.'}
@@ -809,15 +811,15 @@ export function BodyModel3D({
                   return (
                     <div
                       key={ann.id}
-                      className="rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-2.5 dark:border-[#36504A] dark:bg-[#172927]"
+                      className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-2.5 dark:border-white/10 dark:bg-[#0B1524]/75"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
                               isInitial
-                                ? 'bg-[#E6F4F2] text-[#176B67] dark:bg-[#168C83]/25 dark:text-[#75C5B4]'
-                                : 'bg-[#EEF2FF] text-[#3730A3] dark:bg-[#312E81]/40 dark:text-[#A5B4FC]'
+                                ? 'bg-[#E9F5F2] text-[#176B67] dark:bg-[#168C83]/20 dark:text-[#75C5B4]'
+                                : 'bg-[#F1F5FA] text-[#294F7F] dark:bg-[#294F7F]/25 dark:text-[#C5D8F2]'
                             }`}
                           >
                             {isInitial
@@ -829,11 +831,11 @@ export function BodyModel3D({
                                 : 'Session'}
                           </span>
                           {ann.painScore !== undefined && (
-                            <span className="font-mono-data rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#202B2A] dark:bg-[#213633] dark:text-[#F2F7F4]">
+                            <span className="font-mono-data rounded-md border border-[#DDE4EE] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#101D31] dark:border-white/10 dark:bg-[#132238] dark:text-[#F4F6FA]">
                               VAS {ann.painScore}/10
                             </span>
                           )}
-                          <span className="typo-helper font-medium text-[#168C83]">
+                          <span className="typo-helper font-medium text-[#294F7F] dark:text-[#C5D8F2]">
                             {ann.clinicianName} •{' '}
                             <span className="font-mono-data ltr-isolate">{ann.date}</span>
                           </span>
@@ -841,7 +843,7 @@ export function BodyModel3D({
                         <button
                           type="button"
                           onClick={() => handleRevisitAnnotation(ann)}
-                          className="inline-flex items-center gap-1 rounded px-2 py-0.5 typo-helper text-[#168C83] hover:bg-[#E6F4F2] dark:hover:bg-[#168C83]/20"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 typo-helper text-[#294F7F] hover:bg-[#F1F5FA] dark:text-[#C5D8F2] dark:hover:bg-[#294F7F]/20"
                         >
                           <Eye className="h-3.5 w-3.5" />
                           <span>{isAr ? 'عرض على المجسم' : 'Inspect on 3D'}</span>
@@ -851,7 +853,7 @@ export function BodyModel3D({
                         {ann.selectedAreas.map((areaId) => (
                           <span
                             key={areaId}
-                            className="rounded bg-[#E6F4F2] px-1.5 py-0.5 text-[11px] font-medium text-[#176B67] dark:bg-[#168C83]/20 dark:text-[#75C5B4]"
+                            className="rounded-md bg-[#E9F5F2] px-1.5 py-0.5 text-[11px] font-medium text-[#176B67] dark:bg-[#168C83]/20 dark:text-[#75C5B4]"
                           >
                             {ANATOMICAL_REGION_MAP[areaId]
                               ? getRegionLabel(areaId, locale)
@@ -860,7 +862,7 @@ export function BodyModel3D({
                         ))}
                       </div>
                       {ann.note && (
-                        <p className="mt-1 typo-helper text-[#202B2A] dark:text-[#F2F7F4]">
+                        <p className="mt-1 typo-helper text-[#101D31] dark:text-[#F4F6FA]">
                           {ann.note}
                         </p>
                       )}

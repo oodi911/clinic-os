@@ -41,6 +41,12 @@ import {
 } from '../i18n/translations';
 import { BodyModel3D } from './BodyModel3D';
 import { getRegionLabel } from '../data/bodyModels';
+import {
+  decryptSensitiveJson,
+  EncryptedEnvelope,
+  encryptSensitiveJson,
+  getOrCreateLocalMasterKey,
+} from '../security/localCrypto';
 
 const DRAFT_STORAGE_KEY = 'clinic_os_intake_draft_v1';
 
@@ -156,14 +162,28 @@ export function PatientRegisterModal({
   const [stepError, setStepError] = useState<string | null>(null);
   const [draftLoadedNotice, setDraftLoadedNotice] = useState(false);
 
-  // Hydrate saved draft once when opening
+  // Hydrate encrypted session draft once when opening & purge any legacy plaintext localStorage draft
   useEffect(() => {
     if (!open) return;
     setEnableWalkIn(mode === 'walk-in');
+    let cancelled = false;
     try {
-      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
-      if (raw) {
-        const d = JSON.parse(raw) as Record<string, unknown>;
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore storage cleanup errors
+    }
+    const hydrateDraft = async () => {
+      try {
+        const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as EncryptedEnvelope;
+        if (!parsed || typeof parsed !== 'object' || !('ciphertext' in parsed)) {
+          sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+          return;
+        }
+        const key = await getOrCreateLocalMasterKey();
+        const d = await decryptSensitiveJson<Record<string, unknown>>(parsed, key);
+        if (cancelled) return;
         if (typeof d.firstName === 'string' && d.firstName.trim()) {
           setFirstName(d.firstName);
           setMiddleName(String(d.middleName ?? ''));
@@ -206,62 +226,77 @@ export function PatientRegisterModal({
           setEvaluationSummary(String(d.evaluationSummary ?? ''));
           setDraftLoadedNotice(true);
         }
+      } catch {
+        // ignore decryption or storage errors; fail safely without plaintext fallback
       }
-    } catch {
-      // ignore storage errors
-    }
+    };
+    void hydrateDraft();
+    return () => {
+      cancelled = true;
+    };
   }, [open, mode]);
 
-  // Auto-save draft while typing
+  // Auto-save encrypted draft in sessionStorage (never plaintext localStorage)
   useEffect(() => {
     if (!open) return;
     if (!firstName && !phone && !complaint && !diagnosis && chronicDiseases.length === 0) {
       return;
     }
-    try {
-      localStorage.setItem(
-        DRAFT_STORAGE_KEY,
-        JSON.stringify({
-          firstName,
-          middleName,
-          lastName,
-          dob,
-          sex,
-          heightCm,
-          phone,
-          altPhone,
-          occupation,
-          maritalStatus,
-          address,
-          registeredAt,
-          chronicDiseases,
-          medications,
-          allergies,
-          familyHistory,
-          surgeries,
-          historyNotes,
-          complaint,
-          presentHistory,
-          onsetDate,
-          duration,
-          aggravatingFactors,
-          relievingFactors,
-          functionalLimitations,
-          smokingStatus,
-          exerciseFrequency,
-          sleepQuality,
-          nutritionNotes,
-          hydration,
-          bodyAreas,
-          bodyNote,
-          painBaselineVas,
-          diagnosis,
-          evaluationSummary,
-        })
-      );
-    } catch {
-      // ignore quota
-    }
+    let cancelled = false;
+    const persistDraft = async () => {
+      try {
+        const key = await getOrCreateLocalMasterKey();
+        const envelope = await encryptSensitiveJson(
+          {
+            firstName,
+            middleName,
+            lastName,
+            dob,
+            sex,
+            heightCm,
+            phone,
+            altPhone,
+            occupation,
+            maritalStatus,
+            address,
+            registeredAt,
+            chronicDiseases,
+            medications,
+            allergies,
+            familyHistory,
+            surgeries,
+            historyNotes,
+            complaint,
+            presentHistory,
+            onsetDate,
+            duration,
+            aggravatingFactors,
+            relievingFactors,
+            functionalLimitations,
+            smokingStatus,
+            exerciseFrequency,
+            sleepQuality,
+            nutritionNotes,
+            hydration,
+            bodyAreas,
+            bodyNote,
+            painBaselineVas,
+            diagnosis,
+            evaluationSummary,
+          },
+          key
+        );
+        if (!cancelled) {
+          sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(envelope));
+        }
+      } catch {
+        // fail safely without writing plaintext PHI
+      }
+    };
+    void persistDraft();
+    return () => {
+      cancelled = true;
+    };
   }, [
     open,
     firstName,
@@ -380,6 +415,7 @@ export function PatientRegisterModal({
     setStepError(null);
     setDraftLoadedNotice(false);
     try {
+      sessionStorage.removeItem(DRAFT_STORAGE_KEY);
       localStorage.removeItem(DRAFT_STORAGE_KEY);
     } catch {
       // ignore
@@ -643,30 +679,30 @@ export function PatientRegisterModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#183B3A]/45 p-3 sm:p-4 backdrop-blur-[8px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1524]/60 p-3 sm:p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="register-modal-title"
     >
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#183B3A]/15 bg-white shadow-[0_20px_25px_-5px_rgba(24,59,58,0.16)] dark:border-[#36504A] dark:bg-[#29423D]">
+      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl shadow-2xl dark:border-white/14 dark:bg-[#122036]/96">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#E4EAE6] px-5 py-4 dark:border-[#36504A]">
+        <div className="flex items-center justify-between gap-3 border-b border-[#DDE4EE] px-5 py-4 dark:border-white/10">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2
                 id="register-modal-title"
-                className="typo-section-title text-[#202B2A] dark:text-[#F2F7F4]"
+                className="typo-section-title text-[#101D31] dark:text-[#F4F6FA]"
               >
                 {tx(
                   'Clinical Patient Intake & Registration',
                   'استمارة تسجيل وتقييم المريض السريري'
                 )}
               </h2>
-              <span className="font-mono-data ltr-isolate rounded border border-[#A8BDA8] bg-[#E8F0E8] px-2 py-0.5 typo-helper font-semibold text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+              <span className="font-mono-data ltr-isolate rounded-md border border-[#168C83]/30 bg-[#E9F5F2] px-2 py-0.5 typo-helper font-semibold text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]">
                 {generatedCode}
               </span>
             </div>
-            <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+            <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
               {tx(
                 `Step ${step} of 6 · Guided multi-step physiotherapy clinical intake`,
                 `الخطوة ${step} من 6 · تسجيل سريري موجه متعدد المراحل`
@@ -678,7 +714,7 @@ export function PatientRegisterModal({
               <button
                 type="button"
                 onClick={resetForm}
-                className="typo-btn inline-flex h-8 items-center gap-1 rounded-lg border border-[#E4EAE6] px-2.5 typo-helper text-[#64748B] hover:text-[#202B2A] dark:border-[#36504A] dark:text-[#B3C3BD]"
+                className="typo-btn inline-flex h-8 items-center gap-1 rounded-lg border border-[#DDE4EE] bg-white px-2.5 typo-helper text-[#52637A] transition-colors hover:bg-[#F4F7FB] hover:text-[#101D31] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49] dark:hover:text-white"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{tx('Reset Draft', 'مسح المسودة')}</span>
@@ -688,7 +724,7 @@ export function PatientRegisterModal({
               type="button"
               onClick={onClose}
               aria-label={tx('Close registration modal', 'إغلاق نافذة التسجيل')}
-              className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#64748B] hover:bg-[#F7F9F7] dark:border-[#36504A] dark:text-[#B3C3BD] dark:hover:bg-[#213633]"
+              className="typo-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#DDE4EE] bg-white text-[#52637A] transition-colors hover:bg-[#F4F7FB] hover:text-[#101D31] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:bg-[#1A2D49] dark:hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -696,7 +732,7 @@ export function PatientRegisterModal({
         </div>
 
         {/* Stepper */}
-        <div className="border-b border-[#E4EAE6] bg-[#F7F9F7] px-5 py-2.5 dark:border-[#36504A] dark:bg-[#172927]">
+        <div className="border-b border-[#DDE4EE] bg-[#F4F6FA]/90 px-5 py-2.5 dark:border-white/10 dark:bg-[#0D1A2D]">
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
             {steps.map((s) => {
               const Icon = s.icon;
@@ -709,10 +745,10 @@ export function PatientRegisterModal({
                   onClick={() => handleStepClick(s.num)}
                   className={`typo-btn flex items-center gap-2 rounded-lg px-2.5 py-2 text-start transition-colors ${
                     isActive
-                      ? 'bg-[#168C83] text-white'
+                      ? 'bg-[#101D31] text-white shadow-xs dark:bg-[#294F7F] dark:text-white'
                       : isDone
-                        ? 'bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                        : 'bg-white text-[#64748B] hover:text-[#202B2A] dark:bg-[#213633] dark:text-[#B3C3BD]'
+                        ? 'border border-[#168C83]/30 bg-[#E9F5F2] text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]'
+                        : 'border border-[#DDE4EE] bg-white/90 text-[#52637A] hover:text-[#101D31] dark:border-white/10 dark:bg-[#132238] dark:text-[#B8C4D5] dark:hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -730,7 +766,7 @@ export function PatientRegisterModal({
           {stepError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-3 typo-label text-[#991B1B] dark:border-[#F87171]/40 dark:bg-[#3B1C1D] dark:text-[#FCA5A5]"
+              className="flex items-start gap-2 rounded-xl border border-[#F87171]/50 bg-[#FEF2F2] px-4 py-3 typo-label text-[#991B1B] dark:border-[#F87171]/35 dark:bg-[#3B1C1D]/80 dark:text-[#FCA5A5]"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{stepError}</span>
@@ -742,7 +778,7 @@ export function PatientRegisterModal({
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label htmlFor="intake-first-name" className="typo-label block">
+                  <label htmlFor="intake-first-name" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('First Name *', 'الاسم الأول *')}
                   </label>
                   <input
@@ -754,11 +790,11 @@ export function PatientRegisterModal({
                       setStepError(null);
                     }}
                     placeholder={tx('e.g. Kareem', 'مثال: كريم')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-middle-name" className="typo-label block">
+                  <label htmlFor="intake-middle-name" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Middle Name', 'الاسم الأوسط')}
                   </label>
                   <input
@@ -767,11 +803,11 @@ export function PatientRegisterModal({
                     value={middleName}
                     onChange={(e) => setMiddleName(e.target.value)}
                     placeholder={tx('e.g. Tarek', 'مثال: طارق')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-last-name" className="typo-label block">
+                  <label htmlFor="intake-last-name" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Last Name *', 'اسم العائلة *')}
                   </label>
                   <input
@@ -783,14 +819,14 @@ export function PatientRegisterModal({
                       setStepError(null);
                     }}
                     placeholder={tx('e.g. Mansour', 'مثال: منصور')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <div>
-                  <label htmlFor="intake-dob" className="typo-label block">
+                  <label htmlFor="intake-dob" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Date of Birth *', 'تاريخ الميلاد *')}
                   </label>
                   <input
@@ -802,16 +838,16 @@ export function PatientRegisterModal({
                       setDob(e.target.value);
                       setStepError(null);
                     }}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label className="typo-label block">
+                  <label className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Calculated Age', 'العمر المحسوب')}
                   </label>
                   <div
                     data-testid="calculated-age-display"
-                    className="typo-control mt-1 flex h-10 items-center rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-3 font-mono-data font-semibold text-[#176B67] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#75C5B4]"
+                    className="typo-control mt-1 flex h-10 items-center rounded-lg border border-[#DDE4EE] bg-[#F8F7F4]/90 px-3 font-mono-data font-semibold text-[#176B67] dark:border-white/10 dark:bg-[#0E1B2F]/80 dark:text-[#75C5B4]"
                   >
                     {calculatedAge !== null
                       ? isAr
@@ -821,14 +857,14 @@ export function PatientRegisterModal({
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="intake-sex" className="typo-label block">
+                  <label htmlFor="intake-sex" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Gender', 'النوع')}
                   </label>
                   <select
                     id="intake-sex"
                     value={sex}
                     onChange={(e) => setSex(e.target.value as 'F' | 'M' | 'X')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   >
                     <option value="M">{tx('Male', 'ذكر')}</option>
                     <option value="F">{tx('Female', 'أنثى')}</option>
@@ -836,7 +872,7 @@ export function PatientRegisterModal({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="intake-height" className="typo-label block">
+                  <label htmlFor="intake-height" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Height (cm)', 'الطول (سم)')}
                   </label>
                   <input
@@ -846,14 +882,14 @@ export function PatientRegisterModal({
                     value={heightCm}
                     onChange={(e) => setHeightCm(e.target.value)}
                     placeholder="178"
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label htmlFor="intake-phone" className="typo-label block">
+                  <label htmlFor="intake-phone" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Phone Number *', 'رقم الهاتف *')}
                   </label>
                   <input
@@ -866,11 +902,11 @@ export function PatientRegisterModal({
                       setStepError(null);
                     }}
                     placeholder="+20 100 555 0192"
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-alt-phone" className="typo-label block">
+                  <label htmlFor="intake-alt-phone" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Alternative Contact Number', 'رقم تواصل بديل')}
                   </label>
                   <input
@@ -880,11 +916,11 @@ export function PatientRegisterModal({
                     value={altPhone}
                     onChange={(e) => setAltPhone(e.target.value)}
                     placeholder={tx('Optional', 'اختياري')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-reg-date" className="typo-label block">
+                  <label htmlFor="intake-reg-date" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Registration Date', 'تاريخ التسجيل')}
                   </label>
                   <input
@@ -893,14 +929,14 @@ export function PatientRegisterModal({
                     dir="ltr"
                     value={registeredAt}
                     onChange={(e) => setRegisteredAt(e.target.value)}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label htmlFor="intake-occupation" className="typo-label block">
+                  <label htmlFor="intake-occupation" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Occupation', 'المهنة')}
                   </label>
                   <input
@@ -909,18 +945,18 @@ export function PatientRegisterModal({
                     value={occupation}
                     onChange={(e) => setOccupation(e.target.value)}
                     placeholder={tx('e.g. Architect', 'مثال: مهندس معماري')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-marital" className="typo-label block">
+                  <label htmlFor="intake-marital" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Marital Status', 'الحالة الاجتماعية')}
                   </label>
                   <select
                     id="intake-marital"
                     value={maritalStatus}
                     onChange={(e) => setMaritalStatus(e.target.value)}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   >
                     <option value="">{tx('Select...', 'اختر...')}</option>
                     <option value="Single">{tx('Single', 'أعزب / عزباء')}</option>
@@ -929,7 +965,7 @@ export function PatientRegisterModal({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="intake-address" className="typo-label block">
+                  <label htmlFor="intake-address" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Address', 'العنوان')}
                   </label>
                   <input
@@ -938,7 +974,7 @@ export function PatientRegisterModal({
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder={tx('District / Street', 'الحي / الشارع')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
@@ -949,7 +985,7 @@ export function PatientRegisterModal({
           {step === 2 && (
             <div className="space-y-4">
               <div>
-                <p className="typo-label font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                <p className="typo-label font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                   {tx(
                     'Chronic Conditions & Relevant Medical History (Leave unchecked if none)',
                     'الأمراض المزمنة والتاريخ الطبي ذو الصلة (تترك غير محددة إذا لم توجد)'
@@ -963,8 +999,8 @@ export function PatientRegisterModal({
                         key={opt.id}
                         className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 typo-label transition-colors ${
                           checked
-                            ? 'border-[#168C83] bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                            : 'border-[#E4EAE6] bg-[#F7F9F7] text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]'
+                            ? 'border-[#168C83]/45 bg-[#E9F5F2] text-[#176B67] dark:border-[#168C83]/40 dark:bg-[#168C83]/20 dark:text-[#75C5B4]'
+                            : 'border-[#DDE4EE] bg-[#F8F7F4]/90 text-[#101D31] dark:border-white/10 dark:bg-[#0E1B2F]/80 dark:text-[#F4F6FA]'
                         }`}
                       >
                         <input
@@ -988,7 +1024,7 @@ export function PatientRegisterModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="intake-meds" className="typo-label block">
+                  <label htmlFor="intake-meds" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Current Medications', 'الأدوية الحالية')}
                   </label>
                   <input
@@ -997,11 +1033,11 @@ export function PatientRegisterModal({
                     value={medications}
                     onChange={(e) => setMedications(e.target.value)}
                     placeholder={tx('Leave blank if none', 'اتركه فارغاً إذا لا يوجد')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-allergies" className="typo-label block">
+                  <label htmlFor="intake-allergies" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Allergies', 'الحساسية')}
                   </label>
                   <input
@@ -1010,11 +1046,11 @@ export function PatientRegisterModal({
                     value={allergies}
                     onChange={(e) => setAllergies(e.target.value)}
                     placeholder={tx('Leave blank if none', 'اتركه فارغاً إذا لا يوجد')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-surgeries" className="typo-label block">
+                  <label htmlFor="intake-surgeries" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Prior Surgeries / Hospitalizations', 'العمليات الجراحية السابقة')}
                   </label>
                   <input
@@ -1023,11 +1059,11 @@ export function PatientRegisterModal({
                     value={surgeries}
                     onChange={(e) => setSurgeries(e.target.value)}
                     placeholder={tx('Document only if reported', 'وثّق فقط في حال الإبلاغ عنها')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-family" className="typo-label block">
+                  <label htmlFor="intake-family" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Family History', 'التاريخ العائلي')}
                   </label>
                   <input
@@ -1036,13 +1072,13 @@ export function PatientRegisterModal({
                     value={familyHistory}
                     onChange={(e) => setFamilyHistory(e.target.value)}
                     placeholder={tx('Optional family history', 'اختياري')}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="intake-history-notes" className="typo-label block">
+                <label htmlFor="intake-history-notes" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                   {tx('Additional Medical Notes', 'ملاحظات طبية إضافية')}
                 </label>
                 <textarea
@@ -1050,7 +1086,7 @@ export function PatientRegisterModal({
                   rows={2}
                   value={historyNotes}
                   onChange={(e) => setHistoryNotes(e.target.value)}
-                  className="typo-control mt-1 w-full rounded-lg border border-[#E4EAE6] bg-white p-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1 w-full rounded-lg border border-[#DDE4EE] bg-white/95 p-2.5 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 />
               </div>
             </div>
@@ -1064,7 +1100,7 @@ export function PatientRegisterModal({
                   {tx('Chief Complaint & Present Illness', 'الشكوى الرئيسية وتاريخ المرض الحالي')}
                 </h3>
                 <div>
-                  <label htmlFor="intake-complaint" className="typo-label block">
+                  <label htmlFor="intake-complaint" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Chief Complaint *', 'الشكوى الرئيسية *')}
                   </label>
                   <textarea
@@ -1079,12 +1115,12 @@ export function PatientRegisterModal({
                       'e.g. Radiating lower back pain into left leg when sitting > 20 mins',
                       'مثال: ألم أسفل الظهر يمتد للساق اليسرى عند الجلوس أكثر من 20 دقيقة'
                     )}
-                    className="typo-control mt-1 w-full rounded-lg border border-[#E4EAE6] bg-white p-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 w-full rounded-lg border border-[#DDE4EE] bg-white/95 p-2.5 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="intake-onset" className="typo-label block">
+                    <label htmlFor="intake-onset" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                       {tx('Onset Date', 'تاريخ بداية الأعراض')}
                     </label>
                     <input
@@ -1093,11 +1129,11 @@ export function PatientRegisterModal({
                       dir="ltr"
                       value={onsetDate}
                       onChange={(e) => setOnsetDate(e.target.value)}
-                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="intake-duration" className="typo-label block">
+                    <label htmlFor="intake-duration" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                       {tx('Duration / Course', 'المدة والتطور')}
                     </label>
                     <input
@@ -1106,11 +1142,11 @@ export function PatientRegisterModal({
                       value={duration}
                       onChange={(e) => setDuration(e.target.value)}
                       placeholder={tx('e.g. 3 weeks progressive', 'مثال: 3 أسابيع')}
-                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="intake-aggravating" className="typo-label block">
+                    <label htmlFor="intake-aggravating" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                       {tx('Aggravating Factors', 'العوامل المفاقمة للألم')}
                     </label>
                     <input
@@ -1118,11 +1154,11 @@ export function PatientRegisterModal({
                       type="text"
                       value={aggravatingFactors}
                       onChange={(e) => setAggravatingFactors(e.target.value)}
-                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="intake-relieving" className="typo-label block">
+                    <label htmlFor="intake-relieving" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                       {tx('Relieving Factors', 'العوامل المخففة للألم')}
                     </label>
                     <input
@@ -1130,12 +1166,12 @@ export function PatientRegisterModal({
                       type="text"
                       value={relievingFactors}
                       onChange={(e) => setRelievingFactors(e.target.value)}
-                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                      className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                     />
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="intake-limitations" className="typo-label block">
+                  <label htmlFor="intake-limitations" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Functional Limitations / ADL Impact', 'القيود الوظيفية وتأثيرها اليومي')}
                   </label>
                   <input
@@ -1143,7 +1179,7 @@ export function PatientRegisterModal({
                     type="text"
                     value={functionalLimitations}
                     onChange={(e) => setFunctionalLimitations(e.target.value)}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
@@ -1151,7 +1187,7 @@ export function PatientRegisterModal({
               {enableLifestyleIntake && (
                 <div
                   data-testid="lifestyle-intake-section"
-                  className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-3 dark:border-[#36504A] dark:bg-[#172927]"
+                  className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 space-y-3 dark:border-white/10 dark:bg-[#0E1B2F]/80"
                 >
                   <h3 className="typo-control font-semibold text-[#176B67] dark:text-[#75C5B4]">
                     {tx(
@@ -1161,7 +1197,7 @@ export function PatientRegisterModal({
                   </h3>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
-                      <label htmlFor="intake-smoking" className="typo-label block">
+                      <label htmlFor="intake-smoking" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                         {tx('Smoking Status', 'حالة التدخين')}
                       </label>
                       <input
@@ -1170,11 +1206,11 @@ export function PatientRegisterModal({
                         value={smokingStatus}
                         onChange={(e) => setSmokingStatus(e.target.value)}
                         placeholder={tx('Non-smoker / Former / Active', 'غير مدخن / سابق / حالي')}
-                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="intake-exercise" className="typo-label block">
+                      <label htmlFor="intake-exercise" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                         {tx('Exercise Frequency', 'معدل النشاط الرياضي')}
                       </label>
                       <input
@@ -1183,11 +1219,11 @@ export function PatientRegisterModal({
                         value={exerciseFrequency}
                         onChange={(e) => setExerciseFrequency(e.target.value)}
                         placeholder={tx('e.g. Walking 2x/week', 'مثال: مشي مرتين أسبوعياً')}
-                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="intake-sleep" className="typo-label block">
+                      <label htmlFor="intake-sleep" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                         {tx('Sleep Quality', 'جودة النوم')}
                       </label>
                       <input
@@ -1196,13 +1232,13 @@ export function PatientRegisterModal({
                         value={sleepQuality}
                         onChange={(e) => setSleepQuality(e.target.value)}
                         placeholder={tx('e.g. 6 hrs, disturbed by pain', 'مثال: 6 ساعات')}
-                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                       />
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label htmlFor="intake-nutrition" className="typo-label block">
+                      <label htmlFor="intake-nutrition" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                         {tx('Diet & Nutrition Notes', 'ملاحظات التغذية')}
                       </label>
                       <input
@@ -1210,11 +1246,11 @@ export function PatientRegisterModal({
                         type="text"
                         value={nutritionNotes}
                         onChange={(e) => setNutritionNotes(e.target.value)}
-                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="intake-hydration" className="typo-label block">
+                      <label htmlFor="intake-hydration" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                         {tx('Daily Hydration / Supplements', 'الترطيب اليومي / المكملات')}
                       </label>
                       <input
@@ -1222,7 +1258,7 @@ export function PatientRegisterModal({
                         type="text"
                         value={hydration}
                         onChange={(e) => setHydration(e.target.value)}
-                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                        className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                       />
                     </div>
                   </div>
@@ -1234,15 +1270,15 @@ export function PatientRegisterModal({
           {/* STEP 4: 3D BODY MAP LOCALIZATION */}
           {step === 4 && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-3.5 dark:border-[#36504A] dark:bg-[#172927]">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-3.5 dark:border-white/10 dark:bg-[#0E1B2F]/80">
                 <div>
-                  <p className="typo-label font-semibold">
+                  <p className="typo-label font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                     {tx(
                       'Initial Pain Baseline & Complaint Localization',
                       'تحديد موضع الشكوى ومؤشر الألم المبدئي'
                     )}
                   </p>
-                  <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD]">
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                     {tx(
                       'Saved separately as an Initial Complaint marker so future sessions never overwrite it.',
                       'يُحفظ كعلامة شكوى مبدئية مستقلة لا تُستبدل بتوثيقات الجلسات اللاحقة.'
@@ -1250,7 +1286,7 @@ export function PatientRegisterModal({
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <label htmlFor="intake-vas" className="typo-label font-semibold">
+                  <label htmlFor="intake-vas" className="typo-label font-semibold text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Initial VAS (0–10):', 'مؤشر الألم المبدئي:')}
                   </label>
                   <input
@@ -1265,7 +1301,7 @@ export function PatientRegisterModal({
                         Math.min(10, Math.max(0, Number(e.target.value) || 0))
                       )
                     }
-                    className="typo-control h-9 w-20 rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control h-9 w-20 rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
@@ -1291,7 +1327,7 @@ export function PatientRegisterModal({
           {/* STEP 5: MANUAL DIAGNOSIS, TREATMENT PLAN v1 & WALK-IN */}
           {step === 5 && (
             <div className="space-y-4">
-              <div className="rounded-xl border border-[#A8BDA8] bg-[#E8F0E8]/40 p-3 typo-helper text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+              <div className="rounded-xl border border-[#168C83]/30 bg-[#E9F5F2]/80 p-3 typo-helper text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/15 dark:text-[#75C5B4]">
                 {tx(
                   'Clinician Diagnosis Rule: Initial diagnosis is strictly manual entry by the evaluating clinician.',
                   'قاعدة التوثيق: التشخيص المبدئي يُدخل يدوياً بواسطة الأخصائي المعالج ولا يُنشأ آلياً.'
@@ -1300,7 +1336,7 @@ export function PatientRegisterModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="intake-diagnosis" className="typo-label block">
+                  <label htmlFor="intake-diagnosis" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Initial Clinical Diagnosis *', 'التشخيص السريري المبدئي *')}
                   </label>
                   <input
@@ -1315,18 +1351,18 @@ export function PatientRegisterModal({
                       'e.g. Lumbar Disc Herniation L4-L5',
                       'مثال: انزلاق غضروفي قطني L4-L5'
                     )}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-treating-pt" className="typo-label block">
+                  <label htmlFor="intake-treating-pt" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Treating Physiotherapist', 'أخصائي العلاج الطبيعي المعالج')}
                   </label>
                   <select
                     id="intake-treating-pt"
                     value={treatingTherapistId}
                     onChange={(e) => setTreatingTherapistId(e.target.value)}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   >
                     {therapists.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -1338,7 +1374,7 @@ export function PatientRegisterModal({
               </div>
 
               <div>
-                <label htmlFor="intake-eval-summary" className="typo-label block">
+                <label htmlFor="intake-eval-summary" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                   {tx('Evaluation & Clinical Findings Summary', 'ملخص التقييم والنتائج السريرية')}
                 </label>
                 <textarea
@@ -1350,13 +1386,13 @@ export function PatientRegisterModal({
                     'ROM measurements, special orthopedic tests, neurological screen...',
                     'قياسات المدى الحركي، الاختبارات التقويمية الخاصة، الفحص العصبي...'
                   )}
-                  className="typo-control mt-1 w-full rounded-lg border border-[#E4EAE6] bg-white p-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                  className="typo-control mt-1 w-full rounded-lg border border-[#DDE4EE] bg-white/95 p-2.5 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="intake-ref-doc" className="typo-label block">
+                  <label htmlFor="intake-ref-doc" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Referring Physician (Optional)', 'الطبيب المحوِّل (اختياري)')}
                   </label>
                   <input
@@ -1364,11 +1400,11 @@ export function PatientRegisterModal({
                     type="text"
                     value={referringDoctor}
                     onChange={(e) => setReferringDoctor(e.target.value)}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="intake-precautions" className="typo-label block">
+                  <label htmlFor="intake-precautions" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                     {tx('Clinical Precautions (comma separated)', 'الاحتياطات السريرية (مفصولة بفاصلة)')}
                   </label>
                   <input
@@ -1380,14 +1416,14 @@ export function PatientRegisterModal({
                       'e.g. Avoid loaded spinal flexion',
                       'مثال: تجنب ثني العمود الفقري مع أحمال'
                     )}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                    className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                   />
                 </div>
               </div>
 
               {/* Treatment Plan v1 Builder */}
-              <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-3 dark:border-[#36504A] dark:bg-[#172927]">
-                <label className="flex cursor-pointer items-center gap-2 typo-control font-semibold">
+              <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 space-y-3 dark:border-white/10 dark:bg-[#0E1B2F]/80">
+                <label className="flex cursor-pointer items-center gap-2 typo-control font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                   <input
                     type="checkbox"
                     checked={createInitialPlan}
@@ -1406,14 +1442,14 @@ export function PatientRegisterModal({
                   <div className="space-y-3 pt-1">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div className="sm:col-span-2">
-                        <label htmlFor="intake-plan-pkg" className="typo-label block">
+                        <label htmlFor="intake-plan-pkg" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Clinical Package / Protocol (EGP)', 'الباقة العلاجية / البروتوكول (ج.م)')}
                         </label>
                         <select
                           id="intake-plan-pkg"
                           value={planPackageId}
                           onChange={(e) => handlePackageChange(e.target.value)}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         >
                           {EGP_TREATMENT_PACKAGES.map((pkg) => (
                             <option key={pkg.id} value={pkg.id}>
@@ -1424,7 +1460,7 @@ export function PatientRegisterModal({
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="intake-plan-sessions" className="typo-label block">
+                        <label htmlFor="intake-plan-sessions" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Total Sessions', 'عدد الجلسات')}
                         </label>
                         <input
@@ -1434,14 +1470,14 @@ export function PatientRegisterModal({
                           min="1"
                           value={planTotalSessions}
                           onChange={(e) => setPlanTotalSessions(e.target.value)}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label htmlFor="intake-plan-title" className="typo-label block">
+                        <label htmlFor="intake-plan-title" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Plan Title', 'عنوان الخطة العلاجية')}
                         </label>
                         <input
@@ -1453,11 +1489,11 @@ export function PatientRegisterModal({
                             'Auto-derived from diagnosis if blank',
                             'يُشتق من التشخيص إذا تُرك فارغاً'
                           )}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         />
                       </div>
                       <div>
-                        <label htmlFor="intake-plan-freq" className="typo-label block">
+                        <label htmlFor="intake-plan-freq" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Session Frequency', 'تكرار الجلسات')}
                         </label>
                         <input
@@ -1465,14 +1501,14 @@ export function PatientRegisterModal({
                           type="text"
                           value={planFrequency}
                           onChange={(e) => setPlanFrequency(e.target.value)}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label htmlFor="intake-plan-goals" className="typo-label block">
+                        <label htmlFor="intake-plan-goals" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Rehabilitation Goals', 'الأهداف التأهيلية')}
                         </label>
                         <input
@@ -1484,11 +1520,11 @@ export function PatientRegisterModal({
                             'e.g. Pain-free sitting 60 min & core endurance',
                             'مثال: الجلوس بدون ألم وتقوية الجذع'
                           )}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         />
                       </div>
                       <div>
-                        <label htmlFor="intake-plan-interventions" className="typo-label block">
+                        <label htmlFor="intake-plan-interventions" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Planned Interventions', 'التدخلات العلاجية المخططة')}
                         </label>
                         <input
@@ -1500,7 +1536,7 @@ export function PatientRegisterModal({
                             'e.g. McKenzie extension, manual decompression',
                             'مثال: تمارين ماكنزي والعلاج اليدوي'
                           )}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-3 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-3 text-[#101D31] placeholder:text-[#7B8BA1] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         />
                       </div>
                     </div>
@@ -1509,8 +1545,8 @@ export function PatientRegisterModal({
               </div>
 
               {/* Optional Walk-In Queue Assignment */}
-              <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-3 dark:border-[#36504A] dark:bg-[#172927]">
-                <label className="flex cursor-pointer items-center gap-2 typo-control font-semibold">
+              <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 space-y-3 dark:border-white/10 dark:bg-[#0E1B2F]/80">
+                <label className="flex cursor-pointer items-center gap-2 typo-control font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                   <input
                     type="checkbox"
                     checked={enableWalkIn}
@@ -1529,7 +1565,7 @@ export function PatientRegisterModal({
                   <div className="space-y-3 pt-1">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label htmlFor="walkin-therapist" className="typo-label block">
+                        <label htmlFor="walkin-therapist" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Physiotherapist', 'أخصائي العلاج الطبيعي')}
                         </label>
                         <select
@@ -1539,7 +1575,7 @@ export function PatientRegisterModal({
                             setWalkInTherapistId(e.target.value);
                             setStepError(null);
                           }}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         >
                           {therapists.map((t) => (
                             <option key={t.id} value={t.id}>
@@ -1548,13 +1584,13 @@ export function PatientRegisterModal({
                           ))}
                         </select>
                         {selectedWalkInTherapist && (
-                          <p className="typo-helper mt-1 text-[#64748B] dark:text-[#B3C3BD]">
+                          <p className="typo-helper mt-1 text-[#52637A] dark:text-[#B8C4D5]">
                             {getTherapistStatusHelper(selectedWalkInTherapist.status, locale)}
                           </p>
                         )}
                       </div>
                       <div>
-                        <label htmlFor="walkin-slot" className="typo-label block">
+                        <label htmlFor="walkin-slot" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Start Time', 'وقت البدء')}
                         </label>
                         <select
@@ -1564,7 +1600,7 @@ export function PatientRegisterModal({
                             setStartHour(e.target.value);
                             setStepError(null);
                           }}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 font-mono-data text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 font-mono-data text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         >
                           <option value="11.5">11:30</option>
                           <option value="12">12:00</option>
@@ -1575,14 +1611,14 @@ export function PatientRegisterModal({
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="walkin-type" className="typo-label block">
+                        <label htmlFor="walkin-type" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                           {tx('Visit Type', 'نوع الزيارة')}
                         </label>
                         <select
                           id="walkin-type"
                           value={visitType}
                           onChange={(e) => setVisitType(e.target.value as VisitType)}
-                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                          className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                         >
                           <option value="In-Clinic">{translateVisitType('In-Clinic', locale)}</option>
                           <option value="Home Visit">{translateVisitType('Home Visit', locale)}</option>
@@ -1590,14 +1626,14 @@ export function PatientRegisterModal({
                       </div>
                       {visitType === 'In-Clinic' && (
                         <div>
-                          <label htmlFor="walkin-room" className="typo-label block">
+                          <label htmlFor="walkin-room" className="typo-label block text-[#101D31] dark:text-[#E2E9F2]">
                             {tx('Treatment Room', 'غرفة العلاج')}
                           </label>
                           <select
                             id="walkin-room"
                             value={room}
                             onChange={(e) => setRoom(e.target.value as TreatmentRoom)}
-                            className="typo-control mt-1 h-10 w-full rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4]"
+                            className="typo-control mt-1 h-10 w-full rounded-lg border border-[#DDE4EE] bg-white/95 px-2.5 text-[#101D31] focus:border-[#294F7F] focus:outline-none dark:border-white/12 dark:bg-[#0E1B2F] dark:text-[#F4F6FA]"
                           >
                             <option value="Room 1">{translateRoom('Room 1', locale)}</option>
                             <option value="Room 2">{translateRoom('Room 2', locale)}</option>
@@ -1620,60 +1656,60 @@ export function PatientRegisterModal({
           {step === 6 && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-1.5 dark:border-[#36504A] dark:bg-[#172927]">
+                <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 space-y-1.5 dark:border-white/10 dark:bg-[#0E1B2F]/80">
                   <p className="typo-label font-semibold text-[#176B67] dark:text-[#75C5B4]">
                     {tx('A. Personal Information', 'أ. البيانات الشخصية')}
                   </p>
-                  <p className="typo-body font-semibold">{fullName}</p>
-                  <p className="typo-helper font-mono-data ltr-isolate">
+                  <p className="typo-body font-semibold text-[#101D31] dark:text-[#F4F6FA]">{fullName}</p>
+                  <p className="typo-helper font-mono-data ltr-isolate text-[#52637A] dark:text-[#B8C4D5]">
                     {generatedCode} · {dob} ({calculatedAge}y) · {sex}
                     {heightCm ? ` · ${heightCm} cm` : ''}
                   </p>
-                  <p className="typo-helper">
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                     {tx('Phone:', 'الهاتف:')} <span className="font-mono-data ltr-isolate">{phone}</span>
                     {altPhone ? ` / ${altPhone}` : ''}
                   </p>
-                  <p className="typo-helper">
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                     {tx('Occupation:', 'المهنة:')} {occupation.trim() || notDocumentedText} ·{' '}
                     {tx('Marital:', 'الحالة:')} {maritalStatus || notDocumentedText}
                   </p>
-                  <p className="typo-helper">
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                     {tx('Address:', 'العنوان:')} {address.trim() || notDocumentedText}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-1.5 dark:border-[#36504A] dark:bg-[#172927]">
+                <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 space-y-1.5 dark:border-white/10 dark:bg-[#0E1B2F]/80">
                   <p className="typo-label font-semibold text-[#176B67] dark:text-[#75C5B4]">
                     {tx('B. Medical History', 'ب. التاريخ الطبي')}
                   </p>
-                  <p className="typo-helper">
-                    <strong>{tx('Chronic Conditions:', 'الأمراض المزمنة:')}</strong>{' '}
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
+                    <strong className="text-[#101D31] dark:text-[#F4F6FA]">{tx('Chronic Conditions:', 'الأمراض المزمنة:')}</strong>{' '}
                     {chronicDiseases.length > 0 ? chronicDiseases.join(', ') : notDocumentedText}
                   </p>
-                  <p className="typo-helper">
-                    <strong>{tx('Medications:', 'الأدوية:')}</strong>{' '}
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
+                    <strong className="text-[#101D31] dark:text-[#F4F6FA]">{tx('Medications:', 'الأدوية:')}</strong>{' '}
                     {medications.trim() || notDocumentedText}
                   </p>
-                  <p className="typo-helper">
-                    <strong>{tx('Allergies:', 'الحساسية:')}</strong>{' '}
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
+                    <strong className="text-[#101D31] dark:text-[#F4F6FA]">{tx('Allergies:', 'الحساسية:')}</strong>{' '}
                     {allergies.trim() || notDocumentedText}
                   </p>
-                  <p className="typo-helper">
-                    <strong>{tx('Surgeries:', 'الجراحات:')}</strong>{' '}
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
+                    <strong className="text-[#101D31] dark:text-[#F4F6FA]">{tx('Surgeries:', 'الجراحات:')}</strong>{' '}
                     {surgeries.trim() || notDocumentedText}
                   </p>
-                  <p className="typo-helper">
-                    <strong>{tx('Family History:', 'التاريخ العائلي:')}</strong>{' '}
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
+                    <strong className="text-[#101D31] dark:text-[#F4F6FA]">{tx('Family History:', 'التاريخ العائلي:')}</strong>{' '}
                     {familyHistory.trim() || notDocumentedText}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-1.5 dark:border-[#36504A] dark:bg-[#172927]">
+                <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 space-y-1.5 dark:border-white/10 dark:bg-[#0E1B2F]/80">
                   <p className="typo-label font-semibold text-[#176B67] dark:text-[#75C5B4]">
                     {tx('C & D. Complaint & 3D Localization', 'ج ود. الشكوى والخريطة ثلاثية الأبعاد')}
                   </p>
-                  <p className="typo-body">{complaint.trim() || notDocumentedText}</p>
-                  <p className="typo-helper font-mono-data">
+                  <p className="typo-body text-[#101D31] dark:text-[#F4F6FA]">{complaint.trim() || notDocumentedText}</p>
+                  <p className="typo-helper font-mono-data text-[#52637A] dark:text-[#B8C4D5]">
                     {tx('Initial Pain VAS:', 'مؤشر الألم المبدئي:')} {painBaselineVas}/10
                   </p>
                   <div className="flex flex-wrap gap-1 pt-1">
@@ -1681,27 +1717,27 @@ export function PatientRegisterModal({
                       bodyAreas.map((rid) => (
                         <span
                           key={rid}
-                          className="rounded bg-[#E6F4F2] px-2 py-0.5 text-[11px] font-medium text-[#176B67] dark:bg-[#168C83]/20 dark:text-[#75C5B4]"
+                          className="rounded-md border border-[#168C83]/30 bg-[#E9F5F2] px-2 py-0.5 text-[11px] font-medium text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]"
                         >
                           {getRegionLabel(rid, locale)}
                         </span>
                       ))
                     ) : (
-                      <span className="typo-helper text-[#64748B]">{notDocumentedText}</span>
+                      <span className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">{notDocumentedText}</span>
                     )}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#E4EAE6] bg-[#F7F9F7] p-4 space-y-1.5 dark:border-[#36504A] dark:bg-[#172927]">
+                <div className="rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 p-4 space-y-1.5 dark:border-white/10 dark:bg-[#0E1B2F]/80">
                   <p className="typo-label font-semibold text-[#176B67] dark:text-[#75C5B4]">
                     {tx('E. Diagnosis & Plan v1', 'هـ. التشخيص والخطة العلاجية')}
                   </p>
-                  <p className="typo-body font-semibold">{diagnosis.trim()}</p>
-                  <p className="typo-helper">
+                  <p className="typo-body font-semibold text-[#101D31] dark:text-[#F4F6FA]">{diagnosis.trim()}</p>
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                     {tx('Treating PT:', 'الأخصائي المعالج:')}{' '}
                     {therapists.find((t) => t.id === treatingTherapistId)?.name}
                   </p>
-                  <p className="typo-helper">
+                  <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5]">
                     {createInitialPlan
                       ? tx(
                           `Plan v1: ${planTitle.trim() || diagnosis.trim()} (${planTotalSessions} sessions · ${planFrequency})`,
@@ -1710,7 +1746,7 @@ export function PatientRegisterModal({
                       : notDocumentedText}
                   </p>
                   {enableWalkIn && (
-                    <p className="typo-helper font-semibold text-[#168C83]">
+                    <p className="typo-helper font-semibold text-[#168C83] dark:text-[#75C5B4]">
                       {tx('Walk-in Check-In scheduled for today', 'سيتم تسجيل حضور فوري لليوم')}
                     </p>
                   )}
@@ -1721,11 +1757,11 @@ export function PatientRegisterModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between gap-3 border-t border-[#E4EAE6] bg-white px-5 py-4 dark:border-[#36504A] dark:bg-[#29423D]">
+        <div className="flex items-center justify-between gap-3 border-t border-[#DDE4EE] bg-white/90 px-5 py-4 dark:border-white/10 dark:bg-[#122036]/96">
           <button
             type="button"
             onClick={step === 1 ? onClose : handleBack}
-            className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E4EAE6] px-4 typo-control text-[#202B2A] hover:bg-[#F7F9F7] dark:border-[#36504A] dark:text-[#F2F7F4] dark:hover:bg-[#213633]"
+            className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#DDE4EE] bg-white px-4 typo-control text-[#101D31] transition-colors hover:bg-[#F4F7FB] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#1A2D49]"
           >
             {step > 1 && <ChevronLeft className="h-4 w-4 rtl:rotate-180" />}
             <span>{step === 1 ? tx('Cancel', 'إلغاء') : tx('Back', 'السابق')}</span>
@@ -1735,7 +1771,7 @@ export function PatientRegisterModal({
             <button
               type="button"
               onClick={handleNext}
-              className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#168C83] px-5 typo-control text-white hover:bg-[#176B67]"
+              className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#101D31] px-5 typo-control text-white shadow-xs transition-colors hover:bg-[#1B2F4D] dark:bg-[#294F7F] dark:hover:bg-[#35629B]"
             >
               <span>{tx('Next Step', 'الخطوة التالية')}</span>
               <ChevronRight className="h-4 w-4 rtl:rotate-180" />
@@ -1744,7 +1780,7 @@ export function PatientRegisterModal({
             <button
               type="button"
               onClick={handleSubmitFinal}
-              className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#168C83] px-5 typo-control text-white hover:bg-[#176B67]"
+              className="typo-btn inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#168C83] px-5 typo-control text-white shadow-xs transition-colors hover:bg-[#176B67]"
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>

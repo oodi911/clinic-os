@@ -150,7 +150,7 @@ export function TopHeader({
   return (
     <header
       data-testid="clinic-top-header"
-      className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 sm:gap-3 border-b border-[#E4EAE6] bg-white px-2.5 sm:px-4 lg:px-6 dark:border-[#36504A] dark:bg-[#213633]"
+      className="glass-header sticky top-0 z-30 flex h-16 items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 lg:px-6"
     >
       {/* Start: Mobile Drawer Trigger + Brand Compact + Global Patient Search */}
       <div className="flex flex-1 items-center gap-2 min-w-0">
@@ -158,12 +158,12 @@ export function TopHeader({
           type="button"
           onClick={onOpenMobileNav}
           aria-label={tx('Open navigation menu', 'فتح قائمة التنقل')}
-          className="typo-btn flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg border border-[#E4EAE6] text-[#202B2A] hover:bg-[#F7F9F7] lg:hidden dark:border-[#36504A] dark:text-[#F2F7F4] dark:hover:bg-[#29423D]"
+          className="typo-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#DDE4EE] bg-white/80 text-[#101D31] hover:bg-[#F1F5FA] lg:hidden dark:border-white/12 dark:bg-white/5 dark:text-[#F4F6FA] dark:hover:bg-white/10"
         >
           <Menu className="h-[18px] w-[18px]" />
         </button>
 
-        <span className="typo-control font-semibold text-[#183B3A] dark:text-[#75C5B4] truncate md:hidden">
+        <span className="typo-control font-bold text-[#101D31] dark:text-[#F4F6FA] truncate md:hidden">
           Clinic OS
         </span>
 
@@ -171,7 +171,7 @@ export function TopHeader({
           <label htmlFor="global-clinic-search" className="sr-only">
             {tx('Search patients, IDs, or diagnoses', 'ابحث عن المرضى أو أرقام الملفات أو التشخيص')}
           </label>
-          <Search className="pointer-events-none absolute start-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[#64748B] dark:text-[#B3C3BD]" />
+          <Search className="pointer-events-none absolute start-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[#52637A] dark:text-[#B8C4D5]" />
           <input
             ref={searchInputRef}
             id="global-clinic-search"
@@ -184,26 +184,26 @@ export function TopHeader({
               'Search patient, ID, or diagnosis...',
               'ابحث عن مريض، رقم ملف، أو تشخيص...'
             )}
-            className="typo-control h-9 w-full rounded-lg border border-[#E4EAE6] bg-white ps-9 pe-14 text-[#202B2A] placeholder:text-[#64748B] transition-shadow focus:border-[#168C83] focus:outline-none focus:shadow-[0_0_0_3px_rgba(22,140,131,0.15)] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#F2F7F4] dark:placeholder:text-[#B3C3BD] dark:focus:border-[#75C5B4]"
+            className="typo-control h-9 w-full rounded-xl border border-[#DDE4EE] bg-[#F8F7F4]/90 ps-9 pe-14 text-[#101D31] placeholder:text-[#64748B] transition-all focus:border-[#294F7F] focus:bg-white focus:outline-none focus:shadow-[0_0_0_3px_rgba(41,79,127,0.14)] dark:border-white/12 dark:bg-[#0D1A2D]/80 dark:text-[#F4F6FA] dark:placeholder:text-[#94A3B8] dark:focus:border-[#6A98D1] dark:focus:bg-[#101D31]"
           />
           {searchQuery ? (
             <button
               type="button"
               onClick={() => onChangeSearch('')}
               aria-label={tx('Clear search', 'مسح البحث')}
-              className="absolute end-2.5 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD] dark:hover:text-white"
+              className="absolute end-2.5 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-[#52637A] hover:text-[#101D31] dark:text-[#B8C4D5] dark:hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           ) : (
-            <kbd className="typo-label pointer-events-none absolute end-2.5 top-1/2 z-10 -translate-y-1/2 rounded border border-[#E4EAE6] bg-[#F7F9F7] px-1.5 py-0.5 font-mono-data text-[#64748B] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#B3C3BD]">
+            <kbd className="typo-helper pointer-events-none absolute end-2.5 top-1/2 z-10 -translate-y-1/2 rounded-md border border-[#DDE4EE] bg-white px-1.5 py-0.5 font-mono-data text-[#52637A] dark:border-white/12 dark:bg-[#16263E] dark:text-[#B8C4D5]">
               <span className="ltr-isolate">⌘K</span>
             </kbd>
           )}
 
           {searchFocused && quickMatches.length > 0 && (
-            <div className="absolute start-0 end-0 mt-1.5 rounded-lg border border-[#E4EAE6] bg-white p-1.5 shadow-[0_4px_16px_-2px_rgba(24,59,58,0.08)] dark:border-[#36504A] dark:bg-[#29423D]">
-              <p className="typo-label px-2.5 py-1 text-[#64748B] dark:text-[#B3C3BD]">
+            <div className="absolute start-0 end-0 mt-1.5 rounded-xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl p-1.5 shadow-[0_12px_32px_-8px_rgba(16,29,49,0.16)] dark:border-white/12 dark:bg-[#122036]/95">
+              <p className="typo-helper px-2.5 py-1 font-medium text-[#52637A] dark:text-[#B8C4D5]">
                 {tx('Open Patient EMR', 'فتح السجل الطبي للمريض')}
               </p>
               {quickMatches.map((match) => (
@@ -215,13 +215,13 @@ export function TopHeader({
                     onJumpToPatient(match.id);
                     setSearchFocused(false);
                   }}
-                  className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-start hover:bg-[#F7F9F7] dark:hover:bg-[#213633]"
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-start hover:bg-[#F4F7FB] dark:hover:bg-white/8"
                 >
                   <div className="min-w-0">
-                    <span className="typo-control text-[#202B2A] dark:text-[#F2F7F4]">
+                    <span className="typo-control text-[#101D31] dark:text-[#F4F6FA]">
                       {match.name}
                     </span>
-                    <span className="typo-helper ms-2 font-mono-data ltr-isolate text-[#64748B] dark:text-[#B3C3BD]">
+                    <span className="typo-helper ms-2 font-mono-data ltr-isolate text-[#52637A] dark:text-[#B8C4D5]">
                       {match.patientCode}
                     </span>
                   </div>
@@ -276,16 +276,16 @@ export function TopHeader({
           data-testid="language-switcher"
           role="group"
           aria-label={tx('Interface language', 'لغة الواجهة')}
-          className="flex h-11 sm:h-9 items-center rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] p-0.5 shrink-0 dark:border-[#36504A] dark:bg-[#172927]"
+          className="flex h-10 sm:h-9 items-center rounded-xl border border-[#DDE4EE] bg-[#F4F6FA] p-0.5 shrink-0 dark:border-white/12 dark:bg-[#0D1A2D]"
         >
           <button
             type="button"
             onClick={() => setLocale('en')}
             aria-pressed={locale === 'en'}
-            className={`typo-btn typo-label inline-flex h-9 sm:h-7 min-w-[38px] sm:min-w-[66px] items-center justify-center rounded-md px-2 whitespace-nowrap transition-colors ${
+            className={`typo-btn typo-label inline-flex h-8 sm:h-7 min-w-[38px] sm:min-w-[66px] items-center justify-center rounded-lg px-2 whitespace-nowrap transition-colors ${
               locale === 'en'
-                ? 'bg-white text-[#176B67] shadow-xs dark:bg-[#29423D] dark:text-[#75C5B4]'
-                : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD] dark:hover:text-white'
+                ? 'bg-[#101D31] text-white shadow-xs dark:bg-[#294F7F] dark:text-white'
+                : 'text-[#52637A] hover:text-[#101D31] dark:text-[#B8C4D5] dark:hover:text-white'
             }`}
           >
             <span className="hidden sm:inline">English</span>
@@ -295,10 +295,10 @@ export function TopHeader({
             type="button"
             onClick={() => setLocale('ar')}
             aria-pressed={locale === 'ar'}
-            className={`typo-btn typo-label inline-flex h-9 sm:h-7 min-w-[38px] sm:min-w-[66px] items-center justify-center rounded-md px-2 whitespace-nowrap transition-colors ${
+            className={`typo-btn typo-label inline-flex h-8 sm:h-7 min-w-[38px] sm:min-w-[66px] items-center justify-center rounded-lg px-2 whitespace-nowrap transition-colors ${
               locale === 'ar'
-                ? 'bg-white text-[#176B67] shadow-xs dark:bg-[#29423D] dark:text-[#75C5B4]'
-                : 'text-[#64748B] hover:text-[#202B2A] dark:text-[#B3C3BD] dark:hover:text-white'
+                ? 'bg-[#101D31] text-white shadow-xs dark:bg-[#294F7F] dark:text-white'
+                : 'text-[#52637A] hover:text-[#101D31] dark:text-[#B8C4D5] dark:hover:text-white'
             }`}
           >
             <span className="hidden sm:inline">العربية</span>
@@ -319,7 +319,7 @@ export function TopHeader({
               aria-expanded={statusMenuOpen}
               aria-label={tx('Therapist availability status', 'حالة توفر الأخصائي')}
               title={getTherapistStatusHelper(liveStatus, locale)}
-              className="typo-btn typo-label flex h-9 items-center gap-1.5 rounded-lg border border-[#E4EAE6] bg-white px-2.5 text-[#202B2A] hover:bg-[#F7F9F7] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4] dark:hover:bg-[#29423D]"
+              className="typo-btn typo-label flex h-9 items-center gap-1.5 rounded-xl border border-[#DDE4EE] bg-white/85 px-2.5 text-[#101D31] hover:bg-[#F4F7FB] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#294F7F] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#192D4A]"
             >
               <span
                 className={`h-2 w-2 rounded-full shrink-0 ${currentStatusOption.dotColor}`}
@@ -328,15 +328,15 @@ export function TopHeader({
               <span className="hidden lg:inline whitespace-nowrap">
                 {translateTherapistLiveStatus(liveStatus, locale)}
               </span>
-              <ChevronDown className="h-3.5 w-3.5 text-[#64748B] dark:text-[#B3C3BD] shrink-0" />
+              <ChevronDown className="h-3.5 w-3.5 text-[#52637A] dark:text-[#B8C4D5] shrink-0" />
             </button>
 
             {statusMenuOpen && (
               <div
                 role="menu"
-                className="absolute end-0 mt-1.5 w-72 rounded-xl border border-[#E4EAE6] bg-white p-1.5 shadow-[0_4px_16px_-2px_rgba(24,59,58,0.08)] dark:border-[#36504A] dark:bg-[#29423D]"
+                className="absolute end-0 mt-1.5 w-72 rounded-xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl p-1.5 shadow-[0_12px_32px_-8px_rgba(16,29,49,0.16)] dark:border-white/12 dark:bg-[#122036]/95"
               >
-                <p className="typo-label px-2.5 py-1 text-[#64748B] dark:text-[#B3C3BD]">
+                <p className="typo-helper px-2.5 py-1 font-medium text-[#52637A] dark:text-[#B8C4D5]">
                   {tx('Therapist Availability Status', 'حالة توفر الأخصائي')}
                 </p>
                 {LIVE_STATUS_OPTIONS.map((opt) => (
@@ -350,8 +350,8 @@ export function TopHeader({
                     }}
                     className={`typo-btn flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-start transition-colors ${
                       opt.value === liveStatus
-                        ? 'bg-[#E8F0E8] text-[#176B67] dark:bg-[#1D3732] dark:text-[#75C5B4]'
-                        : 'text-[#202B2A] hover:bg-[#F7F9F7] dark:text-[#F2F7F4] dark:hover:bg-[#213633]'
+                        ? 'bg-[#EEF3FA] text-[#294F7F] dark:bg-[#294F7F]/25 dark:text-[#C5D8F2]'
+                        : 'text-[#101D31] hover:bg-[#F4F7FB] dark:text-[#F4F6FA] dark:hover:bg-white/8'
                     }`}
                   >
                     <span
@@ -362,7 +362,7 @@ export function TopHeader({
                       <span className="typo-label block font-semibold">
                         {translateTherapistLiveStatus(opt.value, locale)}
                       </span>
-                      <span className="typo-helper block text-[#64748B] dark:text-[#B3C3BD]">
+                      <span className="typo-helper block text-[#52637A] dark:text-[#B8C4D5]">
                         {getTherapistStatusHelper(opt.value, locale)}
                       </span>
                     </div>
@@ -381,12 +381,12 @@ export function TopHeader({
                 ? tx('Switch to light mode', 'التبديل إلى الوضع النهاري')
                 : tx('Switch to dark mode', 'التبديل إلى الوضع الليلي')
             }
-            className="typo-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E4EAE6] bg-white text-[#202B2A] hover:bg-[#F7F9F7] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4] dark:hover:bg-[#29423D]"
+            className="typo-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#DDE4EE] bg-white/85 text-[#101D31] hover:bg-[#F4F7FB] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#294F7F] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#192D4A]"
           >
             {darkMode ? (
-              <Sun className="h-[18px] w-[18px] text-[#75C5B4]" />
+              <Sun className="h-[18px] w-[18px] text-[#D6B978]" />
             ) : (
-              <Moon className="h-[18px] w-[18px] text-[#64748B]" />
+              <Moon className="h-[18px] w-[18px] text-[#294F7F]" />
             )}
           </button>
 
@@ -400,11 +400,11 @@ export function TopHeader({
                 `Waiting patients (${waitingAppointments.length})`,
                 `المرضى في الانتظار (${waitingAppointments.length})`
               )}
-              className="typo-btn relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4EAE6] bg-white text-[#202B2A] hover:bg-[#F7F9F7] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] dark:border-[#36504A] dark:bg-[#213633] dark:text-[#F2F7F4] dark:hover:bg-[#29423D]"
+              className="typo-btn relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#DDE4EE] bg-white/85 text-[#101D31] hover:bg-[#F4F7FB] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#294F7F] dark:border-white/12 dark:bg-[#132238] dark:text-[#F4F6FA] dark:hover:bg-[#192D4A]"
             >
-              <Bell className="h-[18px] w-[18px] text-[#64748B] dark:text-[#B3C3BD]" />
+              <Bell className="h-[18px] w-[18px] text-[#52637A] dark:text-[#B8C4D5]" />
               {waitingAppointments.length > 0 && (
-                <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-[#D97706] dark:bg-[#FCD34D]" />
+                <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-[#D6B978]" />
               )}
             </button>
 
@@ -463,14 +463,14 @@ export function TopHeader({
           </div>
 
           {/* Authenticated Staff Profile & Sign Out Menu */}
-          <div className="relative shrink-0 ps-1.5 border-s border-[#E4EAE6] dark:border-[#36504A]" ref={accountRef}>
+          <div className="relative shrink-0 ps-2 border-s border-[#DDE4EE] dark:border-white/12" ref={accountRef}>
             <button
               type="button"
               data-testid="authenticated-user-trigger"
               onClick={() => setAccountMenuOpen((o) => !o)}
               aria-expanded={accountMenuOpen}
               aria-label={tx('Authenticated staff account', 'حساب الموظف المسجل')}
-              className="typo-btn flex h-9 items-center gap-2 rounded-lg px-1.5 hover:bg-[#F7F9F7] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168C83] dark:hover:bg-[#29423D]"
+              className="typo-btn flex h-9 items-center gap-2 rounded-xl px-1.5 hover:bg-[#F4F7FB] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#294F7F] dark:hover:bg-white/8"
             >
               <PractitionerAvatar
                 name={currentUser.displayName}
@@ -479,26 +479,26 @@ export function TopHeader({
                 size="sm"
               />
               <div className="hidden xl:block text-start leading-tight">
-                <p className="typo-label font-semibold text-[#202B2A] dark:text-[#F2F7F4] whitespace-nowrap">
+                <p className="typo-label font-semibold text-[#101D31] dark:text-[#F4F6FA] whitespace-nowrap">
                   {currentUser.displayName}
                 </p>
-                <p className="typo-helper text-[#64748B] dark:text-[#B3C3BD] whitespace-nowrap">
+                <p className="typo-helper text-[#52637A] dark:text-[#B8C4D5] whitespace-nowrap">
                   {translateUserRole(currentUser.role, locale)}
                 </p>
               </div>
-              <ChevronDown className="h-3.5 w-3.5 text-[#64748B] dark:text-[#B3C3BD] shrink-0" />
+              <ChevronDown className="h-3.5 w-3.5 text-[#52637A] dark:text-[#B8C4D5] shrink-0" />
             </button>
 
             {accountMenuOpen && (
               <div
                 role="menu"
-                className="absolute end-0 mt-1.5 w-64 rounded-xl border border-[#E4EAE6] bg-white p-2 shadow-[0_4px_16px_-2px_rgba(24,59,58,0.08)] space-y-1.5 dark:border-[#36504A] dark:bg-[#29423D]"
+                className="absolute end-0 mt-1.5 w-64 rounded-xl border border-[#DDE4EE] bg-white/95 backdrop-blur-xl p-2 shadow-[0_12px_32px_-8px_rgba(16,29,49,0.18)] space-y-1.5 dark:border-white/12 dark:bg-[#122036]/95"
               >
-                <div className="rounded-lg bg-[#F7F9F7] px-3 py-2 dark:bg-[#172927]">
-                  <p className="typo-label font-semibold text-[#202B2A] dark:text-[#F2F7F4]">
+                <div className="rounded-lg bg-[#F8F7F4] px-3 py-2 dark:bg-[#0D1A2D]">
+                  <p className="typo-label font-semibold text-[#101D31] dark:text-[#F4F6FA]">
                     {currentUser.displayName}
                   </p>
-                  <div className="mt-0.5 flex items-center gap-1.5 typo-helper text-[#168C83] dark:text-[#75C5B4]">
+                  <div className="mt-0.5 flex items-center gap-1.5 typo-helper text-[#294F7F] dark:text-[#C5D8F2]">
                     <Shield className="h-3.5 w-3.5 shrink-0" />
                     <span>{translateUserRole(currentUser.role, locale)}</span>
                   </div>

@@ -3,211 +3,242 @@
 
 @layer base {
   :root {
-    --font-english: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-arabic: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, Tahoma, Arial, sans-serif;
-    --font-sans: var(--font-english);
+    --font-latin: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-arabic: "IBM Plex Sans Arabic", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 
-    /* Official Desktop Typography Scale — English (LTR) */
-    --typo-page-title-size: 22px;
-    --typo-page-title-leading: 1.3;
-    --typo-section-title-size: 16px;
-    --typo-section-title-leading: 1.4;
-    --typo-body-size: 14px;
-    --typo-body-leading: 1.5;
-    --typo-control-size: 14px;
-    --typo-control-leading: 1.4;
-    --typo-label-size: 12px;
-    --typo-label-leading: 1.4;
-    --typo-helper-size: 12px;
-    --typo-helper-leading: 1.45;
-    --typo-kpi-size: 32px;
-    --typo-kpi-leading: 1.15;
+    /* Approved Brand & Clinical Semantic Tokens */
+    --brand-navy: #101D31;
+    --brand-royal: #294F7F;
+    --brand-gold: #D6B978;
+    --brand-ivory: #F8F7F4;
+    --brand-silver: #B8C4D5;
+    --clinical-teal: #168C83;
+    --clinical-deep-teal: #176B67;
+    --clinical-deep-green: #183B3A;
+    --clinical-sage: #A8BDA8;
+
+    --bg-canvas: #F8F7F4;
+    --bg-surface: rgba(255, 255, 255, 0.88);
+    --bg-surface-solid: #FFFFFF;
+    --border-subtle: #DDE4EE;
+    --text-primary: #101D31;
+    --text-secondary: #52637A;
   }
 
-  html[dir="rtl"] {
-    --font-sans: var(--font-arabic);
-
-    /* Official Desktop Typography Scale — Arabic (RTL) */
-    --typo-page-title-size: 24px;
-    --typo-page-title-leading: 1.45;
-    --typo-section-title-size: 18px;
-    --typo-section-title-leading: 1.5;
-    --typo-body-size: 15px;
-    --typo-body-leading: 1.7;
-    --typo-control-size: 15px;
-    --typo-control-leading: 1.5;
-    --typo-label-size: 13px;
-    --typo-label-leading: 1.55;
-    --typo-helper-size: 13px;
-    --typo-helper-leading: 1.6;
-    --typo-kpi-size: 32px;
-    --typo-kpi-leading: 1.2;
-  }
-
-  @media (max-width: 767px) {
-    :root,
-    html[dir="rtl"] {
-      --typo-body-size: 16px;
-      --typo-control-size: 16px;
-      --typo-label-size: 13px;
-      --typo-helper-size: 13px;
-    }
+  .dark {
+    --bg-canvas: #0B1524;
+    --bg-surface: rgba(18, 32, 54, 0.86);
+    --bg-surface-solid: #122036;
+    --border-subtle: rgba(184, 196, 213, 0.14);
+    --text-primary: #F4F6FA;
+    --text-secondary: #B8C4D5;
   }
 
   html {
-    font-family: var(--font-sans);
+    font-family: var(--font-latin);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-size: 16px;
+  }
+
+  html[dir="rtl"],
+  html[lang="ar"] {
+    font-family: var(--font-arabic);
   }
 
   body {
-    font-family: var(--font-sans);
-    font-size: var(--typo-body-size);
-    line-height: var(--typo-body-leading);
+    font-family: inherit;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    color: var(--text-primary);
+    background-color: var(--bg-canvas);
   }
 
-  /* Preserve Arabic ligatures/connections and prohibit italic or negative letter-spacing in RTL */
-  html[dir="rtl"],
-  html[dir="rtl"] * {
-    letter-spacing: 0 !important;
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
   }
 
-  html[dir="rtl"] em,
-  html[dir="rtl"] i,
-  html[dir="rtl"] .italic {
-    font-style: normal !important;
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
   }
 
-  @media (max-width: 767px) {
-    input:not([type="checkbox"]):not([type="radio"]),
-    select,
-    textarea,
-    .typo-btn {
-      min-height: 44px;
-    }
-  }
-}
-
-/* Official Typography Role Utilities */
-.typo-page-title {
-  font-size: var(--typo-page-title-size);
-  font-weight: 600;
-  line-height: var(--typo-page-title-leading);
-}
-
-.typo-section-title {
-  font-size: var(--typo-section-title-size);
-  font-weight: 600;
-  line-height: var(--typo-section-title-leading);
-}
-
-.typo-body {
-  font-size: var(--typo-body-size);
-  font-weight: 400;
-  line-height: var(--typo-body-leading);
-}
-
-.typo-control {
-  font-size: var(--typo-control-size);
-  font-weight: 500;
-  line-height: var(--typo-control-leading);
-}
-
-.typo-label {
-  font-size: var(--typo-label-size);
-  font-weight: 500;
-  line-height: var(--typo-label-leading);
-}
-
-.typo-helper {
-  font-size: var(--typo-helper-size);
-  font-weight: 400;
-  line-height: var(--typo-helper-leading);
-}
-
-.typo-kpi {
-  font-size: var(--typo-kpi-size);
-  font-weight: 700;
-  line-height: var(--typo-kpi-leading);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  direction: ltr;
-  unicode-bidi: isolate;
-}
-
-.font-mono-data {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  letter-spacing: 0;
-}
-
-.ltr-isolate {
-  direction: ltr;
-  unicode-bidi: isolate;
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-}
-
-/* Custom subtle clinical scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 9999px;
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: #36504a;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  /* Accessible focus ring across light and dark modes */
+  :focus-visible {
+    outline: 2px solid #294F7F;
+    outline-offset: 2px;
   }
 }
 
+@layer utilities {
+  /* Liquid Glass Clinical Surface */
+  .glass-surface {
+    background-color: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid #DDE4EE;
+    box-shadow:
+      0 1px 2px rgba(16, 29, 49, 0.04),
+      0 8px 24px -14px rgba(16, 29, 49, 0.1);
+  }
+
+  .dark .glass-surface {
+    background-color: rgba(18, 32, 54, 0.86);
+    border-color: rgba(184, 196, 213, 0.14);
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.28),
+      0 10px 28px -14px rgba(0, 0, 0, 0.55);
+  }
+
+  .glass-header {
+    background-color: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-bottom: 1px solid #DDE4EE;
+  }
+
+  .dark .glass-header {
+    background-color: rgba(16, 29, 49, 0.88);
+    border-bottom-color: rgba(184, 196, 213, 0.14);
+  }
+
+  /* Tabular numerals for clinical metrics, currency, IDs, and time slots */
+  .font-mono-data {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+  }
+
+  /* Directional isolation for IDs, phone numbers, timestamps, and currency strings inside RTL text */
+  .ltr-isolate {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  /* Semantic Clinical Typography Scale */
+  .typo-page-title {
+    font-size: 1.5rem;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .typo-section-title {
+    font-size: 1.0625rem;
+    line-height: 1.35;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .typo-card-title {
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    font-weight: 600;
+  }
+
+  .typo-body {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+
+  .typo-control {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  .typo-label {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  .typo-helper {
+    font-size: 0.75rem;
+    line-height: 1.45;
+    font-weight: 400;
+  }
+
+  .typo-table-head {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+
+  .typo-kpi {
+    font-size: 1.875rem;
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* Arabic Typography Refinements */
+  html[dir="rtl"] .typo-page-title,
+  html[dir="rtl"] .typo-section-title,
+  html[dir="rtl"] .typo-card-title,
+  html[dir="rtl"] .typo-table-head,
+  html[dir="rtl"] .typo-kpi {
+    letter-spacing: 0;
+  }
+
+  html[dir="rtl"] .typo-body {
+    line-height: 1.68;
+  }
+
+  html[dir="rtl"] .typo-label,
+  html[dir="rtl"] .typo-helper {
+    line-height: 1.55;
+  }
+
+  .typo-btn {
+    white-space: nowrap;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+}
+
+/* Official 80mm Thermal & Standard Receipt Printing */
 @media print {
+  @page {
+    margin: 4mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
   body * {
-    visibility: hidden !important;
+    visibility: hidden;
   }
-  #clinic-receipt-printable,
-  #clinic-receipt-printable * {
-    visibility: visible !important;
+
+  #clinic-receipt-print-area,
+  #clinic-receipt-print-area * {
+    visibility: visible;
   }
-  #clinic-receipt-printable {
-    position: fixed !important;
-    left: 0 !important;
-    top: 0 !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    padding: 20px !important;
+
+  #clinic-receipt-print-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 80mm;
+    margin: 0 auto;
+    padding: 0;
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
     border: none !important;
-  }
-  #clinic-receipt-printable.thermal-80mm {
-    width: 80mm !important;
-    max-width: 80mm !important;
-    padding: 4mm !important;
     font-size: 11px !important;
     line-height: 1.35 !important;
-  }
-  .no-print {
-    display: none !important;
   }
 }

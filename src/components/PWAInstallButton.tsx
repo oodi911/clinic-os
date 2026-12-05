@@ -13,7 +13,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
   if (isInstalled) {
     if (compact) return null;
     return (
-      <span className="inline-flex h-9 items-center rounded-lg border border-[#A8BDA8] bg-[#E8F0E8] px-3 typo-label text-[#176B67] dark:border-[#36504A] dark:bg-[#1D3732] dark:text-[#75C5B4]">
+      <span className="inline-flex h-9 items-center rounded-lg border border-[#168C83]/30 bg-[#E9F5F2] px-3 typo-label text-[#176B67] dark:border-[#168C83]/35 dark:bg-[#168C83]/20 dark:text-[#75C5B4]">
         {tx('Installed Offline App', 'تطبيق العمل دون اتصال مثبّت')}
       </span>
     );
@@ -22,7 +22,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
   if (!canInstall) {
     if (compact) return null;
     return (
-      <span className="inline-flex min-h-9 items-center rounded-lg border border-[#E4EAE6] bg-[#F7F9F7] px-3 py-1.5 typo-helper text-[#64748B] dark:border-[#36504A] dark:bg-[#172927] dark:text-[#B3C3BD]">
+      <span className="inline-flex min-h-9 items-center rounded-lg border border-[#DDE4EE] bg-[#F8F7F4]/90 px-3 py-1.5 typo-helper text-[#52637A] dark:border-white/12 dark:bg-[#132238] dark:text-[#B8C4D5]">
         {tx('Offline Cache Ready', 'ذاكرة العمل دون اتصال جاهزة')}
       </span>
     );
@@ -35,7 +35,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         void installApp();
       }}
       aria-label={tx('Install Clinic OS app', 'تثبيت تطبيق Clinic OS')}
-      className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#168C83] bg-white px-3 typo-label text-[#168C83] hover:bg-[#E8F0E8] transition-colors dark:border-[#75C5B4] dark:bg-[#213633] dark:text-[#75C5B4] dark:hover:bg-[#1D3732]"
+      className="typo-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#168C83]/45 bg-[#E9F5F2] px-3 typo-label text-[#176B67] hover:bg-[#DDF0EB] transition-colors dark:border-[#168C83]/40 dark:bg-[#168C83]/20 dark:text-[#75C5B4] dark:hover:bg-[#168C83]/30"
     >
       <Download className="h-3.5 w-3.5" />
       <span>

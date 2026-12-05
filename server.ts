@@ -23,11 +23,24 @@ import {
   sanitizeLogString,
   verifyPassword,
 } from './server/database.ts';
+import {
+  buildClearSessionCookieHeader,
+  buildSessionCookieHeader,
+  getClientIp,
+  isSecureRequest,
+  isTrustedOriginRequest,
+  LoginRateLimiter,
+} from './server/security.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE_NAME = 'clinic_os_session';
+const loginRateLimiter = new LoginRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxPerAccount: 5,
+  maxPerIp: 25,
+});
 
 interface AuthenticatedRequest extends express.Request {
   clinicUser?: AuthUser;
@@ -59,21 +72,23 @@ function extractSessionToken(req: express.Request): string | null {
   return null;
 }
 
-function setSessionCookie(res: express.Response, sessionId: string): void {
-  const attributes = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}`,
-    'HttpOnly',
-    'SameSite=Lax',
-    'Path=/',
-    `Max-Age=${60 * 60 * 12}`,
-  ];
-  res.setHeader('Set-Cookie', attributes.join('; '));
-}
-
-function clearSessionCookie(res: express.Response): void {
+function setSessionCookie(
+  req: express.Request,
+  res: express.Response,
+  sessionId: string
+): void {
+  const useSecure = IS_PROD || isSecureRequest(req);
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
+    buildSessionCookieHeader(SESSION_COOKIE_NAME, sessionId, useSecure)
+  );
+}
+
+function clearSessionCookie(req: express.Request, res: express.Response): void {
+  const useSecure = IS_PROD || isSecureRequest(req);
+  res.setHeader(
+    'Set-Cookie',
+    buildClearSessionCookieHeader(SESSION_COOKIE_NAME, useSecure)
   );
 }
 
@@ -124,7 +139,7 @@ function requireAuth(
   }
   const session = clinicDb.getSessionUser(token);
   if (!session) {
-    clearSessionCookie(res);
+    clearSessionCookie(req, res);
     res.status(401).json({
       ok: false,
       errorCode: 'ERR_SESSION_INVALID',
@@ -209,7 +224,28 @@ function mapDomainErrorStatus(code: string): number {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '8mb' }));
+
+  // Baseline security headers (preserve iframe compatibility for embedded preview)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Same-origin CSRF guard on state-changing API endpoints
+  app.use('/api', (req, res, next) => {
+    if (!isTrustedOriginRequest(req)) {
+      res.status(403).json({
+        ok: false,
+        errorCode: 'ERR_FORBIDDEN_ORIGIN',
+        error: 'Cross-origin state-changing request rejected.',
+      });
+      return;
+    }
+    next();
+  });
 
   // Health Check
   app.get('/api/health', (_req, res) => {
@@ -230,11 +266,12 @@ async function startServer() {
     });
   });
 
-  // Real Password-Verified Authentication
+  // Real Password-Verified Authentication with Sliding-Window Rate Limiting
   app.post('/api/auth/login', (req, res) => {
     const body = req.body as { username?: string; password?: string };
     const username = typeof body?.username === 'string' ? body.username.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
+    const clientIp = getClientIp(req);
     const deviceId =
       typeof req.headers['x-device-id'] === 'string'
         ? req.headers['x-device-id']
@@ -249,8 +286,34 @@ async function startServer() {
       return;
     }
 
+    const rateDecision = loginRateLimiter.check(clientIp, username);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      clinicDb.appendAuditLog({
+        id: createId('aud'),
+        timestamp: new Date().toISOString(),
+        actor: sanitizeLogString(username || 'unknown'),
+        actorRole: 'system',
+        deviceId,
+        entityType: 'auth',
+        entityId: sanitizeLogString(username || 'unknown'),
+        action: 'login',
+        summary: `Rate-limited sign-in attempts for ${sanitizeLogString(username)} (retry in ${rateDecision.retryAfterSeconds}s)`,
+        result: 'Failure',
+        errorCode: 'ERR_RATE_LIMITED',
+      });
+      res.status(429).json({
+        ok: false,
+        errorCode: 'ERR_RATE_LIMITED',
+        retryAfterSeconds: rateDecision.retryAfterSeconds,
+        error: `Too many failed sign-in attempts. Try again in ${Math.ceil(rateDecision.retryAfterSeconds / 60)} minute(s).`,
+      });
+      return;
+    }
+
     const row = clinicDb.getUserByUsername(username);
     if (!row || !verifyPassword(password, row.password_hash)) {
+      loginRateLimiter.recordFailure(clientIp, username);
       clinicDb.appendAuditLog({
         id: createId('aud'),
         timestamp: new Date().toISOString(),
@@ -280,9 +343,10 @@ async function startServer() {
       return;
     }
 
+    loginRateLimiter.recordSuccess(clientIp, username);
     const user = clinicDb.mapUserRow(row);
     const session = clinicDb.createSession(user.id);
-    setSessionCookie(res, session.sessionId);
+    setSessionCookie(req, res, session.sessionId);
 
     clinicDb.appendAuditLog({
       id: createId('aud'),
@@ -310,17 +374,23 @@ async function startServer() {
   app.get('/api/auth/session', (req: AuthenticatedRequest, res) => {
     const token = extractSessionToken(req);
     if (!token) {
-      res.status(401).json({ ok: false, errorCode: 'ERR_AUTH_REQUIRED' });
+      res.status(200).json({ ok: false, authenticated: false, session: null });
       return;
     }
     const session = clinicDb.getSessionUser(token);
     if (!session) {
-      clearSessionCookie(res);
-      res.status(401).json({ ok: false, errorCode: 'ERR_SESSION_INVALID' });
+      clearSessionCookie(req, res);
+      res.status(200).json({
+        ok: false,
+        authenticated: false,
+        session: null,
+        errorCode: 'ERR_SESSION_INVALID',
+      });
       return;
     }
     res.json({
       ok: true,
+      authenticated: true,
       session,
     });
   });
@@ -349,7 +419,7 @@ async function startServer() {
       }
       clinicDb.deleteSession(token);
     }
-    clearSessionCookie(res);
+    clearSessionCookie(req, res);
     res.json({ ok: true });
   });
 
@@ -1071,24 +1141,34 @@ async function startServer() {
     '/api/monitoring/issues',
     requireAuth,
     (req: AuthenticatedRequest, res) => {
+      const user = req.clinicUser!;
       const raw = req.body as { issue?: TechnicalIssue } | TechnicalIssue;
       const candidate =
         raw && typeof raw === 'object' && 'issue' in raw && raw.issue
           ? raw.issue
           : (raw as TechnicalIssue);
-      if (!candidate?.id || !candidate?.description) {
+      if (!candidate?.description) {
         res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_ISSUE' });
         return;
       }
+      const isPrivileged = user.role === 'owner' || user.role === 'admin';
+      const safeId = isPrivileged && candidate.id ? candidate.id : createId('iss');
       clinicDb.upsertTechnicalIssue({
         ...candidate,
+        id: safeId,
+        timestamp: candidate.timestamp || new Date().toISOString(),
+        status: isPrivileged ? candidate.status || 'Open' : 'Open',
         module: sanitizeLogString(candidate.module || 'client'),
         description: sanitizeLogString(candidate.description),
         errorCode: sanitizeLogString(candidate.errorCode || 'ERR_CLIENT'),
-        assignee: sanitizeLogString(candidate.assignee || 'Clinic Admin'),
-        resolutionNotes: sanitizeLogString(candidate.resolutionNotes || ''),
+        assignee: isPrivileged
+          ? sanitizeLogString(candidate.assignee || 'Clinic Admin')
+          : 'Clinic Admin',
+        resolutionNotes: isPrivileged
+          ? sanitizeLogString(candidate.resolutionNotes || '')
+          : '',
       });
-      res.json({ ok: true });
+      res.json({ ok: true, id: safeId });
     }
   );
 

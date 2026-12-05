@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Activity,
   Banknote,
   CalendarDays,
   ClipboardList,
   CreditCard,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Receipt,
   Settings,
   Terminal,
@@ -20,12 +23,16 @@ import {
 } from '../utils/clinicLogic';
 import { useI18n } from '../i18n/I18nContext';
 import { translateUserRole } from '../i18n/translations';
+import { PractitionerAvatar } from './PractitionerAvatar';
+
+const SIDEBAR_PIN_KEY = 'clinic-os-sidebar-pinned';
 
 interface SidebarProps {
   activeScreen: ScreenId;
   onSelectScreen: (screen: ScreenId) => void;
   currentRole: UserRole;
   currentUser?: AuthUser | null;
+  onLogout?: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   waitingCount: number;
@@ -51,7 +58,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     titleEn: 'Operations',
     titleAr: 'العمليات',
     items: [
-      { id: 'reception', labelEn: 'Reception', labelAr: 'لوحة الاستقبال', icon: ClipboardList },
+      { id: 'reception', labelEn: 'Clinic Dashboard', labelAr: 'لوحة التحكم', icon: ClipboardList },
       { id: 'appointments', labelEn: 'Appointments', labelAr: 'إدارة المواعيد', icon: CalendarDays },
     ],
   },
@@ -98,16 +105,44 @@ export function Sidebar({
   onSelectScreen,
   currentRole,
   currentUser,
+  onLogout,
   mobileOpen,
   onCloseMobile,
   waitingCount,
 }: SidebarProps) {
   const { locale, tx } = useI18n();
+  const [desktopPinned, setDesktopPinned] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_PIN_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [desktopHovered, setDesktopHovered] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_PIN_KEY, String(desktopPinned));
+    } catch {
+      // ignore storage errors
+    }
+  }, [desktopPinned]);
+
+  const isDesktopExpanded = desktopPinned || desktopHovered;
 
   const handleSelect = (screen: ScreenId) => {
     onSelectScreen(screen);
     onCloseMobile();
+  };
+
+  const handleTogglePin = () => {
+    setDesktopPinned((prev) => {
+      const next = !prev;
+      if (!next) {
+        setDesktopHovered(false);
+      }
+      return next;
+    });
   };
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
@@ -119,7 +154,7 @@ export function Sidebar({
     <>
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#081321]/65 lg:hidden"
+          className="fixed inset-0 z-40 bg-[#081321]/65 backdrop-blur-[2px] lg:hidden"
           onClick={onCloseMobile}
           aria-hidden="true"
         />
@@ -127,25 +162,23 @@ export function Sidebar({
 
       <aside
         data-testid="clinic-sidebar"
-        data-expanded={desktopHovered ? 'true' : 'false'}
+        data-expanded={isDesktopExpanded ? 'true' : 'false'}
+        data-pinned={desktopPinned ? 'true' : 'false'}
         onMouseEnter={() => setDesktopHovered(true)}
-        onMouseMove={() => {
-          if (!desktopHovered) setDesktopHovered(true);
-        }}
         onMouseLeave={() => setDesktopHovered(false)}
         aria-label={tx('Clinic OS Primary Navigation', 'القائمة الرئيسية لـ Clinic OS')}
-        className={`group/sidebar fixed inset-y-0 start-0 z-50 flex flex-col bg-[linear-gradient(180deg,#14243B_0%,#0E1B2E_52%,#101D31_100%)] text-white shadow-[inset_-1px_0_0_rgba(255,255,255,0.08),8px_0_28px_rgba(10,20,38,0.12)] transition-[width,transform] duration-200 ease-out lg:static lg:translate-x-0 ${
+        className={`group/sidebar fixed inset-y-0 start-0 z-50 flex flex-col bg-[linear-gradient(180deg,#13233A_0%,#0F1C30_55%,#0C1727_100%)] text-white shadow-[inset_-1px_0_0_rgba(255,255,255,0.08),10px_0_32px_rgba(8,18,34,0.16)] transition-[width,transform] duration-200 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           mobileOpen
             ? 'translate-x-0 w-[264px]'
             : 'max-lg:hidden -translate-x-full rtl:translate-x-full lg:rtl:translate-x-0'
         } ${
-          desktopHovered ? 'lg:w-[260px]' : 'lg:w-[72px]'
-        } lg:hover:w-[260px] shrink-0 border-e border-white/10 overflow-hidden`}
+          isDesktopExpanded ? 'lg:w-[260px]' : 'lg:w-[72px]'
+        } shrink-0 border-e border-white/10 overflow-hidden`}
       >
-        {/* Brand Block */}
-        <div className="flex h-16 items-center justify-between px-4 border-b border-white/10 bg-white/[0.025] shrink-0">
+        {/* Brand Header + Manual Pin/Collapse Control */}
+        <div className="flex h-16 items-center justify-between gap-2 px-4 border-b border-white/10 bg-white/[0.025] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#294F7F] to-[#193455] text-[#F7F4EC] shadow-[0_5px_16px_rgba(4,12,27,0.28)] ring-1 ring-white/15">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#294F7F] to-[#1A3557] text-[#F8F7F4] shadow-[0_6px_16px_rgba(4,12,27,0.35)] ring-1 ring-[#D6B978]/35">
               <svg
                 width="20"
                 height="20"
@@ -164,34 +197,60 @@ export function Sidebar({
                   cx="12"
                   cy="12"
                   r="9"
-                  stroke="#75C5B4"
-                  strokeWidth="1.5"
+                  stroke="#D6B978"
+                  strokeWidth="1.45"
                 />
               </svg>
             </div>
             <div
               className={`min-w-0 transition-opacity duration-150 ${
-                mobileOpen
+                mobileOpen || isDesktopExpanded
                   ? 'opacity-100'
-                  : desktopHovered
-                    ? 'lg:opacity-100'
-                    : 'lg:opacity-0 lg:w-0 lg:overflow-hidden lg:group-hover/sidebar:opacity-100 lg:group-hover/sidebar:w-auto'
+                  : 'lg:opacity-0 lg:w-0 lg:overflow-hidden'
               }`}
             >
               <span className="block typo-section-title text-white whitespace-nowrap ltr-isolate text-start">
                 Clinic OS
               </span>
               <span className="block typo-helper text-[#B8C4D5] whitespace-nowrap">
-                {tx('Physiotherapy & Rehab', 'العلاج الطبيعي وإعادة التأهيل')}
+                {tx('Clinical Operations Suite', 'نظام إدارة العيادات المتكامل')}
               </span>
             </div>
           </div>
 
+          {/* Desktop Pin / Collapse Toggle */}
+          <button
+            type="button"
+            data-testid="sidebar-collapse-toggle"
+            onClick={handleTogglePin}
+            aria-pressed={desktopPinned}
+            aria-label={
+              desktopPinned
+                ? tx('Collapse navigation sidebar', 'طي القائمة الجانبية')
+                : tx('Pin navigation sidebar expanded', 'تثبيت القائمة الجانبية مفتوحة')
+            }
+            title={
+              desktopPinned
+                ? tx('Collapse sidebar', 'طي القائمة')
+                : tx('Keep sidebar expanded', 'تثبيت القائمة مفتوحة')
+            }
+            className={`hidden lg:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[#B8C4D5] hover:bg-white/10 hover:text-white transition-all ${
+              isDesktopExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none w-0 border-0 overflow-hidden'
+            }`}
+          >
+            {desktopPinned ? (
+              <PanelLeftClose className="h-4 w-4 rtl:rotate-180" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4 rtl:rotate-180" />
+            )}
+          </button>
+
+          {/* Mobile Drawer Close */}
           <button
             type="button"
             onClick={onCloseMobile}
             aria-label={tx('Close navigation menu', 'إغلاق قائمة التنقل')}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-[#B8C4D5] hover:bg-white/10 hover:text-white lg:hidden shrink-0"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#B8C4D5] hover:bg-white/10 hover:text-white lg:hidden shrink-0"
           >
             <X className="h-5 w-5" />
           </button>
@@ -203,16 +262,12 @@ export function Sidebar({
             <div
               key={group.id}
               className={
-                groupIdx > 0 ? 'border-t border-white/[0.09] pt-3' : undefined
+                groupIdx > 0 ? 'border-t border-white/[0.08] pt-3' : undefined
               }
             >
               <p
-                className={`typo-label px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#B8C4D5]/80 whitespace-nowrap ${
-                  mobileOpen
-                    ? 'block'
-                    : desktopHovered
-                      ? 'lg:block'
-                      : 'lg:hidden lg:group-hover/sidebar:block'
+                className={`typo-label px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#B8C4D5]/75 whitespace-nowrap ${
+                  mobileOpen || isDesktopExpanded ? 'block' : 'lg:hidden'
                 }`}
               >
                 {tx(group.titleEn, group.titleAr)}
@@ -229,55 +284,54 @@ export function Sidebar({
                       type="button"
                       data-testid={`nav-item-${item.id}`}
                       onClick={() => handleSelect(item.id)}
-                      title={!desktopHovered && !mobileOpen ? label : undefined}
+                      title={!isDesktopExpanded && !mobileOpen ? label : undefined}
                       aria-label={label}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`typo-btn group relative flex h-11 lg:h-10 w-full items-center gap-3 rounded-lg px-3.5 typo-control transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#75C5B4] ${
+                      className={`typo-btn group relative flex h-11 lg:h-10 w-full items-center gap-3 rounded-xl px-3.5 typo-control transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D6B978] ${
                         isActive
-                          ? 'bg-gradient-to-r from-[#294F7F] via-[#24466F] to-[#1D385A] text-[#FFFDF7] shadow-[0_8px_20px_rgba(3,12,28,0.22)] ring-1 ring-white/15'
-                          : 'text-[#B8C4D5] hover:bg-white/5 hover:text-white'
+                          ? 'bg-gradient-to-r from-[#294F7F] via-[#244670] to-[#1D395D] text-[#FFFDF7] shadow-[0_8px_20px_rgba(3,12,28,0.28)] ring-1 ring-white/15'
+                          : 'text-[#B8C4D5] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       {isActive && (
                         <span
                           aria-hidden="true"
-                          className="absolute start-0 top-1.5 bottom-1.5 w-[3px] rounded-e bg-[#D6B978]"
+                          className="absolute start-0 top-2 bottom-2 w-[3px] rounded-e bg-[#D6B978]"
                         />
                       )}
                       <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
                         <Icon
                           className={`h-[18px] w-[18px] ${
                             isActive
-                              ? 'text-[#F0D79B]'
+                              ? 'text-[#EED79B]'
                               : 'text-[#B8C4D5] group-hover:text-white'
                           }`}
                         />
-                        {!desktopHovered && !mobileOpen && item.id === 'reception' && waitingCount > 0 && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute -end-1 -top-1 h-2 w-2 rounded-full bg-[#FCD34D] lg:group-hover/sidebar:hidden"
-                          />
-                        )}
+                        {!isDesktopExpanded &&
+                          !mobileOpen &&
+                          item.id === 'reception' &&
+                          waitingCount > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -end-1 -top-1 h-2 w-2 rounded-full bg-[#D6B978]"
+                            />
+                          )}
                       </span>
                       <span
                         className={`flex-1 text-start whitespace-nowrap truncate transition-opacity duration-150 ${
-                          mobileOpen
+                          mobileOpen || isDesktopExpanded
                             ? 'opacity-100'
-                            : desktopHovered
-                              ? 'lg:opacity-100'
-                              : 'lg:opacity-0 lg:w-0 lg:group-hover/sidebar:opacity-100 lg:group-hover/sidebar:w-auto'
+                            : 'lg:opacity-0 lg:w-0'
                         }`}
                       >
                         {label}
                       </span>
                       {item.id === 'reception' && waitingCount > 0 && (
                         <span
-                          className={`font-mono-data ltr-isolate typo-label font-semibold text-[#E8CF91] bg-[#3B321F] border border-[#D6B978]/35 rounded px-1.5 py-0.5 tabular-nums shrink-0 ${
-                            mobileOpen
+                          className={`font-mono-data ltr-isolate typo-helper font-semibold text-[#F0D99F] bg-[#D6B978]/15 border border-[#D6B978]/35 rounded-md px-1.5 py-0.5 tabular-nums shrink-0 ${
+                            mobileOpen || isDesktopExpanded
                               ? 'inline-flex'
-                              : desktopHovered
-                                ? 'lg:inline-flex'
-                                : 'lg:hidden lg:group-hover/sidebar:inline-flex'
+                              : 'lg:hidden'
                           }`}
                         >
                           {waitingCount}
@@ -291,37 +345,73 @@ export function Sidebar({
           ))}
         </nav>
 
-        {/* Active Authenticated Staff Summary */}
-        <div className="border-t border-white/10 bg-white/[0.025] px-4 py-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#2A466A] to-[#1B304C] ring-1 ring-white/15 text-[11px] font-mono-data font-semibold text-[#F0D79B]"
-              title={translateUserRole(currentRole, locale)}
-            >
-              {currentUser?.initials ??
-                (currentRole === 'owner'
-                  ? 'AD'
-                  : currentRole === 'receptionist'
-                    ? 'RC'
-                    : 'PT')}
-            </span>
-            <div
-              className={`min-w-0 transition-opacity duration-150 ${
-                mobileOpen
-                  ? 'opacity-100'
-                  : desktopHovered
-                    ? 'lg:opacity-100'
-                    : 'lg:opacity-0 lg:w-0 lg:overflow-hidden lg:group-hover/sidebar:opacity-100 lg:group-hover/sidebar:w-auto'
-              }`}
-            >
-              <p className="typo-label text-white whitespace-nowrap truncate">
-                {currentUser?.displayName ?? translateUserRole(currentRole, locale)}
-              </p>
-              <p className="typo-helper text-[#B8C4D5] whitespace-nowrap truncate">
-                {translateUserRole(currentRole, locale)}
-              </p>
+        {/* Active Authenticated Staff Summary & Accessible Logout */}
+        <div className="border-t border-white/10 bg-white/[0.03] px-3 py-3 shrink-0 space-y-2">
+          <div className="flex items-center justify-between gap-2.5 px-1 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {currentUser?.avatarUrl ? (
+                <PractitionerAvatar
+                  name={currentUser.displayName}
+                  initials={currentUser.initials}
+                  avatarUrl={currentUser.avatarUrl}
+                  size="sm"
+                />
+              ) : (
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#294F7F] to-[#1B304C] ring-1 ring-[#D6B978]/30 text-[11px] font-mono-data font-semibold text-[#F0D79B]"
+                  title={translateUserRole(currentRole, locale)}
+                >
+                  {currentUser?.initials ??
+                    (currentRole === 'owner'
+                      ? 'AD'
+                      : currentRole === 'receptionist'
+                        ? 'RC'
+                        : 'PT')}
+                </span>
+              )}
+              <div
+                className={`min-w-0 transition-opacity duration-150 ${
+                  mobileOpen || isDesktopExpanded
+                    ? 'opacity-100'
+                    : 'lg:opacity-0 lg:w-0 lg:overflow-hidden'
+                }`}
+              >
+                <p className="typo-label font-semibold text-white whitespace-nowrap truncate">
+                  {currentUser?.displayName ?? translateUserRole(currentRole, locale)}
+                </p>
+                <p className="typo-helper text-[#B8C4D5] whitespace-nowrap truncate">
+                  {translateUserRole(currentRole, locale)}
+                </p>
+              </div>
             </div>
           </div>
+
+          {onLogout && (
+            <button
+              type="button"
+              data-testid="sidebar-logout-button"
+              onClick={() => {
+                onCloseMobile();
+                onLogout();
+              }}
+              title={tx('Sign Out', 'تسجيل الخروج')}
+              aria-label={tx('Sign Out', 'تسجيل الخروج')}
+              className={`typo-btn flex h-9 w-full items-center rounded-lg border border-white/10 bg-white/[0.04] text-[#FCA5A5] hover:bg-[#991B1B]/25 hover:border-[#F87171]/35 hover:text-white transition-colors ${
+                mobileOpen || isDesktopExpanded
+                  ? 'justify-start gap-2.5 px-3'
+                  : 'justify-center px-0'
+              }`}
+            >
+              <LogOut className="h-4 w-4 shrink-0" />
+              <span
+                className={`typo-helper font-semibold whitespace-nowrap ${
+                  mobileOpen || isDesktopExpanded ? 'inline' : 'lg:hidden'
+                }`}
+              >
+                {tx('Sign Out', 'تسجيل الخروج')}
+              </span>
+            </button>
+          )}
         </div>
       </aside>
     </>
