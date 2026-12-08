@@ -57,6 +57,7 @@ interface UsersViewProps {
 
 const ASSIGNABLE_ROLES: UserRole[] = [
   'admin',
+  'cashier',
   'receptionist',
   'therapist',
   'hr',

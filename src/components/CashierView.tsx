@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   CashCustodyAccount,
+  CollectionRequest,
   CurrencyCode,
   DiscountPolicy,
   Invoice,
@@ -113,6 +114,8 @@ interface CashierViewProps {
   onCreateInvoice: (invoice: Invoice) => Promise<void> | void;
   onOpenCustodyDrawer?: (openingBalance: number, currency?: CurrencyCode) => Promise<void>;
   onPrintReceipt?: (transaction: PaymentTransaction) => void;
+  collectionRequests?: CollectionRequest[];
+  onCancelCollectionRequest?: (requestId: string) => Promise<void>;
   onReturnToReception: () => void;
 }
 
@@ -146,9 +149,18 @@ export function CashierView({
   onCreateInvoice,
   onOpenCustodyDrawer,
   onPrintReceipt,
+  collectionRequests = [],
+  onCancelCollectionRequest,
   onReturnToReception,
 }: CashierViewProps) {
   const { locale, tx } = useI18n();
+  const [queueSource, setQueueSource] = useState<'invoices' | 'sessions' | 'requests'>(() =>
+    currentRole === 'cashier' || sessions.filter((s) => s.status === 'completed').length === 0
+      ? 'invoices'
+      : 'sessions'
+  );
+  const [queueSearch, setQueueSearch] = useState('');
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>('');
   const [filterMode, setFilterMode] = useState<'all' | 'due'>('all');
   const [splitRows, setSplitRows] = useState<AllocationRowDraft[]>([]);
   const [payNotes, setPayNotes] = useState('');
@@ -218,6 +230,35 @@ export function CashierView({
       });
   }, [sessions]);
 
+  const pendingCollectionRequests = useMemo(
+    () => collectionRequests.filter((r) => r.status === 'pending'),
+    [collectionRequests]
+  );
+
+  const normalizedSearch = queueSearch.trim().toLowerCase();
+
+  const invoiceQueueItems = useMemo(() => {
+    return [...invoices]
+      .sort((a, b) => b.issuedDate.localeCompare(a.issuedDate))
+      .map((inv) => ({
+        invoice: inv,
+        remainingDue: Math.max(0, subtractCurrency(inv.totalAmount, inv.paidAmount)),
+      }))
+      .filter(({ invoice, remainingDue: due }) => {
+        if (filterMode === 'due' && toCents(due) <= 0) return false;
+        if (normalizedSearch) {
+          const pat = patientsById[invoice.patientId];
+          return (
+            invoice.invoiceNumber.toLowerCase().includes(normalizedSearch) ||
+            invoice.description.toLowerCase().includes(normalizedSearch) ||
+            pat?.name.toLowerCase().includes(normalizedSearch) ||
+            pat?.patientCode.toLowerCase().includes(normalizedSearch)
+          );
+        }
+        return true;
+      });
+  }, [invoices, filterMode, normalizedSearch, patientsById]);
+
   const queueItems = useMemo(() => {
     return completedSessions
       .map((sess) => {
@@ -229,29 +270,62 @@ export function CashierView({
       })
       .filter((item) => {
         if (filterMode === 'due') {
-          return item.invoice === null || toCents(item.remainingDue ?? 0) > 0;
+          if (!(item.invoice === null || toCents(item.remainingDue ?? 0) > 0)) {
+            return false;
+          }
+        }
+        if (normalizedSearch) {
+          const pat = patientsById[item.session.patientId];
+          return (
+            pat?.name.toLowerCase().includes(normalizedSearch) ||
+            pat?.patientCode.toLowerCase().includes(normalizedSearch) ||
+            item.invoice?.invoiceNumber.toLowerCase().includes(normalizedSearch) ||
+            item.session.date.includes(normalizedSearch)
+          );
         }
         return true;
       });
-  }, [completedSessions, invoices, plans, packages, filterMode]);
+  }, [completedSessions, invoices, plans, packages, filterMode, normalizedSearch, patientsById]);
 
   const selectedItem =
-    queueItems.find((i) => i.session.id === selectedSessionId) ??
-    completedSessions
-      .map((sess) => {
-        const inv = resolveSessionInvoice(sess, invoices, plans, packages);
-        const remainingDue = inv
-          ? Math.max(0, subtractCurrency(inv.totalAmount, inv.paidAmount))
-          : null;
-        return { session: sess, invoice: inv, remainingDue };
-      })
-      .find((i) => i.session.id === selectedSessionId) ??
-    queueItems[0] ??
-    null;
+    queueSource === 'sessions'
+      ? queueItems.find((i) => i.session.id === selectedSessionId) ??
+        completedSessions
+          .map((sess) => {
+            const inv = resolveSessionInvoice(sess, invoices, plans, packages);
+            const remainingDue = inv
+              ? Math.max(0, subtractCurrency(inv.totalAmount, inv.paidAmount))
+              : null;
+            return { session: sess, invoice: inv, remainingDue };
+          })
+          .find((i) => i.session.id === selectedSessionId) ??
+        queueItems[0] ??
+        null
+      : null;
 
-  const selectedSession = selectedItem?.session ?? null;
-  const linkedInvoice = selectedItem?.invoice ?? null;
-  const remainingDue = selectedItem?.remainingDue ?? 0;
+  const selectedDirectInvoiceItem =
+    queueSource === 'invoices'
+      ? invoiceQueueItems.find((i) => i.invoice.id === selectedInvoiceId) ??
+        (selectedSessionId
+          ? invoiceQueueItems.find((i) => i.invoice.sessionId === selectedSessionId)
+          : undefined) ??
+        invoiceQueueItems[0] ??
+        null
+      : null;
+
+  const selectedSession =
+    selectedItem?.session ??
+    (selectedDirectInvoiceItem?.invoice.sessionId
+      ? sessions.find((s) => s.id === selectedDirectInvoiceItem.invoice.sessionId) ?? null
+      : null);
+  const linkedInvoice =
+    queueSource === 'invoices'
+      ? selectedDirectInvoiceItem?.invoice ?? null
+      : selectedItem?.invoice ?? null;
+  const remainingDue =
+    queueSource === 'invoices'
+      ? selectedDirectInvoiceItem?.remainingDue ?? 0
+      : selectedItem?.remainingDue ?? 0;
   const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(linkedInvoice);
 
   const activeEmployeeDrawer = useMemo(
@@ -340,7 +414,7 @@ export function CashierView({
 
   useEffect(() => {
     setLatestReceipt(null);
-  }, [selectedSession?.id]);
+  }, [selectedSession?.id, linkedInvoice?.id]);
 
   if (!authorized) {
     return (
@@ -356,8 +430,8 @@ export function CashierView({
         </h2>
         <p className="typo-body mx-auto mt-1.5 max-w-md text-ink-muted dark:text-ink-muted">
           {tx(
-            'Payment collection and invoice settlement are restricted to Receptionist, Admin, and Owner roles. Therapists may complete sessions and document clinical notes only.',
-            'تحصيل المدفوعات وتسوية الفواتير مقتصر على موظف الاستقبال والمدير والمالك. يمكن للأخصائي إتمام الجلسات وتوثيق الملاحظات السريرية فقط.'
+            'Payment collection and invoice settlement are restricted to Cashier, Receptionist, Admin, and Owner roles. Therapists may complete sessions and document clinical notes only.',
+            'تحصيل المدفوعات وتسوية الفواتير مقتصر على أمين الصندوق وموظف الاستقبال والمدير والمالك. يمكن للأخصائي إتمام الجلسات وتوثيق الملاحظات السريرية فقط.'
           )}
         </p>
         <button
@@ -589,7 +663,8 @@ export function CashierView({
 
   const handleCollectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSession || !linkedInvoice || submittingRef.current) return;
+    if (!linkedInvoice || submittingRef.current) return;
+    const targetPatientId = selectedSession?.patientId ?? linkedInvoice.patientId;
     if (!allowCollect) {
       setSubmitError(
         getPaymentErrorMessage('ERR_FORBIDDEN_PAYMENT', {
@@ -622,16 +697,21 @@ export function CashierView({
       }
       const notesStr =
         payNotes.trim() ||
-        tx(
-          `Cashier settlement for completed session (${selectedSession.date} ${selectedSession.startTime})`,
-          `تحصيل الكاشير للجلسة المكتملة (${selectedSession.date} ${selectedSession.startTime})`
-        );
+        (selectedSession
+          ? tx(
+              `Cashier settlement for completed session (${selectedSession.date} ${selectedSession.startTime})`,
+              `تحصيل الكاشير للجلسة المكتملة (${selectedSession.date} ${selectedSession.startTime})`
+            )
+          : tx(
+              `Cashier settlement for invoice ${linkedInvoice.invoiceNumber}`,
+              `تحصيل الكاشير للفاتورة ${linkedInvoice.invoiceNumber}`
+            ));
 
       let receipt: PaymentTransaction | null = null;
       if (onRecordSplitPayment) {
         receipt = await onRecordSplitPayment({
           invoiceId: linkedInvoice.id,
-          patientId: selectedSession.patientId,
+          patientId: targetPatientId,
           allocations: draftAllocations,
           notes: notesStr,
           idempotencyKey: attemptIdemKeyRef.current,
@@ -640,7 +720,7 @@ export function CashierView({
         const single = draftAllocations[0];
         receipt = await onRecordPayment({
           invoiceId: linkedInvoice.id,
-          patientId: selectedSession.patientId,
+          patientId: targetPatientId,
           amount: single.amount,
           method: single.methodCode as PaymentMethod,
           notes: notesStr,
@@ -682,7 +762,9 @@ export function CashierView({
 
   const selectedPatient = selectedSession
     ? patientsById[selectedSession.patientId]
-    : undefined;
+    : linkedInvoice
+      ? patientsById[linkedInvoice.patientId]
+      : undefined;
   const selectedTherapist = selectedSession
     ? therapistsById[selectedSession.therapistId]
     : undefined;
@@ -704,54 +786,257 @@ export function CashierView({
 
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-      {/* Left: Completed Sessions Queue */}
+      {/* Left: Cashier Settlement Queue (Invoices, Completed Sessions, Collection Requests) */}
       <aside
-        aria-label={tx('Completed sessions queue', 'قائمة الجلسات المكتملة')}
+        data-testid="cashier-queue-panel"
+        aria-label={tx('Cashier collection queue', 'قائمة التحصيل والخزينة')}
         className="xl:col-span-4 rounded-xl border border-line bg-white dark:border-line dark:bg-surface overflow-hidden self-start"
       >
         <div className="border-b border-line p-4 space-y-3 dark:border-line">
           <div className="flex items-center justify-between gap-2">
             <h2 className="typo-section-title text-ink dark:text-ink">
-              {tx(
-                `Completed Sessions (${queueItems.length})`,
-                `الجلسات المكتملة (${queueItems.length})`
-              )}
+              {tx('Cashier Queue', 'قائمة التحصيل')}
             </h2>
+            <span className="typo-helper font-mono-data text-ink-muted">
+              {queueSource === 'invoices'
+                ? invoiceQueueItems.length
+                : queueSource === 'sessions'
+                  ? queueItems.length
+                  : pendingCollectionRequests.length}
+            </span>
           </div>
-          <div className="flex items-center gap-1 rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas">
+
+          {/* Queue Source Switcher */}
+          <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-canvas p-1 dark:bg-canvas">
             <button
               type="button"
-              onClick={() => setFilterMode('all')}
-              className={`typo-btn typo-label flex-1 rounded-md px-2.5 py-2 transition-colors ${
-                filterMode === 'all'
-                  ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
-                  : 'text-ink-muted hover:text-ink dark:text-ink-muted'
+              data-testid="cashier-tab-invoices"
+              onClick={() => setQueueSource('invoices')}
+              className={`typo-btn rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
+                queueSource === 'invoices'
+                  ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
-              {tx('All Completed', 'كل المكتملة')}
+              {tx(`Invoices (${invoices.length})`, `الفواتير (${invoices.length})`)}
             </button>
             <button
               type="button"
-              onClick={() => setFilterMode('due')}
-              className={`typo-btn typo-label flex-1 rounded-md px-2.5 py-2 transition-colors ${
-                filterMode === 'due'
-                  ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
-                  : 'text-ink-muted hover:text-ink dark:text-ink-muted'
+              data-testid="cashier-tab-sessions"
+              onClick={() => setQueueSource('sessions')}
+              className={`typo-btn rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
+                queueSource === 'sessions'
+                  ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
-              {tx('Balance Due', 'بانتظار التحصيل')}
+              {tx(`Sessions (${completedSessions.length})`, `الجلسات (${completedSessions.length})`)}
+            </button>
+            <button
+              type="button"
+              data-testid="cashier-tab-requests"
+              onClick={() => setQueueSource('requests')}
+              className={`typo-btn rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
+                queueSource === 'requests'
+                  ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              {tx(
+                `Requests (${pendingCollectionRequests.length})`,
+                `الطلبات (${pendingCollectionRequests.length})`
+              )}
             </button>
           </div>
+
+          {queueSource !== 'requests' && (
+            <>
+              <input
+                type="text"
+                value={queueSearch}
+                onChange={(e) => setQueueSearch(e.target.value)}
+                placeholder={tx(
+                  'Search patient, code, or invoice #...',
+                  'بحث بالمريض أو رقم الملف أو الفاتورة...'
+                )}
+                className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink focus:border-primary focus:outline-none dark:bg-surface"
+              />
+              <div className="flex items-center gap-1 rounded-lg border border-line bg-canvas p-1 dark:border-line dark:bg-canvas">
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('all')}
+                  className={`typo-btn typo-label flex-1 rounded-md px-2.5 py-1.5 transition-colors ${
+                    filterMode === 'all'
+                      ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
+                      : 'text-ink-muted hover:text-ink dark:text-ink-muted'
+                  }`}
+                >
+                  {tx('All', 'الكل')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterMode('due')}
+                  className={`typo-btn typo-label flex-1 rounded-md px-2.5 py-1.5 transition-colors ${
+                    filterMode === 'due'
+                      ? 'bg-white text-accent-text shadow-xs dark:bg-surface-elevated dark:text-accent-text'
+                      : 'text-ink-muted hover:text-ink dark:text-ink-muted'
+                  }`}
+                >
+                  {tx('Balance Due', 'بانتظار التحصيل')}
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
-        {queueItems.length === 0 ? (
-          <div className="p-6 text-center">
+        {/* Queue Body */}
+        {queueSource === 'invoices' ? (
+          invoiceQueueItems.length === 0 ? (
+            <div className="p-6 text-center">
+              <p className="typo-body text-ink-muted">
+                {tx('No invoices match this filter.', 'لا توجد فواتير مطابقة للتصفية.')}
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-line dark:divide-line max-h-[560px] overflow-y-auto">
+              {invoiceQueueItems.map(({ invoice, remainingDue: itemDue }) => {
+                const pat = patientsById[invoice.patientId];
+                const isSelected = linkedInvoice?.id === invoice.id;
+                const invCurr: CurrencyCode = resolveInvoiceCurrency(invoice);
+                return (
+                  <button
+                    key={invoice.id}
+                    type="button"
+                    data-testid={`cashier-invoice-item-${invoice.id}`}
+                    onClick={() => setSelectedInvoiceId(invoice.id)}
+                    className={`typo-btn w-full px-4 py-3 text-start transition-colors ${
+                      isSelected
+                        ? 'bg-success-bg/75 dark:bg-success-bg'
+                        : 'hover:bg-canvas dark:hover:bg-surface-elevated/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="typo-body font-semibold text-ink truncate">
+                        {pat?.name ?? invoice.patientId}
+                      </span>
+                      <span
+                        className={`typo-label rounded border px-1.5 py-0.5 font-semibold shrink-0 ${
+                          invoice.status === 'Paid'
+                            ? 'bg-success-bg border-line-strong text-accent-text'
+                            : invoice.status === 'Partial'
+                              ? 'bg-warning-bg border-warning-line text-warning'
+                              : 'bg-danger-bg border-danger-line text-danger'
+                        }`}
+                      >
+                        {translateInvoiceStatus(invoice.status, locale)}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <span className="typo-helper font-mono-data ltr-isolate text-ink-muted">
+                        {invoice.invoiceNumber} · {invoice.issuedDate}
+                      </span>
+                      {toCents(itemDue) > 0 && (
+                        <span className="typo-helper font-mono-data font-semibold text-danger ltr-isolate">
+                          {formatCurrency(itemDue, invCurr, locale)}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        ) : queueSource === 'requests' ? (
+          pendingCollectionRequests.length === 0 ? (
+            <div className="p-6 text-center">
+              <p className="typo-body text-ink-muted">
+                {tx(
+                  'No pending collection requests from therapists.',
+                  'لا توجد طلبات تحصيل معلقة من الأخصائيين.'
+                )}
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-line dark:divide-line max-h-[560px] overflow-y-auto">
+              {pendingCollectionRequests.map((req) => {
+                const pat = patientsById[req.patientId];
+                const matchingInv =
+                  invoices.find((inv) => inv.sessionId === req.sessionId) ??
+                  invoices.find(
+                    (inv) =>
+                      inv.patientId === req.patientId &&
+                      (inv.status === 'Unpaid' || inv.status === 'Partial')
+                  );
+                return (
+                  <div key={req.id} className="p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="typo-body font-semibold text-ink truncate">
+                        {pat?.name ?? req.patientId}
+                      </span>
+                      <span className="typo-helper font-mono-data text-ink-muted">
+                        {req.requestedAt.slice(0, 10)}
+                      </span>
+                    </div>
+                    <p className="typo-helper text-ink-muted">
+                      {req.note ||
+                        formatCurrency(req.amountDue, activeCurrency, locale)}
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">
+                      {matchingInv ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQueueSource('invoices');
+                            setSelectedInvoiceId(matchingInv.id);
+                          }}
+                          className="typo-btn typo-label rounded-lg bg-primary px-3 py-1.5 text-white hover:bg-primary-hover"
+                        >
+                          {tx('Open Invoice', 'فتح الفاتورة')}
+                        </button>
+                      ) : completedSessions.some((s) => s.id === req.sessionId) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQueueSource('sessions');
+                            onSelectSession(req.sessionId);
+                          }}
+                          className="typo-btn typo-label rounded-lg bg-primary px-3 py-1.5 text-white hover:bg-primary-hover"
+                        >
+                          {tx('Open Session', 'فتح الجلسة')}
+                        </button>
+                      ) : null}
+                      {onCancelCollectionRequest && (
+                        <button
+                          type="button"
+                          onClick={() => void onCancelCollectionRequest(req.id)}
+                          className="typo-btn typo-label rounded-lg border border-line px-2.5 py-1.5 text-ink-muted hover:text-danger"
+                        >
+                          {tx('Dismiss', 'إلغاء')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : queueItems.length === 0 ? (
+          <div className="p-6 text-center space-y-2">
             <p className="typo-body text-ink-muted dark:text-ink-muted">
               {tx(
                 'No completed sessions match this filter.',
                 'لا توجد جلسات مكتملة مطابقة للتصفية.'
               )}
             </p>
+            {invoices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setQueueSource('invoices')}
+                className="typo-btn typo-label text-primary hover:underline"
+              >
+                {tx('Switch to Invoices & Open Balances →', 'الانتقال إلى الفواتير والأرصدة ←')}
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-line dark:divide-line max-h-[560px] overflow-y-auto">
@@ -809,21 +1094,21 @@ export function CashierView({
 
       {/* Right: Cashier Settlement Workspace */}
       <div className="xl:col-span-8 space-y-5">
-        {!selectedSession ? (
+        {!selectedSession && !linkedInvoice ? (
           <div className="rounded-xl border border-line bg-white p-8 text-center dark:border-line dark:bg-surface">
             <p className="typo-section-title text-ink dark:text-ink">
-              {tx('Select a Completed Session', 'اختر جلسة مكتملة')}
+              {tx('Select an Invoice or Completed Session', 'اختر فاتورة أو جلسة مكتملة')}
             </p>
             <p className="typo-body mt-1 text-ink-muted dark:text-ink-muted">
               {tx(
-                'Choose a completed physiotherapy session from the queue to inspect billing and collect payment.',
-                'اختر جلسة علاج طبيعي مكتملة من القائمة لمراجعة الفاتورة وتحصيل الدفعة.'
+                'Choose an open invoice or completed session from the queue on the left to collect payment and issue a receipt.',
+                'اختر فاتورة مفتوحة أو جلسة مكتملة من القائمة لتحصيل الدفعة وإصدار الإيصال.'
               )}
             </p>
           </div>
         ) : (
           <>
-            {/* Patient, Session & Treatment Plan Details */}
+            {/* Patient, Session / Invoice Header Card */}
             <section className="rounded-xl border border-line bg-white p-5 sm:p-6 space-y-4 dark:border-line dark:bg-surface">
               <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between dark:border-line">
                 <div>
@@ -835,48 +1120,83 @@ export function CashierView({
                       {selectedPatient?.patientCode}
                     </span>
                   </div>
-                  <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
-                    {selectedPatient?.diagnosis}
-                  </p>
+                  {selectedPatient?.diagnosis && currentRole !== 'cashier' && (
+                    <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
+                      {selectedPatient.diagnosis}
+                    </p>
+                  )}
                 </div>
                 <span className="typo-label inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-success-bg px-2.5 py-1 font-semibold text-accent-text dark:border-line dark:bg-success-bg dark:text-accent-text self-start">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>{tx('Completed Session', 'جلسة مكتملة')}</span>
+                  <span>
+                    {selectedSession
+                      ? tx('Completed Session', 'جلسة مكتملة')
+                      : tx('Invoice Settlement', 'تسوية فاتورة')}
+                  </span>
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
-                  <p className="typo-label text-ink-muted dark:text-ink-muted">
-                    {tx('Session Date & Time', 'تاريخ ووقت الجلسة')}
-                  </p>
-                  <p className="typo-body mt-1 font-mono-data font-semibold text-ink dark:text-ink">
-                    <span className="ltr-isolate">
-                      {selectedSession.date} · {selectedSession.startTime}
-                      {selectedSession.endTime ? `–${selectedSession.endTime}` : ''}
-                    </span>
-                  </p>
-                </div>
+              {selectedSession ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
+                    <p className="typo-label text-ink-muted dark:text-ink-muted">
+                      {tx('Session Date & Time', 'تاريخ ووقت الجلسة')}
+                    </p>
+                    <p className="typo-body mt-1 font-mono-data font-semibold text-ink dark:text-ink">
+                      <span className="ltr-isolate">
+                        {selectedSession.date} · {selectedSession.startTime}
+                        {selectedSession.endTime ? `–${selectedSession.endTime}` : ''}
+                      </span>
+                    </p>
+                  </div>
 
-                <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
-                  <p className="typo-label text-ink-muted dark:text-ink-muted">
-                    {tx('Treating Physiotherapist', 'أخصائي العلاج الطبيعي')}
-                  </p>
-                  <p className="typo-body mt-1 font-semibold text-ink dark:text-ink">
-                    {selectedTherapist?.name ?? tx('Assigned PT', 'الأخصائي المعين')}
-                  </p>
-                </div>
+                  <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
+                    <p className="typo-label text-ink-muted dark:text-ink-muted">
+                      {tx('Treating Physiotherapist', 'أخصائي العلاج الطبيعي')}
+                    </p>
+                    <p className="typo-body mt-1 font-semibold text-ink dark:text-ink">
+                      {selectedTherapist?.name ?? tx('Assigned PT', 'الأخصائي المعين')}
+                    </p>
+                  </div>
 
-                <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
-                  <p className="typo-label text-ink-muted dark:text-ink-muted">
-                    {tx('Room / Visit Type', 'الغرفة / نوع الزيارة')}
-                  </p>
-                  <p className="typo-body mt-1 font-semibold text-ink dark:text-ink">
-                    {translateRoom(selectedSession.room, locale)} ·{' '}
-                    {translateVisitType(selectedSession.visitType, locale)}
-                  </p>
+                  <div className="rounded-lg border border-line bg-canvas p-3 dark:border-line dark:bg-canvas">
+                    <p className="typo-label text-ink-muted dark:text-ink-muted">
+                      {tx('Room / Visit Type', 'الغرفة / نوع الزيارة')}
+                    </p>
+                    <p className="typo-body mt-1 font-semibold text-ink dark:text-ink">
+                      {translateRoom(selectedSession.room, locale)} ·{' '}
+                      {translateVisitType(selectedSession.visitType, locale)}
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : linkedInvoice ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="rounded-lg border border-line bg-canvas p-3">
+                    <p className="typo-label text-ink-muted">
+                      {tx('Invoice Number', 'رقم الفاتورة')}
+                    </p>
+                    <p className="typo-body mt-1 font-mono-data font-semibold text-ink">
+                      {linkedInvoice.invoiceNumber}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-line bg-canvas p-3">
+                    <p className="typo-label text-ink-muted">
+                      {tx('Issued Date', 'تاريخ الإصدار')}
+                    </p>
+                    <p className="typo-body mt-1 font-mono-data font-semibold text-ink">
+                      {linkedInvoice.issuedDate}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-line bg-canvas p-3">
+                    <p className="typo-label text-ink-muted">
+                      {tx('Service / Package', 'الخدمة / الباقة')}
+                    </p>
+                    <p className="typo-body mt-1 font-semibold text-ink truncate">
+                      {linkedInvoice.description}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
 
               {selectedPlan && selectedPlanProgress && (
                 <div className="rounded-lg border border-line-strong bg-success-bg/60 px-4 py-3 dark:border-line dark:bg-success-bg/60">

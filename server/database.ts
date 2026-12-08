@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -6,12 +5,12 @@ import { DatabaseSync } from 'node:sqlite';
 import type {
   Appointment,
   AuditLogEntry,
+  AuthUser,
   BodyAnnotationRecord,
   CashCustodyAccount,
   CashHandover,
   ClinicSettings,
   CollectionRequest,
-  CollectionRequestStatus,
   CurrencyCode,
   Invoice,
   MedicalAttachmentRecord,
@@ -22,6 +21,7 @@ import type {
   PaymentTransaction,
   PendingSyncOperation,
   RefundChannel,
+  StaffUserAccount,
   SyncConflictDetails,
   TechnicalIssue,
   Therapist,
@@ -30,9 +30,19 @@ import type {
   TreatmentRoomRecord,
   TreatmentSession,
   UserRole,
-  AuthUser,
-  StaffUser,
+  WeightMeasurement,
 } from '../src/types/clinic.ts';
+import {
+  deriveTreatmentDetailsSummary,
+  sanitizeTreatmentEntries,
+  type SessionDocumentationPayload,
+} from '../src/utils/sessionDocumentation.ts';
+import { validateWeightInput } from '../src/utils/weightTracking.ts';
+import type { PermissionOverrides } from '../src/utils/permissions.ts';
+import {
+  canModifyUserPermissions,
+  hasPermission,
+} from '../src/utils/permissions.ts';
 import {
   CLINIC_LOCATIONS,
   DEFAULT_PAYMENT_METHODS,
@@ -48,47 +58,29 @@ import {
   TODAY_DATE,
 } from '../src/data/clinicSeed.ts';
 import {
-  canCollectPayments,
+  canUserCollectPayments,
   computeCustodyDeltaFromAllocations,
   computeInvoiceDiscount,
-  LEGACY_INVOICE_CURRENCY,
-  projectClinicSettingsForRole,
   requiresTherapistLink,
-  resolveCustodyCurrency,
-  resolveEmployeeId,
   resolveInvoiceCurrency,
 } from '../src/utils/clinicLogic.ts';
 import {
-  getDemoAccountConfig,
-  isDemoAccountIdentity,
-  listDemoAccountPublicInfo,
-  provisionDemoAccounts,
-} from './demoAccounts.ts';
-import {
+  ASSIGNABLE_ROLES,
   canAccessAttachment,
   canAccessBodyAnnotation,
   canAccessPatientId,
   canAccessPlan,
   canAccessPlanVersion,
   canAccessSession,
-  canEditPatientAssignment,
-  canReadPatient,
   canReadClinicalRecord,
-  isClinicWideRole,
+  canReadPatient,
   mergePatientUpdateForRole,
-  validateUserCreation,
-  validateUserRoleChange,
   projectAppointmentForRole,
   projectPatientForRole,
   projectSessionForRole,
+  validateUserCreation,
+  validateUserRoleChange,
 } from './authorization.ts';
-import {
-  canModifyUserPermissions,
-  PERMISSION_ACTIONS,
-  PERMISSION_MODULES,
-  type PermissionAction,
-  type PermissionOverrides,
-} from '../src/utils/permissions.ts';
 
 export interface StaffAccountRow {
   id: string;
@@ -101,36 +93,29 @@ export interface StaffAccountRow {
   title: string;
   initials: string;
   avatar_url: string | null;
-  permissions_json: string;
-  must_change_password: number;
-  password_changed_at: string | null;
+  is_active?: number;
+  must_change_password?: number;
+  permissions_json?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
+
+const ALL_VALID_ROLES: UserRole[] = [
+  'owner',
+  'admin',
+  'cashier',
+  'receptionist',
+  'therapist',
+  'hr',
+  'it_support',
+  'doctor',
+  'doctor_assistant',
+  'accountant',
+];
 
 const DB_PATH =
   process.env.CLINIC_DB_PATH ||
   path.resolve(process.cwd(), 'data', 'clinic-os.sqlite');
-
-/**
- * Only these entity types have an explicit, authorized replay branch in
- * pushSyncOperations. Everything else — especially privileged configuration
- * such as payment_method, user, role or audit_log — must use its audited REST
- * endpoint and is rejected here instead of being silently marked synced.
- */
-const SYNC_REPLAY_ENTITY_TYPES = new Set<PendingSyncOperation['entityType']>([
-  'patient',
-  'appointment',
-  'treatment_plan',
-  'treatment_plan_version',
-  'treatment_session',
-  'medical_attachment',
-  'body_annotation',
-  'invoice',
-  'payment',
-  'cash_custody',
-  'cash_handover',
-  'collection_request',
-  'clinic_settings',
-]);
 
 function toCents(amount: number | string): number {
   const num = typeof amount === 'number' ? amount : Number(amount);
@@ -204,9 +189,6 @@ const INITIAL_SETTINGS: ClinicSettings = {
   selectedBodyModelId: 'standard-neutral',
   activeCurrency: 'EGP',
   enableLifestyleIntake: true,
-  paymentPermissions: {
-    adminPaymentCollectorUserIds: [],
-  },
   discountPolicy: {
     maxFixedDiscountEgp: 500,
     maxPercentDiscount: 25,
@@ -221,6 +203,9 @@ const INITIAL_SETTINGS: ClinicSettings = {
     autoOpenCashDrawer: true,
     autoCutPaper: true,
   },
+  paymentPermissions: {
+    adminPaymentCollectorUserIds: [],
+  },
   updatedAt: new Date().toISOString(),
   updatedBy: 'Dr. Clara Chen',
 };
@@ -228,22 +213,27 @@ const INITIAL_SETTINGS: ClinicSettings = {
 export class ClinicDatabase {
   public readonly db: DatabaseSync;
   public readonly dbPath: string;
-  public readonly demoAccountsEnabled: boolean;
-  private readonly demoAccountConfig = getDemoAccountConfig();
 
   constructor(dbPath = DB_PATH, seedInitialData = true) {
-    this.demoAccountsEnabled = this.demoAccountConfig.enabled;
     this.dbPath = dbPath;
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    if (dbPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
     this.db = new DatabaseSync(dbPath);
-    this.db.exec('PRAGMA journal_mode = WAL;');
+    if (dbPath !== ':memory:') {
+      this.db.exec('PRAGMA journal_mode = WAL;');
+    }
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec('PRAGMA busy_timeout = 5000;');
     this.initSchema();
-    this.migrateLegacyTables();
-    this.migrateUserRolesV4();
-    if (seedInitialData) this.seedIfEmpty();
-    this.ensureV3Migrations();
+    if (seedInitialData) {
+      this.seedIfEmpty();
+    }
+    this.ensureV3Migrations(seedInitialData);
+  }
+
+  public getDatabaseFilePath(): string {
+    return this.dbPath;
   }
 
   private initSchema(): void {
@@ -257,19 +247,32 @@ export class ClinicDatabase {
         id TEXT PRIMARY KEY,
         username TEXT UNIQUE NOT NULL,
         password_hash TEXT NOT NULL,
-        role TEXT NOT NULL CHECK(role IN (
-          'owner','admin','receptionist','therapist','hr','it_support',
-          'doctor','doctor_assistant','accountant'
-        )),
+        role TEXT NOT NULL CHECK(role IN ('owner', 'admin', 'cashier', 'receptionist', 'therapist', 'hr', 'it_support', 'doctor', 'doctor_assistant', 'accountant')),
         display_name TEXT NOT NULL,
         employee_id TEXT,
         therapist_id TEXT,
         title TEXT NOT NULL,
         initials TEXT NOT NULL,
         avatar_url TEXT,
-        permissions_json TEXT NOT NULL DEFAULT '{}',
+        is_active INTEGER NOT NULL DEFAULT 1,
         must_change_password INTEGER NOT NULL DEFAULT 0,
-        password_changed_at TEXT
+        permissions_json TEXT,
+        created_at TEXT,
+        updated_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS login_rate_limits (
+        rate_key TEXT PRIMARY KEY,
+        attempts INTEGER NOT NULL,
+        window_start INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS collection_requests (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS sessions (
@@ -278,15 +281,6 @@ export class ClinicDatabase {
         expires_at TEXT NOT NULL,
         created_at TEXT NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      );
-
-      -- Server-side login throttling shared by every process using this DB.
-      -- Rate keys are SHA-256 hashes; raw usernames/IP addresses are not stored.
-      CREATE TABLE IF NOT EXISTS login_rate_limits (
-        rate_key TEXT NOT NULL,
-        window_started_at INTEGER NOT NULL,
-        count INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (rate_key, window_started_at)
       );
 
       CREATE TABLE IF NOT EXISTS patients (
@@ -355,18 +349,6 @@ export class ClinicDatabase {
         created_at TEXT NOT NULL
       );
 
-      -- Clinical-to-reception hand-off notes only. No financial records are
-      -- stored here; these rows never affect invoices, payments or revenue.
-      CREATE TABLE IF NOT EXISTS collection_requests (
-        id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL,
-        status TEXT NOT NULL,
-        json TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_collection_requests_pending_session
-        ON collection_requests(session_id) WHERE status = 'pending';
-
       CREATE TABLE IF NOT EXISTS medical_attachments (
         id TEXT PRIMARY KEY,
         patient_id TEXT NOT NULL,
@@ -430,174 +412,108 @@ export class ClinicDatabase {
         json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS patient_weight_measurements (
+        id TEXT PRIMARY KEY,
+        patient_id TEXT NOT NULL,
+        weight_kg REAL NOT NULL,
+        recorded_date TEXT NOT NULL,
+        recorded_at TEXT NOT NULL,
+        recorded_by_user_id TEXT NOT NULL,
+        recorded_by_name TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_patient_weight_patient_date
+        ON patient_weight_measurements (patient_id, recorded_date, recorded_at);
     `);
-  }
+    this.db
+      .prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('migrated_v7_weight_measurements', 'true')")
+      .run();
 
-  /**
-   * Upgrade the users table to the v4 shape used by role/permission management.
-   * The one-time production upgrade was preceded by a verified VACUUM INTO
-   * backup; this idempotent guard keeps fresh and upgraded databases aligned.
-   */
-  private migrateUserRolesV4(): void {
-    const columns = (
-      this.db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
-    ).map((column) => column.name);
-    const hasV4Columns =
-      columns.includes('permissions_json') &&
-      columns.includes('must_change_password') &&
-      columns.includes('password_changed_at');
-    const marker = this.db
-      .prepare("SELECT value FROM schema_meta WHERE key = 'user_roles_v4'")
-      .get() as { value: string } | undefined;
-
-    if (hasV4Columns) {
-      if (!marker) {
-        this.db
-          .prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('user_roles_v4', 'applied')")
-          .run();
-      }
-      return;
-    }
-    if (marker?.value === 'applied') throw new Error('ERR_PARTIAL_USER_V4_SCHEMA');
-    if (this.db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'users_v4'").get()) {
-      throw new Error('ERR_USERS_V4_TABLE_EXISTS');
-    }
-
-    const unexpectedRefs = this.db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE '%REFERENCES users%' AND name <> 'sessions'")
-      .all() as Array<{ name: string }>;
-    if (unexpectedRefs.length > 0) throw new Error('ERR_UNEXPECTED_USERS_FK');
-    const unexpectedObjects = this.db
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type IN ('index','trigger','view') AND (tbl_name = 'users' OR sql LIKE '%users%') AND name NOT LIKE 'sqlite_autoindex_%'"
-      )
-      .all() as Array<{ name: string }>;
-    if (unexpectedObjects.length > 0) throw new Error('ERR_UNEXPECTED_USERS_OBJECT');
-
-    this.db.exec('PRAGMA foreign_keys = OFF;');
-    try {
+    // Additive migration: widen users.role CHECK constraint to all 10 enterprise roles while preserving all rows
+    const usersSchema = this.db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+      .get() as { sql?: string } | undefined;
+    if (
+      usersSchema?.sql &&
+      (!usersSchema.sql.includes("'admin'") ||
+        !usersSchema.sql.includes("'cashier'") ||
+        !usersSchema.sql.includes("'accountant'"))
+    ) {
+      const existingCols = (
+        this.db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
+      ).map((c) => c.name);
+      const colList = existingCols.join(', ');
+      this.db.exec('PRAGMA foreign_keys = OFF;');
       this.inTransaction(() => {
-        const count = (table: string): number =>
-          (this.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
-        const hashes = (): string =>
-          JSON.stringify(
-            this.db.prepare('SELECT id, password_hash FROM users ORDER BY id').all()
-          );
-        const owner = (): string =>
-          JSON.stringify(
-            this.db
-              .prepare("SELECT id, username, role, password_hash FROM users WHERE id = 'usr-owner'")
-              .get()
-          );
-        const sessions = (): string =>
-          JSON.stringify(
-            this.db
-              .prepare('SELECT session_id, user_id, expires_at, created_at FROM sessions ORDER BY session_id')
-              .all()
-          );
-
-        const beforeUsers = count('users');
-        const beforeSessions = count('sessions');
-        const beforeHashes = hashes();
-        const beforeOwner = owner();
-        const beforeSessionsRows = sessions();
-
         this.db.exec(`
-          CREATE TABLE users_v4 (
+          CREATE TABLE users_v5 (
             id TEXT PRIMARY KEY,
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
-            role TEXT NOT NULL CHECK(role IN (
-              'owner','admin','receptionist','therapist','hr','it_support',
-              'doctor','doctor_assistant','accountant'
-            )),
+            role TEXT NOT NULL CHECK(role IN ('owner', 'admin', 'cashier', 'receptionist', 'therapist', 'hr', 'it_support', 'doctor', 'doctor_assistant', 'accountant')),
             display_name TEXT NOT NULL,
             employee_id TEXT,
             therapist_id TEXT,
             title TEXT NOT NULL,
             initials TEXT NOT NULL,
             avatar_url TEXT,
-            permissions_json TEXT NOT NULL DEFAULT '{}',
+            is_active INTEGER NOT NULL DEFAULT 1,
             must_change_password INTEGER NOT NULL DEFAULT 0,
-            password_changed_at TEXT
+            permissions_json TEXT,
+            created_at TEXT,
+            updated_at TEXT
           );
-
-          INSERT INTO users_v4
-            (id, username, password_hash, role, display_name, employee_id,
-             therapist_id, title, initials, avatar_url)
-          SELECT id, username, password_hash, role, display_name, employee_id,
-                 therapist_id, title, initials, avatar_url
-          FROM users;
+          INSERT INTO users_v5 (${colList}) SELECT ${colList} FROM users;
+          DROP TABLE users;
+          ALTER TABLE users_v5 RENAME TO users;
+          INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('migrated_v3_cashier_role', 'true');
+          INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('migrated_v5_enterprise_roles', 'true');
         `);
-
-        if (count('users_v4') !== beforeUsers) throw new Error('ERR_USER_COPY_COUNT_MISMATCH');
-        const copiedHashes = JSON.stringify(
-          this.db.prepare('SELECT id, password_hash FROM users_v4 ORDER BY id').all()
-        );
-        if (copiedHashes !== beforeHashes) throw new Error('ERR_USER_HASH_COPY_MISMATCH');
-
-        this.db.exec('DROP TABLE users;');
-        this.db.exec('ALTER TABLE users_v4 RENAME TO users;');
-        this.db
-          .prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('user_roles_v4', 'applied')")
-          .run();
-
-        if (count('users') !== beforeUsers) throw new Error('ERR_USER_COUNT_MISMATCH');
-        if (count('sessions') !== beforeSessions) throw new Error('ERR_SESSION_COUNT_MISMATCH');
-        if (hashes() !== beforeHashes) throw new Error('ERR_USER_HASH_MISMATCH');
-        if (owner() !== beforeOwner) throw new Error('ERR_OWNER_ROW_MISMATCH');
-        if (sessions() !== beforeSessionsRows) throw new Error('ERR_SESSION_ROWS_MISMATCH');
-        const orphans = (
+        if (!existingCols.includes('is_active') || !existingCols.includes('created_at') || !existingCols.includes('updated_at')) {
           this.db
-            .prepare('SELECT COUNT(*) AS n FROM sessions s LEFT JOIN users u ON u.id = s.user_id WHERE u.id IS NULL')
-            .get() as { n: number }
-        ).n;
-        if (orphans !== 0) throw new Error('ERR_ORPHAN_SESSIONS');
-        const sessionsSql = (
-          this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get() as
-            | { sql: string }
-            | undefined
-        )?.sql;
-        if (!sessionsSql?.includes('REFERENCES users(id)')) throw new Error('ERR_SESSIONS_FK_BROKEN');
-        const fkViolations = this.db.prepare('PRAGMA foreign_key_check').all();
-        if (fkViolations.length > 0) throw new Error('ERR_FOREIGN_KEY_CHECK');
-        const integrity = this.db.prepare('PRAGMA integrity_check').all() as Array<{ integrity_check: string }>;
-        if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') {
-          throw new Error('ERR_INTEGRITY_CHECK');
+            .prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('migrated_v4_users_active', 'true')")
+            .run();
         }
       });
-    } finally {
       this.db.exec('PRAGMA foreign_keys = ON;');
     }
-  }
 
-  private migrateLegacyTables(): void {
-    // Migrate legacy 3-role users table CHECK constraint safely if needed
-    const usersSchema = this.db
-      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
-      .get() as { sql?: string } | undefined;
-    if (usersSchema?.sql && !usersSchema.sql.includes("'admin'")) {
-      this.db.exec('PRAGMA foreign_keys = OFF;');
-      this.inTransaction(() => {
-        this.db.exec(`
-          CREATE TABLE users_v3 (
-            id TEXT PRIMARY KEY,
-            username TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            role TEXT NOT NULL CHECK(role IN ('owner', 'admin', 'receptionist', 'therapist')),
-            display_name TEXT NOT NULL,
-            employee_id TEXT,
-            therapist_id TEXT,
-            title TEXT NOT NULL,
-            initials TEXT NOT NULL,
-            avatar_url TEXT
-          );
-          INSERT INTO users_v3 SELECT * FROM users;
-          DROP TABLE users;
-          ALTER TABLE users_v3 RENAME TO users;
-        `);
-      });
-      this.db.exec('PRAGMA foreign_keys = ON;');
+    // Additive migration: add is_active, created_at, updated_at, must_change_password, permissions_json to users table
+    const userCols = (
+      this.db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
+    ).map((c) => c.name);
+    let addedV4Cols = false;
+    if (!userCols.includes('is_active')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;');
+      addedV4Cols = true;
+    }
+    if (!userCols.includes('created_at')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN created_at TEXT;');
+      addedV4Cols = true;
+    }
+    if (!userCols.includes('updated_at')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN updated_at TEXT;');
+      addedV4Cols = true;
+    }
+    if (addedV4Cols) {
+      this.db
+        .prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('migrated_v4_users_active', 'true')")
+        .run();
+    }
+    if (!userCols.includes('must_change_password')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!userCols.includes('permissions_json')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN permissions_json TEXT;');
+    }
+    if (!userCols.includes('must_change_password') || !userCols.includes('permissions_json')) {
+      this.db
+        .prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('migrated_v6_user_security_cols', 'true')")
+        .run();
     }
 
     // Migrate legacy treatment_plan_versions (treatment_plan_id/version_number/snapshot JSON) to v3 schema
@@ -702,11 +618,57 @@ export class ClinicDatabase {
     if (!seededRow) {
       const now = new Date().toISOString();
       this.inTransaction(() => {
-        provisionDemoAccounts(
-          this.db,
-          this.demoAccountConfig,
-          hashPassword,
-          verifyPassword
+        const upsertUser = this.db.prepare(
+          `INSERT OR IGNORE INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        );
+        upsertUser.run(
+          'usr-owner',
+          'clara.chen',
+          hashPassword('ClinicOwner!2026'),
+          'owner',
+          'Dr. Clara Chen',
+          'emp-3',
+          'ther-1',
+          'Clinic Director & Senior PT',
+          'CC',
+          '/src/assets/images/doctor_chief_surgeon_1794648265653.jpg'
+        );
+        upsertUser.run(
+          'usr-reception',
+          'layla.hassan',
+          hashPassword('ClinicDesk!2026'),
+          'receptionist',
+          'Layla Hassan',
+          'emp-1',
+          null,
+          'Lead Receptionist',
+          'LH',
+          null
+        );
+        upsertUser.run(
+          'usr-reception-evening',
+          'omar.mansoor',
+          hashPassword('ClinicDesk!2026'),
+          'receptionist',
+          'Omar Al-Mansoor',
+          'emp-2',
+          null,
+          'Evening Front Desk',
+          'OM',
+          null
+        );
+        upsertUser.run(
+          'usr-therapist',
+          'alex.bennett',
+          hashPassword('ClinicPT!2026'),
+          'therapist',
+          'Dr. Alexander Bennett',
+          null,
+          'ther-2',
+          'Senior Sports PT',
+          'AB',
+          '/src/assets/images/doctor_attending_male_1794648265960.jpg'
         );
 
         const insPatient = this.db.prepare(
@@ -816,15 +778,40 @@ export class ClinicDatabase {
     }
   }
 
-  private ensureV3Migrations(): void {
+  private ensureV3Migrations(seedInitialData = true): void {
     const now = new Date().toISOString();
     this.inTransaction(() => {
-      provisionDemoAccounts(
-        this.db,
-        this.demoAccountConfig,
-        hashPassword,
-        verifyPassword
-        );
+      if (seedInitialData) {
+        // Idempotently ensure Nadia Farid (Clinic Operations Admin) exists
+        this.db
+          .prepare(
+            `INSERT OR IGNORE INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            'usr-admin',
+            'nadia.admin',
+            hashPassword('ClinicAdmin!2026'),
+            'admin',
+            'Nadia Farid',
+            'emp-4',
+            null,
+            'Clinic Operations Admin',
+            'NF',
+            null
+          );
+      }
+
+      // Always ensure baseline receipt sequences exist even on non-seeded test DBs
+      this.db
+        .prepare('INSERT OR IGNORE INTO receipt_sequences (seq_key, next_val) VALUES (?, ?)')
+        .run('RCP', 4100);
+      this.db
+        .prepare('INSERT OR IGNORE INTO receipt_sequences (seq_key, next_val) VALUES (?, ?)')
+        .run('RFD', 1100);
+      this.db
+        .prepare('INSERT OR IGNORE INTO receipt_sequences (seq_key, next_val) VALUES (?, ?)')
+        .run('INV', 1000);
 
       // Idempotently ensure payment_methods is seeded and normalized
       const pmRows = this.db
@@ -913,7 +900,7 @@ export class ClinicDatabase {
         }
       }
 
-      // Non-destructively ensure new clinic_settings keys exist
+      // Non-destructively ensure clinic_settings row and new keys exist
       const settingsRow = this.db
         .prepare('SELECT json FROM clinic_settings WHERE id = ?')
         .get('clinic_default') as { json: string } | undefined;
@@ -930,10 +917,58 @@ export class ClinicDatabase {
             ...INITIAL_SETTINGS.printerConfig!,
             ...(current.printerConfig ?? {}),
           },
+          paymentPermissions: {
+            adminPaymentCollectorUserIds:
+              current.paymentPermissions?.adminPaymentCollectorUserIds ?? [],
+          },
         };
         this.db
           .prepare('INSERT OR REPLACE INTO clinic_settings (id, json, updated_at) VALUES (?, ?, ?)')
           .run(merged.id, JSON.stringify(merged), now);
+      } else {
+        this.db
+          .prepare('INSERT OR IGNORE INTO clinic_settings (id, json, updated_at) VALUES (?, ?, ?)')
+          .run(INITIAL_SETTINGS.id, JSON.stringify(INITIAL_SETTINGS), now);
+      }
+
+      // Additive backfill: if legacy patient records lack treatingTherapistId, infer from linked plan/appointment
+      const v7Done = this.db
+        .prepare("SELECT value FROM schema_meta WHERE key = 'migrated_v7_patient_treating_therapist'")
+        .get() as { value: string } | undefined;
+      if (!v7Done && seedInitialData) {
+        const planRows = this.db
+          .prepare('SELECT json FROM treatment_plans')
+          .all() as Array<{ json: string }>;
+        const therapistByPatient = new Map<string, string>();
+        for (const r of planRows) {
+          const pl = JSON.parse(r.json) as TreatmentPlan;
+          if (pl.patientId && pl.therapistId && !therapistByPatient.has(pl.patientId)) {
+            therapistByPatient.set(pl.patientId, pl.therapistId);
+          }
+        }
+        const apptRows = this.db
+          .prepare('SELECT json FROM appointments')
+          .all() as Array<{ json: string }>;
+        for (const r of apptRows) {
+          const ap = JSON.parse(r.json) as Appointment;
+          if (ap.patientId && ap.therapistId && !therapistByPatient.has(ap.patientId)) {
+            therapistByPatient.set(ap.patientId, ap.therapistId);
+          }
+        }
+        const patRows = this.db
+          .prepare('SELECT id, json FROM patients')
+          .all() as Array<{ id: string; json: string }>;
+        const upd = this.db.prepare('UPDATE patients SET json = ?, updated_at = ? WHERE id = ?');
+        for (const r of patRows) {
+          const p = JSON.parse(r.json) as Patient;
+          const inferred = therapistByPatient.get(p.id);
+          if (!p.treatingTherapistId && inferred) {
+            upd.run(JSON.stringify({ ...p, treatingTherapistId: inferred }), now, r.id);
+          }
+        }
+        this.db
+          .prepare('INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)')
+          .run('migrated_v7_patient_treating_therapist', 'true');
       }
     });
   }
@@ -980,43 +1015,69 @@ export class ClinicDatabase {
     return `${prefix}-${compactDate}-${String(val).padStart(4, '0')}${rand}`;
   }
 
+  // Persistent SQLite Login Rate Limiting
+  public isLoginRateLimited(
+    rateKey: string,
+    maxAttempts: number,
+    windowMs: number,
+    now = Date.now()
+  ): boolean {
+    const row = this.db
+      .prepare('SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ?')
+      .get(rateKey) as { attempts: number; window_start: number } | undefined;
+    if (!row) return false;
+    if (now - row.window_start >= windowMs) {
+      this.db.prepare('DELETE FROM login_rate_limits WHERE rate_key = ?').run(rateKey);
+      return false;
+    }
+    return row.attempts >= maxAttempts;
+  }
+
+  public recordLoginFailure(
+    rateKey: string,
+    windowMs: number,
+    now = Date.now()
+  ): number {
+    return this.inTransaction(() => {
+      const row = this.db
+        .prepare('SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ?')
+        .get(rateKey) as { attempts: number; window_start: number } | undefined;
+      if (!row || now - row.window_start >= windowMs) {
+        this.db
+          .prepare(
+            'INSERT OR REPLACE INTO login_rate_limits (rate_key, attempts, window_start) VALUES (?, 1, ?)'
+          )
+          .run(rateKey, now);
+        return 1;
+      }
+      const nextAttempts = row.attempts + 1;
+      this.db
+        .prepare('UPDATE login_rate_limits SET attempts = ? WHERE rate_key = ?')
+        .run(nextAttempts, rateKey);
+      return nextAttempts;
+    });
+  }
+
+  public clearLoginFailures(rateKey: string): void {
+    this.db.prepare('DELETE FROM login_rate_limits WHERE rate_key = ?').run(rateKey);
+  }
+
   // Auth queries
   public getUserByUsername(username: string): StaffAccountRow | null {
     const row = this.db
-      .prepare('SELECT * FROM users WHERE username = ?')
+      .prepare('SELECT * FROM users WHERE LOWER(username) = ?')
       .get(username.trim().toLowerCase()) as StaffAccountRow | undefined;
     return row ?? null;
   }
 
-  private parsePermissions(raw: string | null | undefined): PermissionOverrides | null {
-    if (!raw) return null;
+  private parsePermissionsJson(raw?: string | null): PermissionOverrides | undefined {
+    if (!raw) return undefined;
     try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const clean: PermissionOverrides = {};
-      for (const module of PERMISSION_MODULES) {
-        const value = parsed[module];
-        if (!Array.isArray(value)) continue;
-        const actions = value.filter((action): action is PermissionAction =>
-          PERMISSION_ACTIONS.includes(action as PermissionAction)
-        );
-        if (actions.length > 0) clean[module] = actions;
-      }
-      return clean;
+      const parsed = JSON.parse(raw) as PermissionOverrides;
+      return parsed && typeof parsed === 'object' ? parsed : undefined;
     } catch {
-      return null;
+      return undefined;
     }
-  }
-
-  private serializePermissions(permissions: PermissionOverrides | null | undefined): string {
-    if (!permissions) return '{}';
-    const clean: PermissionOverrides = {};
-    for (const module of PERMISSION_MODULES) {
-      const actions = permissions[module];
-      if (!actions) continue;
-      const valid = actions.filter((action) => PERMISSION_ACTIONS.includes(action));
-      if (valid.length > 0) clean[module] = valid;
-    }
-    return JSON.stringify(clean);
   }
 
   public mapUserRow(row: StaffAccountRow): AuthUser {
@@ -1030,9 +1091,8 @@ export class ClinicDatabase {
       title: row.title,
       initials: row.initials,
       avatarUrl: row.avatar_url ?? undefined,
-      permissions: this.parsePermissions(row.permissions_json),
       mustChangePassword: row.must_change_password === 1,
-      passwordChangedAt: row.password_changed_at ?? undefined,
+      permissions: this.parsePermissionsJson(row.permissions_json),
     };
   }
 
@@ -1048,51 +1108,6 @@ export class ClinicDatabase {
     return { sessionId, expiresAt };
   }
 
-  /** True when this rate key has reached maxFailures in the current window. */
-  public isLoginRateLimited(
-    rateKey: string,
-    maxFailures: number,
-    windowMs: number,
-    now = Date.now()
-  ): boolean {
-    const windowStartedAt = Math.floor(now / windowMs) * windowMs;
-    const row = this.db
-      .prepare(
-        `SELECT count FROM login_rate_limits
-         WHERE rate_key = ? AND window_started_at = ?`
-      )
-      .get(rateKey, windowStartedAt) as { count: number } | undefined;
-    return (row?.count ?? 0) >= maxFailures;
-  }
-
-  /**
-   * Atomically record a failed login. SQLite serializes concurrent writers, so
-   * multiple server instances sharing this DB cannot lose increments.
-   */
-  public recordLoginFailure(rateKey: string, windowMs: number, now = Date.now()): number {
-    const windowStartedAt = Math.floor(now / windowMs) * windowMs;
-    this.db
-      .prepare(
-        `INSERT INTO login_rate_limits (rate_key, window_started_at, count)
-         VALUES (?, ?, 1)
-         ON CONFLICT(rate_key, window_started_at)
-         DO UPDATE SET count = count + 1`
-      )
-      .run(rateKey, windowStartedAt);
-    const row = this.db
-      .prepare(
-        `SELECT count FROM login_rate_limits
-         WHERE rate_key = ? AND window_started_at = ?`
-      )
-      .get(rateKey, windowStartedAt) as { count: number };
-    return row.count;
-  }
-
-  /** Successful authentication clears prior failures for this key. */
-  public clearLoginFailures(rateKey: string): void {
-    this.db.prepare('DELETE FROM login_rate_limits WHERE rate_key = ?').run(rateKey);
-  }
-
   public getSessionUser(sessionId: string): { sessionId: string; expiresAt: string; user: AuthUser } | null {
     if (!sessionId) return null;
     const row = this.db
@@ -1104,7 +1119,7 @@ export class ClinicDatabase {
       )
       .get(sessionId) as (StaffAccountRow & { session_id: string; expires_at: string }) | undefined;
     if (!row) return null;
-    if (Date.parse(row.expires_at) <= Date.now()) {
+    if (Date.parse(row.expires_at) <= Date.now() || row.is_active === 0) {
       this.db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId);
       return null;
     }
@@ -1119,9 +1134,23 @@ export class ClinicDatabase {
     this.db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId);
   }
 
-  /** Invalidate every active session for a user (used after a role change). */
-  public deleteSessionsForUser(userId: string): void {
-    this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  public mapStaffAccount(row: Omit<StaffAccountRow, 'password_hash'>): StaffUserAccount {
+    return {
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      role: row.role,
+      employeeId: row.employee_id ?? undefined,
+      therapistId: row.therapist_id ?? undefined,
+      title: row.title,
+      initials: row.initials,
+      avatarUrl: row.avatar_url ?? undefined,
+      isActive: row.is_active !== 0,
+      mustChangePassword: row.must_change_password === 1,
+      permissions: this.parsePermissionsJson(row.permissions_json),
+      createdAt: row.created_at ?? undefined,
+      updatedAt: row.updated_at ?? undefined,
+    };
   }
 
   public getUserById(userId: string): StaffAccountRow | null {
@@ -1131,98 +1160,463 @@ export class ClinicDatabase {
     return row ?? null;
   }
 
-  private mapStaffUser(row: StaffAccountRow): StaffUser {
-    const user = this.mapUserRow(row);
-    return {
-      ...user,
-      isCurrentOwner: row.role === 'owner',
-      mustChangePassword: user.mustChangePassword === true,
-      permissions: user.permissions ?? null,
-    };
+  public countActiveOwners(): number {
+    const row = this.db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM users WHERE role = 'owner' AND COALESCE(is_active, 1) = 1"
+      )
+      .get() as { c: number } | undefined;
+    return row?.c ?? 0;
   }
 
-  public listUsers(): StaffUser[] {
+  public listStaffUsers(): StaffUserAccount[] {
     const rows = this.db
-      .prepare('SELECT * FROM users ORDER BY role, display_name')
-      .all() as unknown as StaffAccountRow[];
-    return rows.map((row) => this.mapStaffUser(row));
+      .prepare(
+        `SELECT id, username, role, display_name, employee_id, therapist_id, title, initials, avatar_url, is_active, must_change_password, permissions_json, created_at, updated_at
+         FROM users
+         ORDER BY COALESCE(is_active, 1) DESC,
+           CASE role
+             WHEN 'owner' THEN 1
+             WHEN 'admin' THEN 2
+             WHEN 'cashier' THEN 3
+             WHEN 'receptionist' THEN 4
+             ELSE 5
+           END,
+           display_name ASC`
+      )
+      .all() as unknown as Array<Omit<StaffAccountRow, 'password_hash'>>;
+    return rows.map((r) => this.mapStaffAccount(r));
   }
 
-  public createStaffUser(params: {
-    actor: AuthUser;
-    username: string;
-    displayName: string;
-    password: string;
-    role: UserRole;
-    employeeId?: string;
-    therapistId?: string;
-    title?: string;
-    permissions?: PermissionOverrides;
-    deviceId: string;
-  }): StaffUser {
-    return this.inTransaction(() => {
-      const roleError = validateUserCreation(params.actor, params.role);
-      if (roleError) throw new Error(roleError);
-      const username = params.username.trim().toLowerCase();
-      if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error('ERR_INVALID_USERNAME');
-      const displayName = params.displayName.trim();
-      if (!displayName) throw new Error('ERR_INVALID_DISPLAY_NAME');
-      if (params.password.length < 8) throw new Error('ERR_WEAK_PASSWORD');
-      if (this.getUserByUsername(username)) throw new Error('ERR_USERNAME_TAKEN');
+  private validateStaffPassword(password: string): void {
+    if (typeof password !== 'string' || password.length < 8 || password.trim().length < 8) {
+      throw new Error('ERR_WEAK_PASSWORD');
+    }
+    if (password.length > 128) {
+      throw new Error('ERR_WEAK_PASSWORD');
+    }
+  }
 
-      // Therapist linkage is only meaningful for clinician-scoped roles.
-      // Unrelated roles must not fail because of an irrelevant Therapist ID,
-      // and must never be silently linked to a therapist profile.
-      const therapistLinked = requiresTherapistLink(params.role);
-      const therapistId = therapistLinked ? params.therapistId?.trim() : undefined;
-      if (therapistLinked && !therapistId) throw new Error('ERR_THERAPIST_REQUIRED');
-      if (
-        therapistId &&
-        !this.readJsonById<Therapist>('therapists', therapistId)
-      ) {
-        throw new Error('ERR_THERAPIST_NOT_FOUND');
+  private validateStaffRole(role: string): UserRole {
+    if (!ALL_VALID_ROLES.includes(role as UserRole)) {
+      throw new Error('ERR_INVALID_ROLE');
+    }
+    return role as UserRole;
+  }
+
+  private deriveInitials(displayName: string, provided?: string): string {
+    const clean = (provided ?? '').trim().toUpperCase().replace(/[^A-Z0-9\u0600-\u06FF]/g, '');
+    if (clean.length >= 1) return clean.slice(0, 2);
+    const words = displayName.trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+    }
+    return displayName.trim().slice(0, 2).toUpperCase() || 'ST';
+  }
+
+  public createStaffUserAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    username: string;
+    password: string;
+    displayName: string;
+    role: UserRole;
+    title: string;
+    employeeId?: string | null;
+    therapistId?: string | null;
+    initials?: string;
+  }): StaffUserAccount {
+    if (params.actor.role !== 'owner' && params.actor.role !== 'admin') {
+      throw new Error('ERR_FORBIDDEN_ROLE');
+    }
+    const role = this.validateStaffRole(params.role);
+    if (role === 'owner' && params.actor.role !== 'owner') {
+      throw new Error('ERR_FORBIDDEN_OWNER_ONLY');
+    }
+
+    const username = String(params.username ?? '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      throw new Error('ERR_INVALID_USERNAME');
+    }
+
+    const displayName = sanitizeLogString(String(params.displayName ?? '').trim());
+    if (displayName.length < 2) {
+      throw new Error('ERR_INVALID_DISPLAY_NAME');
+    }
+
+    const title = sanitizeLogString(String(params.title ?? '').trim());
+    if (title.length < 2) {
+      throw new Error('ERR_INVALID_TITLE');
+    }
+
+    this.validateStaffPassword(params.password);
+
+    return this.inTransaction(() => {
+      const dup = this.db
+        .prepare('SELECT id FROM users WHERE LOWER(username) = ?')
+        .get(username) as { id: string } | undefined;
+      if (dup) {
+        throw new Error('ERR_DUPLICATE_USERNAME');
       }
 
       const now = new Date().toISOString();
-      const id = `usr-${crypto.randomUUID()}`;
-      const requestedPermissions = params.permissions ?? {};
-      if (
-        !canModifyUserPermissions(
-          params.actor,
-          { id, role: params.role },
-          requestedPermissions
-        )
-      ) {
-        throw new Error('ERR_PERMISSION_DENIED');
-      }
-      const initials =
-        displayName
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((part) => part[0]?.toUpperCase() ?? '')
-          .join('') || 'ST';
+      const id = `usr-${crypto.randomUUID().slice(0, 12)}`;
+      const needsEmployeeId =
+        role === 'owner' || role === 'admin' || role === 'cashier' || role === 'receptionist';
+      const employeeId =
+        params.employeeId?.trim() ||
+        (needsEmployeeId ? `emp-${crypto.randomUUID().slice(0, 8)}` : null);
+      const therapistId = params.therapistId?.trim() || null;
+      const initials = this.deriveInitials(displayName, params.initials);
+      const passwordHash = hashPassword(params.password);
+
       this.db
         .prepare(
-          `INSERT INTO users
-            (id, username, password_hash, role, display_name, employee_id,
-             therapist_id, title, initials, avatar_url, permissions_json,
-             must_change_password, password_changed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`
+          `INSERT INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
         )
         .run(
           id,
           username,
-          hashPassword(params.password),
-          params.role,
+          passwordHash,
+          role,
           displayName,
-          params.employeeId?.trim() || null,
-          therapistId || null,
-          params.title?.trim() || params.role,
+          employeeId,
+          therapistId,
+          title,
           initials,
-          null,
-          this.serializePermissions(requestedPermissions)
+          now,
+          now
         );
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'user',
+        entityId: id,
+        action: 'create',
+        summary: `Created staff account ${username} (${displayName}) with role ${role}`,
+        afterValue: `username=${username} role=${role} active=1`,
+        result: 'Success',
+      });
+
       const created = this.getUserById(id)!;
+      return this.mapStaffAccount(created);
+    });
+  }
+
+  public updateStaffUserAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    userId: string;
+    displayName?: string;
+    title?: string;
+    role?: UserRole;
+    employeeId?: string | null;
+    therapistId?: string | null;
+    initials?: string;
+  }): StaffUserAccount {
+    if (params.actor.role !== 'owner' && params.actor.role !== 'admin') {
+      throw new Error('ERR_FORBIDDEN_ROLE');
+    }
+
+    return this.inTransaction(() => {
+      const existing = this.getUserById(params.userId);
+      if (!existing) {
+        throw new Error('ERR_USER_NOT_FOUND');
+      }
+
+      const nextRole = params.role ? this.validateStaffRole(params.role) : existing.role;
+      if ((existing.role === 'owner' || nextRole === 'owner') && params.actor.role !== 'owner') {
+        throw new Error('ERR_FORBIDDEN_OWNER_ONLY');
+      }
+
+      const isCurrentlyActive = existing.is_active !== 0;
+      if (
+        existing.role === 'owner' &&
+        isCurrentlyActive &&
+        nextRole !== 'owner' &&
+        this.countActiveOwners() <= 1
+      ) {
+        throw new Error('ERR_LAST_ACTIVE_OWNER');
+      }
+
+      const nextDisplayName =
+        params.displayName !== undefined
+          ? sanitizeLogString(params.displayName.trim())
+          : existing.display_name;
+      if (nextDisplayName.length < 2) {
+        throw new Error('ERR_INVALID_DISPLAY_NAME');
+      }
+
+      const nextTitle =
+        params.title !== undefined
+          ? sanitizeLogString(params.title.trim())
+          : existing.title;
+      if (nextTitle.length < 2) {
+        throw new Error('ERR_INVALID_TITLE');
+      }
+
+      const nextEmployeeId =
+        params.employeeId !== undefined
+          ? params.employeeId?.trim() || null
+          : existing.employee_id;
+      const nextTherapistId =
+        params.therapistId !== undefined
+          ? params.therapistId?.trim() || null
+          : existing.therapist_id;
+      const nextInitials =
+        params.initials !== undefined
+          ? this.deriveInitials(nextDisplayName, params.initials)
+          : existing.initials;
+      const now = new Date().toISOString();
+
+      this.db
+        .prepare(
+          `UPDATE users
+           SET display_name = ?, role = ?, title = ?, employee_id = ?, therapist_id = ?, initials = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(
+          nextDisplayName,
+          nextRole,
+          nextTitle,
+          nextEmployeeId,
+          nextTherapistId,
+          nextInitials,
+          now,
+          existing.id
+        );
+
+      const roleChanged = existing.role !== nextRole;
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'user',
+        entityId: existing.id,
+        action: roleChanged ? 'role_change' : 'update',
+        summary: roleChanged
+          ? `Changed role for ${existing.username} (${nextDisplayName}) from ${existing.role} to ${nextRole}`
+          : `Updated staff profile for ${existing.username} (${nextDisplayName})`,
+        beforeValue: `role=${existing.role} displayName=${existing.display_name} title=${existing.title}`,
+        afterValue: `role=${nextRole} displayName=${nextDisplayName} title=${nextTitle}`,
+        result: 'Success',
+      });
+
+      return this.mapStaffAccount(this.getUserById(existing.id)!);
+    });
+  }
+
+  public setStaffUserActiveAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    userId: string;
+    isActive: boolean;
+  }): StaffUserAccount {
+    if (params.actor.role !== 'owner' && params.actor.role !== 'admin') {
+      throw new Error('ERR_FORBIDDEN_ROLE');
+    }
+
+    return this.inTransaction(() => {
+      const existing = this.getUserById(params.userId);
+      if (!existing) {
+        throw new Error('ERR_USER_NOT_FOUND');
+      }
+
+      if (existing.role === 'owner' && params.actor.role !== 'owner') {
+        throw new Error('ERR_FORBIDDEN_OWNER_ONLY');
+      }
+
+      if (!params.isActive && existing.id === params.actor.id) {
+        throw new Error('ERR_CANNOT_DEACTIVATE_SELF');
+      }
+
+      const wasActive = existing.is_active !== 0;
+      if (
+        !params.isActive &&
+        existing.role === 'owner' &&
+        wasActive &&
+        this.countActiveOwners() <= 1
+      ) {
+        throw new Error('ERR_LAST_ACTIVE_OWNER');
+      }
+
+      const now = new Date().toISOString();
+      this.db
+        .prepare('UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?')
+        .run(params.isActive ? 1 : 0, now, existing.id);
+
+      if (!params.isActive) {
+        this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(existing.id);
+      }
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'user',
+        entityId: existing.id,
+        action: params.isActive ? 'reactivate' : 'deactivate',
+        summary: params.isActive
+          ? `Reactivated staff account ${existing.username} (${existing.display_name})`
+          : `Deactivated staff account ${existing.username} (${existing.display_name}) and revoked active sessions`,
+        beforeValue: `active=${wasActive ? 1 : 0}`,
+        afterValue: `active=${params.isActive ? 1 : 0}`,
+        result: 'Success',
+      });
+
+      return this.mapStaffAccount(this.getUserById(existing.id)!);
+    });
+  }
+
+  public resetStaffPasswordAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    userId: string;
+    newPassword: string;
+    keepSessionId?: string;
+  }): StaffUserAccount {
+    if (params.actor.role !== 'owner' && params.actor.role !== 'admin') {
+      throw new Error('ERR_FORBIDDEN_ROLE');
+    }
+    this.validateStaffPassword(params.newPassword);
+
+    return this.inTransaction(() => {
+      const existing = this.getUserById(params.userId);
+      if (!existing) {
+        throw new Error('ERR_USER_NOT_FOUND');
+      }
+
+      if (existing.role === 'owner' && params.actor.role !== 'owner') {
+        throw new Error('ERR_FORBIDDEN_OWNER_ONLY');
+      }
+
+      const now = new Date().toISOString();
+      const nextHash = hashPassword(params.newPassword);
+      this.db
+        .prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+        .run(nextHash, now, existing.id);
+
+      // Immediately revoke active sessions so compromised credentials cannot persist
+      if (params.keepSessionId && existing.id === params.actor.id) {
+        this.db
+          .prepare('DELETE FROM sessions WHERE user_id = ? AND session_id != ?')
+          .run(existing.id, params.keepSessionId);
+      } else {
+        this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(existing.id);
+      }
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'user',
+        entityId: existing.id,
+        action: 'password_reset',
+        summary: `Reset password for staff account ${existing.username} (${existing.display_name}) and revoked sessions`,
+        result: 'Success',
+      });
+
+      return this.mapStaffAccount(this.getUserById(existing.id)!);
+    });
+  }
+
+  // Enterprise User Creation (Owner-only, mandatory temp password rotation, strict therapist validation)
+  public createEnterpriseUserAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    username: string;
+    password: string;
+    displayName: string;
+    role: UserRole;
+    title?: string;
+    employeeId?: string | null;
+    therapistId?: string | null;
+    initials?: string;
+  }): StaffUserAccount {
+    const roleErr = validateUserCreation(params.actor, params.role);
+    if (roleErr) {
+      throw new Error(roleErr);
+    }
+
+    const username = String(params.username ?? '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      throw new Error('ERR_INVALID_USERNAME');
+    }
+
+    const displayName = sanitizeLogString(String(params.displayName ?? '').trim());
+    if (displayName.length < 2) {
+      throw new Error('ERR_INVALID_DISPLAY_NAME');
+    }
+
+    this.validateStaffPassword(params.password);
+
+    const role = params.role;
+    const rawTitle = String(params.title ?? '').trim();
+    const title = sanitizeLogString(rawTitle || role.replace(/_/g, ' '));
+
+    return this.inTransaction(() => {
+      const dup = this.db
+        .prepare('SELECT id FROM users WHERE LOWER(username) = ?')
+        .get(username) as { id: string } | undefined;
+      if (dup) {
+        throw new Error('ERR_USERNAME_TAKEN');
+      }
+
+      let resolvedTherapistId: string | null = null;
+      if (requiresTherapistLink(role)) {
+        const candidateTherId = String(params.therapistId ?? '').trim();
+        if (!candidateTherId) {
+          throw new Error('ERR_THERAPIST_REQUIRED');
+        }
+        const therRow = this.db
+          .prepare('SELECT id FROM therapists WHERE id = ?')
+          .get(candidateTherId) as { id: string } | undefined;
+        if (!therRow) {
+          throw new Error('ERR_THERAPIST_NOT_FOUND');
+        }
+        resolvedTherapistId = candidateTherId;
+      }
+
+      const now = new Date().toISOString();
+      const id = `usr-${crypto.randomUUID().slice(0, 12)}`;
+      const needsEmployeeId =
+        role === 'admin' || role === 'cashier' || role === 'receptionist' || role === 'accountant';
+      const employeeId =
+        params.employeeId?.trim() ||
+        (needsEmployeeId ? `emp-${crypto.randomUUID().slice(0, 8)}` : null);
+      const initials = this.deriveInitials(displayName, params.initials);
+      const passwordHash = hashPassword(params.password);
+
+      this.db
+        .prepare(
+          `INSERT INTO users (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url, is_active, must_change_password, permissions_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, 1, NULL, ?, ?)`
+        )
+        .run(
+          id,
+          username,
+          passwordHash,
+          role,
+          displayName,
+          employeeId,
+          resolvedTherapistId,
+          title,
+          initials,
+          now,
+          now
+        );
+
       this.appendAuditLog({
         id: `aud-${crypto.randomUUID()}`,
         timestamp: now,
@@ -1232,56 +1626,41 @@ export class ClinicDatabase {
         entityType: 'user',
         entityId: id,
         action: 'user_create',
-        summary: `Created ${params.role} staff account ${username}`,
-        afterValue: `${displayName} (${params.role})`,
+        summary: `Created staff account ${username} (${displayName}) with role ${role}`,
+        afterValue: `username=${username} role=${role} mustChangePassword=1`,
         result: 'Success',
       });
-      return this.mapStaffUser(created);
+
+      return this.mapStaffAccount(this.getUserById(id)!);
     });
   }
 
-  public updateStaffUserRole(params: {
+  public changeUserRoleAtomic(params: {
     actor: AuthUser;
+    deviceId: string;
     userId: string;
     nextRole: UserRole;
-    deviceId: string;
-  }): StaffUser {
+  }): StaffUserAccount {
     return this.inTransaction(() => {
-      const target = this.getUserById(params.userId);
-      if (!target) throw new Error('ERR_USER_NOT_FOUND');
-      const roleError = validateUserRoleChange(
+      const existing = this.getUserById(params.userId);
+      if (!existing) {
+        throw new Error('ERR_USER_NOT_FOUND');
+      }
+
+      const err = validateUserRoleChange(
         params.actor,
-        this.mapUserRow(target),
+        { id: existing.id, role: existing.role },
         params.nextRole
       );
-      if (roleError) throw new Error(roleError);
-
-      const therapistLinked = requiresTherapistLink(params.nextRole);
-      const nextTherapistId = therapistLinked ? target.therapist_id?.trim() : undefined;
-      if (therapistLinked && !nextTherapistId) throw new Error('ERR_THERAPIST_REQUIRED');
-      if (
-        nextTherapistId &&
-        !this.readJsonById<Therapist>('therapists', nextTherapistId)
-      ) {
-        throw new Error('ERR_THERAPIST_NOT_FOUND');
+      if (err) {
+        throw new Error(err);
       }
 
       const now = new Date().toISOString();
       this.db
-        .prepare(
-          'UPDATE users SET role = ?, title = ?, therapist_id = ?, permissions_json = ? WHERE id = ?'
-        )
-        .run(
-          params.nextRole,
-          params.nextRole,
-          nextTherapistId || null,
-          '{}',
-          target.id
-        );
-      // A role change must take effect immediately for the target's active
-      // sessions; otherwise stale client roles could still reach the API.
-      this.deleteSessionsForUser(target.id);
-      const updated = this.getUserById(target.id)!;
+        .prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ?')
+        .run(params.nextRole, now, existing.id);
+
       this.appendAuditLog({
         id: `aud-${crypto.randomUUID()}`,
         timestamp: now,
@@ -1289,136 +1668,110 @@ export class ClinicDatabase {
         actorRole: params.actor.role,
         deviceId: params.deviceId,
         entityType: 'role',
-        entityId: target.id,
+        entityId: existing.id,
         action: 'role_change',
-        summary: `Changed ${target.username} role from ${target.role} to ${params.nextRole}`,
-        beforeValue: target.role,
-        afterValue: params.nextRole,
+        summary: `Changed role for ${existing.username} (${existing.display_name}) from ${existing.role} to ${params.nextRole}`,
+        beforeValue: `role=${existing.role}`,
+        afterValue: `role=${params.nextRole}`,
         result: 'Success',
       });
-      return this.mapStaffUser(updated);
+
+      return this.mapStaffAccount(this.getUserById(existing.id)!);
     });
   }
 
-  public updateUserPermissions(params: {
+  public updateUserPermissionsAtomic(params: {
     actor: AuthUser;
+    deviceId: string;
     userId: string;
     permissions: PermissionOverrides;
-    deviceId: string;
-  }): StaffUser {
+  }): StaffUserAccount {
     return this.inTransaction(() => {
-      const target = this.getUserById(params.userId);
-      if (!target) throw new Error('ERR_USER_NOT_FOUND');
-      if (
-        !canModifyUserPermissions(
-          params.actor,
-          { id: target.id, role: target.role },
-          params.permissions
-        )
-      ) {
+      const existing = this.getUserById(params.userId);
+      if (!existing) {
+        throw new Error('ERR_USER_NOT_FOUND');
+      }
+      const allowed = canModifyUserPermissions(
+        params.actor,
+        { id: existing.id, role: existing.role },
+        params.permissions
+      );
+      if (!allowed) {
         throw new Error('ERR_PERMISSION_DENIED');
       }
-      const before = this.serializePermissions(
-        this.parsePermissions(target.permissions_json)
-      );
-      const after = this.serializePermissions(params.permissions);
+
+      const now = new Date().toISOString();
+      const serialized = JSON.stringify(params.permissions);
       this.db
-        .prepare('UPDATE users SET permissions_json = ? WHERE id = ?')
-        .run(after, target.id);
-      this.deleteSessionsForUser(target.id);
+        .prepare('UPDATE users SET permissions_json = ?, updated_at = ? WHERE id = ?')
+        .run(serialized, now, existing.id);
+
       this.appendAuditLog({
         id: `aud-${crypto.randomUUID()}`,
-        timestamp: new Date().toISOString(),
+        timestamp: now,
         actor: params.actor.displayName,
         actorRole: params.actor.role,
         deviceId: params.deviceId,
         entityType: 'rbac',
-        entityId: target.id,
+        entityId: existing.id,
         action: 'permission_change',
-        summary: `Updated granular permissions for ${target.username}`,
-        beforeValue: before,
-        afterValue: after,
+        summary: `Updated delegated permissions for ${existing.username} (${existing.display_name})`,
+        beforeValue: existing.permissions_json ?? '{}',
+        afterValue: serialized,
         result: 'Success',
       });
-      return this.mapStaffUser(this.getUserById(target.id)!);
+
+      return this.mapStaffAccount(this.getUserById(existing.id)!);
     });
   }
 
-  public changeUserPassword(params: {
-    userId: string;
+  public changeOwnPasswordAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
     currentPassword: string;
     newPassword: string;
-    deviceId: string;
   }): { sessionId: string; expiresAt: string; user: AuthUser } {
     return this.inTransaction(() => {
-      const row = this.getUserById(params.userId);
-      if (!row) throw new Error('ERR_USER_NOT_FOUND');
-      if (!verifyPassword(params.currentPassword, row.password_hash)) {
+      const existing = this.getUserById(params.actor.id);
+      if (!existing) {
+        throw new Error('ERR_USER_NOT_FOUND');
+      }
+      if (!verifyPassword(params.currentPassword, existing.password_hash)) {
         throw new Error('ERR_INVALID_CURRENT_PASSWORD');
       }
-      if (params.newPassword.length < 8) throw new Error('ERR_WEAK_PASSWORD');
-      if (verifyPassword(params.newPassword, row.password_hash)) {
-        throw new Error('ERR_PASSWORD_REUSE');
-      }
+      this.validateStaffPassword(params.newPassword);
+
       const now = new Date().toISOString();
+      const nextHash = hashPassword(params.newPassword);
       this.db
         .prepare(
-          'UPDATE users SET password_hash = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?'
+          'UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?'
         )
-        .run(hashPassword(params.newPassword), now, row.id);
-      this.deleteSessionsForUser(row.id);
-      const session = this.createSession(row.id);
+        .run(nextHash, now, existing.id);
+
+      // Rotate all prior sessions and issue a fresh session
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(existing.id);
+      const freshSession = this.createSession(existing.id);
+      const updatedUser = this.mapUserRow(this.getUserById(existing.id)!);
+
       this.appendAuditLog({
         id: `aud-${crypto.randomUUID()}`,
         timestamp: now,
-        actor: row.display_name,
-        actorRole: row.role,
+        actor: updatedUser.displayName,
+        actorRole: updatedUser.role,
         deviceId: params.deviceId,
-        entityType: 'auth',
-        entityId: row.id,
+        entityType: 'user',
+        entityId: updatedUser.id,
         action: 'password_change',
-        summary: `Password changed for ${row.username}`,
+        summary: `User ${updatedUser.username} completed password change and rotated sessions`,
         result: 'Success',
       });
-      return {
-        ...session,
-        user: this.mapUserRow(this.getUserById(row.id)!),
-      };
-    });
-  }
 
-  public resetTemporaryPassword(params: {
-    actor: AuthUser;
-    userId: string;
-    password: string;
-    deviceId: string;
-  }): StaffUser {
-    return this.inTransaction(() => {
-      if (params.actor.role !== 'owner') throw new Error('ERR_FORBIDDEN_ROLE');
-      const target = this.getUserById(params.userId);
-      if (!target) throw new Error('ERR_USER_NOT_FOUND');
-      if (target.role === 'owner') throw new Error('ERR_OWNER_PROTECTED');
-      if (target.id === params.actor.id) throw new Error('ERR_SELF_PASSWORD_RESET');
-      if (params.password.length < 8) throw new Error('ERR_WEAK_PASSWORD');
-      this.db
-        .prepare(
-          'UPDATE users SET password_hash = ?, must_change_password = 1, password_changed_at = NULL WHERE id = ?'
-        )
-        .run(hashPassword(params.password), target.id);
-      this.deleteSessionsForUser(target.id);
-      this.appendAuditLog({
-        id: `aud-${crypto.randomUUID()}`,
-        timestamp: new Date().toISOString(),
-        actor: params.actor.displayName,
-        actorRole: params.actor.role,
-        deviceId: params.deviceId,
-        entityType: 'auth',
-        entityId: target.id,
-        action: 'password_reset',
-        summary: `Temporary password reissued for ${target.username}`,
-        result: 'Success',
-      });
-      return this.mapStaffUser(this.getUserById(target.id)!);
+      return {
+        sessionId: freshSession.sessionId,
+        expiresAt: freshSession.expiresAt,
+        user: updatedUser,
+      };
     });
   }
 
@@ -1428,11 +1781,20 @@ export class ClinicDatabase {
     displayName: string;
     title: string;
   }> {
-    return listDemoAccountPublicInfo(this.demoAccountConfig);
-  }
-
-  public isDemoAccount(user: { id: string; username: string }): boolean {
-    return isDemoAccountIdentity(user);
+    const rows = this.db
+      .prepare('SELECT username, role, display_name, title FROM users WHERE COALESCE(is_active, 1) = 1 ORDER BY id')
+      .all() as Array<{
+      username: string;
+      role: UserRole;
+      display_name: string;
+      title: string;
+    }>;
+    return rows.map((r) => ({
+      username: r.username,
+      role: r.role,
+      displayName: r.display_name,
+      title: r.title,
+    }));
   }
 
   // Entity Readers
@@ -1443,27 +1805,210 @@ export class ClinicDatabase {
     return rows.map((r) => JSON.parse(r.json) as T);
   }
 
-  private readJsonById<T>(table: string, id: string): T | null {
-    const row = this.db
-      .prepare(`SELECT json FROM ${table} WHERE id = ?`)
-      .get(id) as { json: string } | undefined;
-    return row ? (JSON.parse(row.json) as T) : null;
-  }
-
   public getPatientById(id: string): Patient | null {
-    return this.readJsonById<Patient>('patients', id);
+    const row = this.db
+      .prepare('SELECT json FROM patients WHERE id = ?')
+      .get(id) as { json: string } | undefined;
+    return row ? (JSON.parse(row.json) as Patient) : null;
   }
 
-  public canActorAccessPatient(
-    actor: AuthUser,
-    patientId: string,
-    clinical = true
-  ): boolean {
-    const patient = this.getPatientById(patientId);
-    if (!patient) return false;
-    return clinical
-      ? canReadClinicalRecord(patient, actor)
-      : canAccessPatientId(patientId, new Map([[patientId, patient]]), actor);
+  public listAuditLogs(): AuditLogEntry[] {
+    return this.readAllJson<AuditLogEntry>('audit_logs', 'timestamp DESC');
+  }
+
+  public listCollectionRequests(user?: Pick<AuthUser, 'role' | 'therapistId'>): CollectionRequest[] {
+    const all = this.readAllJson<CollectionRequest>('collection_requests', 'created_at DESC');
+    if (!user) return all;
+    if (user.role === 'therapist') {
+      return all.filter((r) => r.therapistId === user.therapistId);
+    }
+    if (
+      user.role === 'owner' ||
+      user.role === 'admin' ||
+      user.role === 'cashier' ||
+      user.role === 'receptionist' ||
+      user.role === 'accountant'
+    ) {
+      return all;
+    }
+    return [];
+  }
+
+  public createCollectionRequestAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    sessionId: string;
+    amountDue?: number;
+    note?: string;
+  }): { request: CollectionRequest; duplicate: boolean } {
+    return this.inTransaction(() => {
+      const sessRow = this.db
+        .prepare('SELECT json FROM treatment_sessions WHERE id = ?')
+        .get(params.sessionId) as { json: string } | undefined;
+      if (!sessRow) {
+        throw new Error('ERR_SESSION_NOT_FOUND');
+      }
+      const session = JSON.parse(sessRow.json) as TreatmentSession;
+      if (session.status !== 'completed') {
+        throw new Error('ERR_SESSION_NOT_COMPLETED');
+      }
+
+      if (
+        params.actor.role === 'therapist' &&
+        (!params.actor.therapistId || session.therapistId !== params.actor.therapistId)
+      ) {
+        throw new Error('ERR_FORBIDDEN_THERAPIST_ASSIGNMENT');
+      }
+
+      const existing = this.db
+        .prepare(
+          "SELECT json FROM collection_requests WHERE session_id = ? AND status IN ('pending', 'fulfilled')"
+        )
+        .get(session.id) as { json: string } | undefined;
+      if (existing) {
+        throw new Error('ERR_DUPLICATE_COLLECTION_REQUEST');
+      }
+
+      const now = new Date().toISOString();
+      const request: CollectionRequest = {
+        id: `cr-${crypto.randomUUID().slice(0, 10)}`,
+        sessionId: session.id,
+        patientId: session.patientId,
+        therapistId: session.therapistId,
+        amountDue: params.amountDue !== undefined ? Number(params.amountDue) : 0,
+        note: sanitizeLogString(params.note ?? ''),
+        status: 'pending',
+        requestedByName: params.actor.displayName,
+        requestedAt: now,
+      };
+
+      this.db
+        .prepare(
+          'INSERT INTO collection_requests (id, session_id, status, json, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .run(request.id, request.sessionId, request.status, JSON.stringify(request), now);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'collection_request',
+        entityId: request.id,
+        action: 'create',
+        summary: `Submitted front-desk collection hand-off for completed session ${session.id}`,
+        result: 'Success',
+      });
+
+      return { request, duplicate: false };
+    });
+  }
+
+  public fulfilCollectionRequestAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    requestId: string;
+    paymentTransactionId?: string;
+  }): CollectionRequest {
+    return this.inTransaction(() => {
+      if (params.actor.role === 'therapist' || params.actor.role === 'doctor') {
+        throw new Error('ERR_FORBIDDEN_ROLE');
+      }
+
+      const row = this.db
+        .prepare('SELECT json FROM collection_requests WHERE id = ?')
+        .get(params.requestId) as { json: string } | undefined;
+      if (!row) {
+        throw new Error('ERR_COLLECTION_REQUEST_NOT_FOUND');
+      }
+      const existing = JSON.parse(row.json) as CollectionRequest;
+
+      const txId = String(params.paymentTransactionId ?? '').trim();
+      if (!txId) {
+        throw new Error('ERR_NO_LINKED_PAYMENT');
+      }
+      const txRow = this.db
+        .prepare('SELECT json FROM payments WHERE id = ?')
+        .get(txId) as { json: string } | undefined;
+      if (!txRow) {
+        throw new Error('ERR_NO_LINKED_PAYMENT');
+      }
+      const tx = JSON.parse(txRow.json) as PaymentTransaction;
+      if (tx.type !== 'Payment' || tx.patientId !== existing.patientId) {
+        throw new Error('ERR_NO_LINKED_PAYMENT');
+      }
+
+      const now = new Date().toISOString();
+      const updated: CollectionRequest = {
+        ...existing,
+        status: 'fulfilled',
+        linkedPaymentId: tx.id,
+        fulfilledByName: params.actor.displayName,
+        fulfilledAt: now,
+      };
+      this.db
+        .prepare('UPDATE collection_requests SET status = ?, json = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), updated.id);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'collection_request',
+        entityId: updated.id,
+        action: 'status_change',
+        summary: `Fulfilled collection hand-off ${updated.id} linked to payment ${tx.receiptNumber}`,
+        beforeValue: existing.status,
+        afterValue: `fulfilled:${tx.id}`,
+        result: 'Success',
+      });
+
+      return updated;
+    });
+  }
+
+  public cancelCollectionRequestAtomic(params: {
+    actor: AuthUser;
+    deviceId: string;
+    requestId: string;
+  }): CollectionRequest {
+    return this.inTransaction(() => {
+      const row = this.db
+        .prepare('SELECT json FROM collection_requests WHERE id = ?')
+        .get(params.requestId) as { json: string } | undefined;
+      if (!row) {
+        throw new Error('ERR_COLLECTION_REQUEST_NOT_FOUND');
+      }
+      const existing = JSON.parse(row.json) as CollectionRequest;
+      const now = new Date().toISOString();
+      const updated: CollectionRequest = {
+        ...existing,
+        status: 'cancelled',
+      };
+      this.db
+        .prepare('UPDATE collection_requests SET status = ?, json = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), updated.id);
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'collection_request',
+        entityId: updated.id,
+        action: 'status_change',
+        summary: `Cancelled collection hand-off ${updated.id}`,
+        beforeValue: existing.status,
+        afterValue: 'cancelled',
+        result: 'Success',
+      });
+
+      return updated;
+    });
   }
 
   public getClinicSettings(): ClinicSettings {
@@ -1475,10 +2020,6 @@ export class ClinicDatabase {
     return {
       ...INITIAL_SETTINGS,
       ...parsed,
-      paymentPermissions: {
-        ...INITIAL_SETTINGS.paymentPermissions!,
-        ...(parsed.paymentPermissions ?? {}),
-      },
       discountPolicy: {
         ...INITIAL_SETTINGS.discountPolicy!,
         ...(parsed.discountPolicy ?? {}),
@@ -1487,7 +2028,18 @@ export class ClinicDatabase {
         ...INITIAL_SETTINGS.printerConfig!,
         ...(parsed.printerConfig ?? {}),
       },
+      paymentPermissions: {
+        adminPaymentCollectorUserIds:
+          parsed.paymentPermissions?.adminPaymentCollectorUserIds ?? [],
+      },
     };
+  }
+
+  public getClinicSettingsForRole(role: UserRole): ClinicSettings {
+    const settings = this.getClinicSettings();
+    if (role === 'owner') return settings;
+    const { paymentPermissions: _stripped, ...rest } = settings;
+    return rest;
   }
 
   public saveClinicSettings(settings: ClinicSettings): void {
@@ -1496,68 +2048,156 @@ export class ClinicDatabase {
       .run(settings.id, JSON.stringify(settings), new Date().toISOString());
   }
 
-  public getFullState(actor: AuthUser) {
+  public getFullState(
+    roleOrUser: UserRole | AuthUser,
+    actorEmployeeId?: string | null,
+    actorTherapistId?: string | null
+  ) {
+    const actor: Pick<AuthUser, 'role' | 'employeeId' | 'therapistId' | 'permissions'> =
+      typeof roleOrUser === 'string'
+        ? {
+            role: roleOrUser,
+            employeeId: actorEmployeeId ?? undefined,
+            therapistId: actorTherapistId ?? undefined,
+          }
+        : roleOrUser;
     const role = actor.role;
-    const includeFinancials =
-      role === 'owner' || role === 'admin' || role === 'receptionist' || role === 'accountant';
-    // Audit logs remain restricted to Owner/Admin even when a clinical role
-    // is clinic-wide for patient projection.
-    const includeAudit = role === 'owner' || role === 'admin';
-    const includeMonitoring = role === 'owner' || role === 'admin' || role === 'it_support';
+    const employeeId = actor.employeeId ?? null;
+
+    const includeBillingData =
+      role === 'owner' ||
+      role === 'admin' ||
+      role === 'cashier' ||
+      role === 'receptionist' ||
+      role === 'accountant';
+    const includeClinicalEmr =
+      role === 'owner' ||
+      role === 'admin' ||
+      role === 'therapist' ||
+      role === 'doctor' ||
+      role === 'doctor_assistant';
+    const includeAudit =
+      role === 'owner' ||
+      role === 'admin' ||
+      role === 'receptionist' ||
+      role === 'hr' ||
+      role === 'it_support' ||
+      hasPermission(role, actor.permissions, 'auditLogs', 'view');
+    const includeMonitoring =
+      role === 'owner' ||
+      role === 'admin' ||
+      role === 'it_support' ||
+      hasPermission(role, actor.permissions, 'monitoring', 'view');
 
     const allPatients = this.readAllJson<Patient>('patients');
-    const allPatientsById = new Map(allPatients.map((patient) => [patient.id, patient]));
-    const patients = allPatients
-      .map((patient) => projectPatientForRole(patient, actor))
-      .filter((patient): patient is Patient => patient !== null);
-    const appointments = this.readAllJson<Appointment>('appointments')
-      .map((appointment) =>
-        projectAppointmentForRole(
-          appointment,
-          actor,
-          allPatientsById.get(appointment.patientId)
-        )
-      )
-      .filter((appointment): appointment is Appointment => appointment !== null);
+    const patientsById = new Map(allPatients.map((p) => [p.id, p]));
+    const patients =
+      role === 'cashier' || role === 'accountant'
+        ? allPatients.map((p) => ({
+            ...p,
+            diagnosis: '',
+            medicalHistory: '',
+            structuredMedicalHistory: undefined,
+            chiefComplaint: undefined,
+            lifestyleIntake: undefined,
+            initialAssessment: '',
+            clinicalEvaluationSummary: undefined,
+            painBaselineVas: undefined,
+            precautions: [],
+            documents: [],
+            clinicalNotes: [],
+          }))
+        : allPatients
+            .map((p) => projectPatientForRole(p, actor))
+            .filter((p): p is Patient => p !== null);
+
+    const rawAppointments = this.readAllJson<Appointment>('appointments');
+    const appointments =
+      role === 'cashier' || role === 'accountant'
+        ? []
+        : rawAppointments
+            .map((a) => projectAppointmentForRole(a, actor, patientsById.get(a.patientId)))
+            .filter((a): a is Appointment => a !== null);
+
+    const visibleAppointmentIds = new Set(appointments.map((a) => a.id));
     const deviceRows = this.db
       .prepare('SELECT id, device_id FROM appointments')
       .all() as Array<{ id: string; device_id: string }>;
     const appointmentDeviceMap: Record<string, string> = {};
     for (const r of deviceRows) {
-      appointmentDeviceMap[r.id] = r.device_id;
+      if (visibleAppointmentIds.has(r.id)) {
+        appointmentDeviceMap[r.id] = r.device_id;
+      }
     }
 
-    const allPlans = this.readAllJson<TreatmentPlan>('treatment_plans');
-    const plans = isClinicWideRole(role)
-      ? allPlans
-      : role === 'therapist'
-        ? allPlans.filter((plan) => canAccessPlan(plan, allPatientsById, actor))
-        : [];
-    const plansById = new Map(plans.map((plan) => [plan.id, plan]));
-    const allPlanVersions = this.readAllJson<TreatmentPlanVersion>(
-      'treatment_plan_versions',
-      'version DESC, created_at DESC'
-    );
-    const planVersions = isClinicWideRole(role)
-      ? allPlanVersions
-      : role === 'therapist'
-        ? allPlanVersions.filter((version) =>
-            canAccessPlanVersion(version, plansById, allPatientsById, actor)
-          )
-        : [];
-    const allSessions = this.readAllJson<TreatmentSession>('treatment_sessions');
-    const sessions = allSessions
-      .map((session) =>
-        projectSessionForRole(
-          session,
-          actor,
-          allPatientsById.get(session.patientId)
+    const rawSessions = this.readAllJson<TreatmentSession>('treatment_sessions');
+    const sessions =
+      role === 'cashier' || role === 'accountant'
+        ? []
+        : rawSessions
+            .map((s) => projectSessionForRole(s, actor, patientsById.get(s.patientId)))
+            .filter((s): s is TreatmentSession => s !== null);
+
+    const plans = includeClinicalEmr
+      ? this.readAllJson<TreatmentPlan>('treatment_plans').filter((pl) =>
+          canReadClinicalRecord(patientsById.get(pl.patientId), actor)
         )
-      )
-      .filter((session): session is TreatmentSession => session !== null);
+      : [];
+    const visiblePlanIds = new Set(plans.map((p) => p.id));
+
+    const planVersions = includeClinicalEmr
+      ? this.readAllJson<TreatmentPlanVersion>(
+          'treatment_plan_versions',
+          'version DESC, created_at DESC'
+        ).filter((v) => visiblePlanIds.has(v.planId))
+      : [];
+
+    const attachments = includeClinicalEmr
+      ? this.readAllJson<MedicalAttachmentRecord>('medical_attachments').filter(
+          (att) =>
+            (includeBillingData || att.category !== 'InstaPay Refund Proof') &&
+            canReadClinicalRecord(patientsById.get(att.patientId), actor)
+        )
+      : [];
+
+    const bodyAnnotations = includeClinicalEmr
+      ? this.readAllJson<BodyAnnotationRecord>('body_annotations').filter((ann) =>
+          canReadClinicalRecord(patientsById.get(ann.patientId), actor)
+        )
+      : [];
+
     const paymentMethods = this.readAllJson<PaymentMethodConfig>('payment_methods').sort(
       (a, b) => a.sortOrder - b.sortOrder
     );
+
+    const allCustody = includeBillingData
+      ? this.readAllJson<CashCustodyAccount>('cash_custody_accounts')
+      : [];
+    const custodyAccounts =
+      role === 'cashier'
+        ? employeeId
+          ? allCustody.filter((a) => a.employeeId === employeeId)
+          : []
+        : allCustody;
+
+    const allHandovers = includeBillingData
+      ? this.readAllJson<CashHandover>('cash_handovers')
+      : [];
+    const handovers =
+      role === 'cashier'
+        ? employeeId
+          ? allHandovers.filter(
+              (h) => h.fromEmployeeId === employeeId || h.toEmployeeId === employeeId
+            )
+          : []
+        : allHandovers;
+
+    const weightMeasurements = includeClinicalEmr
+      ? this.readAllJson<WeightMeasurement>(
+          'patient_weight_measurements',
+          'recorded_date DESC, recorded_at DESC'
+        ).filter((w) => canReadClinicalRecord(patientsById.get(w.patientId), actor))
+      : [];
 
     return {
       patients,
@@ -1568,33 +2208,24 @@ export class ClinicDatabase {
       sessions,
       appointments,
       appointmentDeviceMap,
-      attachments: isClinicWideRole(role)
-        ? this.readAllJson<MedicalAttachmentRecord>('medical_attachments')
-        : role === 'therapist'
-          ? this.readAllJson<MedicalAttachmentRecord>('medical_attachments').filter(
-              (att) => canAccessAttachment(att, allPatientsById, actor)
-            )
-          : [],
-      bodyAnnotations: isClinicWideRole(role)
-        ? this.readAllJson<BodyAnnotationRecord>('body_annotations')
-        : role === 'therapist'
-          ? this.readAllJson<BodyAnnotationRecord>('body_annotations').filter(
-              (annotation) => canAccessBodyAnnotation(annotation, allPatientsById, actor)
-            )
-          : [],
-      invoices: includeFinancials ? this.readAllJson<Invoice>('invoices') : [],
-      transactions: includeFinancials ? this.readAllJson<PaymentTransaction>('payments') : [],
-      paymentMethods,
-      custodyAccounts: includeFinancials
-        ? this.readAllJson<CashCustodyAccount>('cash_custody_accounts')
+      attachments,
+      bodyAnnotations,
+      weightMeasurements,
+      invoices: includeBillingData ? this.readAllJson<Invoice>('invoices') : [],
+      transactions: includeBillingData
+        ? this.readAllJson<PaymentTransaction>('payments')
         : [],
-      handovers: includeFinancials ? this.readAllJson<CashHandover>('cash_handovers') : [],
-      collectionRequests: this.listCollectionRequestsForActor(actor),
-      auditLogs: includeAudit ? this.readAllJson<AuditLogEntry>('audit_logs', 'timestamp DESC') : [],
+      collectionRequests: this.listCollectionRequests(actor),
+      paymentMethods,
+      custodyAccounts,
+      handovers,
+      auditLogs: includeAudit
+        ? this.readAllJson<AuditLogEntry>('audit_logs', 'timestamp DESC')
+        : [],
       technicalIssues: includeMonitoring
         ? this.readAllJson<TechnicalIssue>('technical_issues', 'timestamp DESC')
         : [],
-      settings: projectClinicSettingsForRole(this.getClinicSettings(), role),
+      settings: this.getClinicSettingsForRole(role),
     };
   }
 
@@ -1675,17 +2306,19 @@ export class ClinicDatabase {
         throw new Error('ERR_OVERPAYMENT_REJECTED');
       }
 
-      const configuredMethod = this.listPaymentMethods().find(
-        (method) => method.code === params.method
+      const configuredMethods = this.listPaymentMethods();
+      const matchedMethod = configuredMethods.find(
+        (m) => m.code.toLowerCase() === String(params.method).toLowerCase()
       );
-      if (configuredMethod && !configuredMethod.isActive) {
+      if (matchedMethod && !matchedMethod.isActive) {
         throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
       }
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
-      const collectorEmployeeId = resolveEmployeeId(params.actor.employeeId);
+      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
       let updatedCustody: CashCustodyAccount | null = null;
-      if (params.method === 'Cash') {
+      const isCashMethod = matchedMethod ? matchedMethod.isCash : params.method === 'Cash';
+      if (isCashMethod) {
         const custRows = this.db
           .prepare('SELECT json FROM cash_custody_accounts')
           .all() as Array<{ json: string }>;
@@ -1694,7 +2327,7 @@ export class ClinicDatabase {
           (a) =>
             a.employeeId === collectorEmployeeId &&
             a.status === 'Open' &&
-            (a.currency ?? LEGACY_INVOICE_CURRENCY) === invoiceCurrency
+            (a.currency ?? 'EGP') === invoiceCurrency
         );
         if (!drawer) {
           throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
@@ -1767,7 +2400,7 @@ export class ClinicDatabase {
         entityType: 'payment',
         entityId: newTx.id,
         action: 'payment',
-        summary: `Collected ${params.method} payment $${fromCents(amountCents).toFixed(2)} (${receiptNumber})`,
+        summary: `Collected ${params.method} payment ${newTx.currency ?? 'EGP'} ${fromCents(amountCents).toFixed(2)} (${receiptNumber})`,
         beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
         afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
         result: 'Success',
@@ -1875,7 +2508,7 @@ export class ClinicDatabase {
           : undefined) ?? originalPayments[0];
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
-      const actorEmployeeId = resolveEmployeeId(params.actor.employeeId);
+      const actorEmployeeId = params.actor.employeeId || 'emp-1';
       let updatedCustody: CashCustodyAccount | null = null;
 
       if (params.refundChannel === 'Cash') {
@@ -1887,7 +2520,7 @@ export class ClinicDatabase {
           (a) =>
             a.employeeId === actorEmployeeId &&
             a.status === 'Open' &&
-            (a.currency ?? LEGACY_INVOICE_CURRENCY) === invoiceCurrency
+            (a.currency ?? 'EGP') === invoiceCurrency
         );
         if (!drawer) {
           throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
@@ -1994,7 +2627,7 @@ export class ClinicDatabase {
         entityType: 'payment',
         entityId: newTx.id,
         action: 'refund',
-        summary: `Issued ${params.refundChannel} refund $${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}`,
+        summary: `Issued ${params.refundChannel} refund ${newTx.currency ?? 'EGP'} ${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}`,
         beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
         afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
         result: 'Success',
@@ -2047,9 +2680,22 @@ export class ClinicDatabase {
         };
       }
 
-      const targetCurrency: CurrencyCode = resolveCustodyCurrency(
-        params.handover.currency
-      );
+      if (
+        params.actor.role !== 'owner' &&
+        params.actor.role !== 'admin' &&
+        (!params.actor.employeeId ||
+          params.handover.fromEmployeeId !== params.actor.employeeId)
+      ) {
+        throw new Error('ERR_FORBIDDEN_DRAWER_OWNERSHIP');
+      }
+      if (params.handover.fromEmployeeId === params.handover.toEmployeeId) {
+        throw new Error('ERR_INVALID_SELF_HANDOVER');
+      }
+
+      const targetCurrency: CurrencyCode =
+        params.handover.currency ??
+        this.getClinicSettings().activeCurrency ??
+        'EGP';
       const custRows = this.db
         .prepare('SELECT json FROM cash_custody_accounts')
         .all() as Array<{ json: string }>;
@@ -2058,7 +2704,7 @@ export class ClinicDatabase {
         (a) =>
           a.employeeId === params.handover.fromEmployeeId &&
           a.status === 'Open' &&
-          resolveCustodyCurrency(a.currency) === targetCurrency
+          (a.currency ?? 'EGP') === targetCurrency
       );
       if (!fromDrawer) {
         throw new Error('ERR_SOURCE_DRAWER_CLOSED_OR_MISSING');
@@ -2090,7 +2736,7 @@ export class ClinicDatabase {
         (a) =>
           a.employeeId === params.handover.toEmployeeId &&
           a.status === 'Open' &&
-          resolveCustodyCurrency(a.currency) === targetCurrency
+          (a.currency ?? 'EGP') === targetCurrency
       );
       if (toDrawer) {
         const updatedTo: CashCustodyAccount = {
@@ -2125,7 +2771,7 @@ export class ClinicDatabase {
         entityType: 'cash_handover',
         entityId: params.handover.id,
         action: 'handover',
-        summary: `Cash handover $${params.handover.actualAmount.toFixed(2)} from ${params.handover.fromEmployeeName} to ${params.handover.toEmployeeName}`,
+        summary: `Cash handover ${targetCurrency} ${params.handover.actualAmount.toFixed(2)} from ${params.handover.fromEmployeeName} to ${params.handover.toEmployeeName}`,
         result: 'Success',
       });
 
@@ -2183,7 +2829,7 @@ export class ClinicDatabase {
         entityType: 'cash_custody',
         entityId: nextAcc.id,
         action: 'close',
-        summary: `Closed cash custody drawer for ${nextAcc.employeeName} ($${nextAcc.actualCountedCash?.toFixed(2)})`,
+        summary: `Closed cash custody drawer for ${nextAcc.employeeName} (${nextAcc.currency ?? 'EGP'} ${nextAcc.actualCountedCash?.toFixed(2)})`,
         beforeValue: 'status=Open',
         afterValue: `status=Closed counted=${nextAcc.actualCountedCash?.toFixed(2)}`,
         result: 'Success',
@@ -2193,273 +2839,19 @@ export class ClinicDatabase {
     });
   }
 
-  // Collection requests are workflow hand-off notes only. They never touch
-  // invoices, payments, refunds, custody, or any revenue calculation.
-  public createCollectionRequestAtomic(params: {
-    actor: AuthUser;
-    deviceId: string;
-    sessionId: string;
-    amountDue: number;
-    note: string;
-    requestId?: string;
-    idempotencyKey?: string;
-  }): { request: CollectionRequest; duplicate: boolean } {
-    return this.inTransaction(() => {
-      const idemKey = params.idempotencyKey;
-      if (idemKey) {
-        const existing = this.db
-          .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
-          .get(idemKey) as { response_json: string } | undefined;
-        if (existing) {
-          const parsed = JSON.parse(existing.response_json) as {
-            request: CollectionRequest;
-          };
-          return { request: parsed.request, duplicate: true };
-        }
-      }
-
-      if (params.actor.role !== 'therapist') {
-        throw new Error('ERR_FORBIDDEN_ROLE');
-      }
-      if (!params.actor.therapistId) {
-        throw new Error('ERR_FORBIDDEN_THERAPIST_ASSIGNMENT');
-      }
-      const session = this.readJsonById<TreatmentSession>(
-        'treatment_sessions',
-        params.sessionId
-      );
-      if (!session) throw new Error('ERR_SESSION_NOT_FOUND');
-      if (session.status !== 'completed') {
-        throw new Error('ERR_SESSION_NOT_COMPLETED');
-      }
-      if (session.therapistId !== params.actor.therapistId) {
-        throw new Error('ERR_FORBIDDEN_THERAPIST_ASSIGNMENT');
-      }
-      const patient = this.getPatientById(session.patientId);
-      if (!patient || !canReadClinicalRecord(patient, params.actor)) {
-        throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
-      }
-
-      if (
-        typeof params.amountDue !== 'number' ||
-        !Number.isFinite(params.amountDue) ||
-        toCents(params.amountDue) <= 0
-      ) {
-        throw new Error('ERR_INVALID_COLLECTION_AMOUNT');
-      }
-      const note = sanitizeLogString(params.note ?? '').trim();
-      if (note.length < 3 || note.length > 500) {
-        throw new Error('ERR_INVALID_COLLECTION_NOTE');
-      }
-
-      const pending = this.db
-        .prepare("SELECT id FROM collection_requests WHERE session_id = ? AND status = 'pending'")
-        .get(session.id) as { id: string } | undefined;
-      if (pending) {
-        throw new Error('ERR_DUPLICATE_COLLECTION_REQUEST');
-      }
-
-      const id = params.requestId || `cr-${crypto.randomUUID()}`;
-      const alreadyStored = this.db
-        .prepare('SELECT id FROM collection_requests WHERE id = ?')
-        .get(id) as { id: string } | undefined;
-      if (alreadyStored) {
-        const stored = this.readAllJson<CollectionRequest>('collection_requests').find(
-          (req) => req.id === id
-        );
-        if (stored) return { request: stored, duplicate: true };
-      }
-
-      const now = new Date().toISOString();
-      const request: CollectionRequest = {
-        id,
-        sessionId: session.id,
-        patientId: session.patientId,
-        therapistId: session.therapistId,
-        amountDue: fromCents(toCents(params.amountDue)),
-        note,
-        status: 'pending',
-        requestedByName: params.actor.displayName,
-        requestedAt: now,
-        deviceId: params.deviceId,
-      };
-      this.db
-        .prepare(
-          'INSERT INTO collection_requests (id, session_id, status, json, created_at) VALUES (?, ?, ?, ?, ?)'
-        )
-        .run(id, session.id, 'pending', JSON.stringify(request), now);
-
-      this.appendAuditLog({
-        id: `aud-${crypto.randomUUID()}`,
-        timestamp: now,
-        actor: params.actor.displayName,
-        actorRole: params.actor.role,
-        deviceId: params.deviceId,
-        entityType: 'collection_request',
-        entityId: id,
-        action: 'create',
-        summary: `Therapist submitted collection request ${request.amountDue.toFixed(2)} for session ${session.id.slice(0, 12)}`,
-        result: 'Success',
-      });
-
-      if (idemKey) {
-        this.db
-          .prepare(
-            'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
-          )
-          .run(idemKey, id, 'collection_request', JSON.stringify({ request }), now);
-      }
-      return { request, duplicate: false };
-    });
-  }
-
-  public listCollectionRequestsForActor(actor: AuthUser): CollectionRequest[] {
-    const all = this.readAllJson<CollectionRequest>('collection_requests');
-    if (isClinicWideRole(actor.role) || actor.role === 'receptionist') return all;
-    if (actor.role === 'therapist' && actor.therapistId) {
-      return all.filter((request) => request.therapistId === actor.therapistId);
-    }
-    return [];
-  }
-
-  public resolveCollectionRequestAtomic(params: {
-    actor: AuthUser;
-    deviceId: string;
-    requestId: string;
-    action: 'fulfil' | 'cancel';
-    paymentTransactionId?: string;
-    idempotencyKey: string;
-  }): { request: CollectionRequest; duplicate: boolean } {
-    return this.inTransaction(() => {
-      const existing = this.db
-        .prepare('SELECT response_json FROM idempotency_records WHERE idempotency_key = ?')
-        .get(params.idempotencyKey) as { response_json: string } | undefined;
-      if (existing) {
-        const parsed = JSON.parse(existing.response_json) as {
-          request: CollectionRequest;
-        };
-        return { request: parsed.request, duplicate: true };
-      }
-
-      if (
-        !canCollectPayments(
-          params.actor.role,
-          this.getClinicSettings().paymentPermissions,
-          params.actor.id
-        )
-      ) {
-        throw new Error('ERR_FORBIDDEN_PAYMENT_PERMISSION');
-      }
-      if (params.action !== 'fulfil' && params.action !== 'cancel') {
-        throw new Error('ERR_INVALID_COLLECTION_REQUEST_ACTION');
-      }
-
-      const request = this.readAllJson<CollectionRequest>('collection_requests').find(
-        (item) => item.id === params.requestId
-      );
-      if (!request) throw new Error('ERR_COLLECTION_REQUEST_NOT_FOUND');
-      if (request.status !== 'pending') {
-        throw new Error('ERR_COLLECTION_REQUEST_RESOLVED');
-      }
-
-      let linkedPaymentId: string | undefined;
-      if (params.action === 'fulfil') {
-        if (!params.paymentTransactionId) {
-          throw new Error('ERR_PAYMENT_TRANSACTION_REQUIRED');
-        }
-        const invoiceIds = this.readAllJson<Invoice>('invoices')
-          .filter((invoice) => invoice.sessionId === request.sessionId)
-          .map((invoice) => invoice.id);
-        if (invoiceIds.length === 0) {
-          throw new Error('ERR_NO_LINKED_INVOICE');
-        }
-        const payment = this.readAllJson<PaymentTransaction>('payments').find(
-          (tx) =>
-            tx.type === 'Payment' &&
-            invoiceIds.includes(tx.invoiceId) &&
-            tx.patientId === request.patientId &&
-            tx.id === params.paymentTransactionId
-        );
-        if (!payment) {
-          throw new Error('ERR_NO_LINKED_PAYMENT');
-        }
-        linkedPaymentId = payment.id;
-      }
-
-      const now = new Date().toISOString();
-      const next: CollectionRequest = {
-        ...request,
-        status: params.action === 'fulfil' ? 'fulfilled' : 'cancelled',
-        resolvedByName: params.actor.displayName,
-        resolvedAt: now,
-        ...(linkedPaymentId ? { linkedPaymentId } : {}),
-      };
-      this.db
-        .prepare('UPDATE collection_requests SET status = ?, json = ? WHERE id = ?')
-        .run(next.status, JSON.stringify(next), next.id);
-
-      this.appendAuditLog({
-        id: `aud-${crypto.randomUUID()}`,
-        timestamp: now,
-        actor: params.actor.displayName,
-        actorRole: params.actor.role,
-        deviceId: params.deviceId,
-        entityType: 'collection_request',
-        entityId: next.id,
-        action: params.action === 'fulfil' ? 'payment' : 'status_change',
-        summary: `${params.action === 'fulfil' ? 'Fulfilled' : 'Cancelled'} collection request for session ${request.sessionId.slice(0, 12)}`,
-        result: 'Success',
-      });
-
-      this.db
-        .prepare(
-          'INSERT INTO idempotency_records (idempotency_key, operation_id, entity_type, response_json, created_at) VALUES (?, ?, ?, ?, ?)'
-        )
-        .run(
-          params.idempotencyKey,
-          next.id,
-          'collection_request',
-          JSON.stringify({ request: next }),
-          now
-        );
-      return { request: next, duplicate: false };
-    });
-  }
-
   public upsertPatient(params: {
     actor: AuthUser;
     deviceId: string;
     patient: Patient;
   }): Patient {
-    const current = this.getPatientById(params.patient.id) ?? undefined;
-    const merged = mergePatientUpdateForRole(
-      current,
-      params.patient,
-      params.actor
-    );
-    if (!merged) throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
-
-    if (
-      merged.treatingTherapistId &&
-      !this.readJsonById<Therapist>('therapists', merged.treatingTherapistId)
-    ) {
-      throw new Error('ERR_INVALID_THERAPIST_ASSIGNMENT');
-    }
-
-    if (
-      current &&
-      current.treatingTherapistId !== merged.treatingTherapistId &&
-      !canEditPatientAssignment(params.actor.role)
-    ) {
-      throw new Error('ERR_FORBIDDEN_PATIENT_ASSIGNMENT');
-    }
-
     const now = new Date().toISOString();
-    const existing = current !== undefined;
+    const existing = this.db
+      .prepare('SELECT id FROM patients WHERE id = ?')
+      .get(params.patient.id) as { id: string } | undefined;
 
     this.db
       .prepare('INSERT OR REPLACE INTO patients (id, json, updated_at) VALUES (?, ?, ?)')
-      .run(merged.id, JSON.stringify(merged), now);
+      .run(params.patient.id, JSON.stringify(params.patient), now);
 
     this.appendAuditLog({
       id: `aud-${crypto.randomUUID()}`,
@@ -2468,15 +2860,15 @@ export class ClinicDatabase {
       actorRole: params.actor.role,
       deviceId: params.deviceId,
       entityType: 'patient',
-      entityId: merged.id,
+      entityId: params.patient.id,
       action: existing ? 'update' : 'create',
       summary: existing
-        ? `Updated patient chart for ${merged.name} (${merged.patientCode})`
-        : `Registered new patient ${merged.name} (${merged.patientCode})`,
+        ? `Updated patient chart for ${params.patient.name} (${params.patient.patientCode})`
+        : `Registered new patient ${params.patient.name} (${params.patient.patientCode})`,
       result: 'Success',
     });
 
-    return merged;
+    return params.patient;
   }
 
   public saveTreatmentPlanWithVersionAtomic(params: {
@@ -2494,29 +2886,6 @@ export class ClinicDatabase {
       const existingPlan = existingRow
         ? (JSON.parse(existingRow.json) as TreatmentPlan)
         : null;
-
-      if (params.actor.role === 'receptionist') {
-        throw new Error('ERR_FORBIDDEN_CLINICAL_WRITE');
-      }
-      if (
-        existingPlan &&
-        existingPlan.patientId !== params.plan.patientId
-      ) {
-        throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
-      }
-      const targetPatient = this.getPatientById(params.plan.patientId);
-      if (!targetPatient || !canReadClinicalRecord(targetPatient, params.actor)) {
-        throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
-      }
-      if (
-        params.actor.role === 'therapist' &&
-        params.plan.therapistId !== params.actor.therapistId
-      ) {
-        throw new Error('ERR_FORBIDDEN_THERAPIST_ASSIGNMENT');
-      }
-      if (!this.readJsonById<Therapist>('therapists', params.plan.therapistId)) {
-        throw new Error('ERR_INVALID_THERAPIST_ASSIGNMENT');
-      }
 
       if (existingPlan && !params.changeSummary.trim()) {
         throw new Error('ERR_CHANGE_SUMMARY_REQUIRED');
@@ -2871,9 +3240,9 @@ export class ClinicDatabase {
         throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
       }
 
-      const configuredMethods = this.listPaymentMethods();
-      const methodByCode = new Map(
-        configuredMethods.filter((m) => m.isActive).map((m) => [m.code, m])
+      const allConfiguredMethods = this.listPaymentMethods();
+      const allMethodByCode = new Map(
+        allConfiguredMethods.map((m) => [m.code.toLowerCase(), m])
       );
 
       const normalizedAllocations: PaymentAllocation[] = [];
@@ -2883,11 +3252,10 @@ export class ClinicDatabase {
         if (cents <= 0) {
           throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
         }
-        const configured = configuredMethods.find((m) => m.code === rawAlloc.methodCode);
-        if (configured && !configured.isActive) {
+        const cfg = allMethodByCode.get(String(rawAlloc.methodCode ?? '').toLowerCase());
+        if (cfg && !cfg.isActive) {
           throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
         }
-        const cfg = methodByCode.get(rawAlloc.methodCode);
         const isCash = cfg ? cfg.isCash : Boolean(rawAlloc.isCash || rawAlloc.methodCode === 'Cash');
         normalizedAllocations.push({
           methodCode: cfg ? cfg.code : rawAlloc.methodCode,
@@ -2908,7 +3276,7 @@ export class ClinicDatabase {
       const cashDelta = computeCustodyDeltaFromAllocations(normalizedAllocations);
       const cashCents = toCents(cashDelta);
 
-      const collectorEmployeeId = resolveEmployeeId(params.actor.employeeId);
+      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
       let updatedCustody: CashCustodyAccount | null = null;
       if (cashCents > 0) {
         const custRows = this.db
@@ -2919,7 +3287,7 @@ export class ClinicDatabase {
           (a) =>
             a.employeeId === collectorEmployeeId &&
             a.status === 'Open' &&
-            (a.currency ?? LEGACY_INVOICE_CURRENCY) === invoiceCurrency
+            (a.currency ?? 'EGP') === invoiceCurrency
         );
         if (!drawer) {
           throw new Error('ERR_NO_OPEN_CUSTODY_DRAWER');
@@ -3237,31 +3605,22 @@ export class ClinicDatabase {
     for (const op of params.operations) {
       if (!op || !op.operationId) continue;
 
-      if (!SYNC_REPLAY_ENTITY_TYPES.has(op.entityType)) {
+      // Cross-account offline replay protection
+      if (op.actorUserId && op.actorUserId !== params.actor.id) {
         results.push({
           operationId: op.operationId,
           status: 'rejected',
-          error: 'ERR_FORBIDDEN_SYNC_ENTITY',
+          error: 'ERR_SYNC_ORIGIN_MISMATCH',
         });
         continue;
       }
 
-      // Refresh the authorization indexes for every operation. Booking and
-      // walk-in batches create parent records (patient/plan/appointment) before
-      // their dependent children in the same push; a map built once before the
-      // loop would make those parents invisible to the child authorization.
-      const patients = this.readAllJson<Patient>('patients');
-      const patientsById = new Map(patients.map((patient) => [patient.id, patient]));
-      const plans = this.readAllJson<TreatmentPlan>('treatment_plans');
-      const plansById = new Map(plans.map((plan) => [plan.id, plan]));
-
-      if (!op.actorUserId || op.actorUserId !== params.actor.id) {
+      // Security-critical entities cannot be mutated via generic sync push
+      if (op.entityType === 'payment_method' || op.entityType === 'user') {
         results.push({
           operationId: op.operationId,
           status: 'rejected',
-          error: op.actorUserId
-            ? 'ERR_SYNC_ORIGIN_MISMATCH'
-            : 'ERR_SYNC_ORIGIN_MISSING',
+          error: 'ERR_FORBIDDEN_SYNC_ENTITY',
         });
         continue;
       }
@@ -3272,6 +3631,15 @@ export class ClinicDatabase {
         op.entityType === 'payment' ||
         op.entityType === 'cash_custody' ||
         op.entityType === 'cash_handover';
+      const isClinicalOrFrontDeskOp =
+        op.entityType === 'patient' ||
+        op.entityType === 'appointment' ||
+        op.entityType === 'treatment_plan' ||
+        op.entityType === 'treatment_plan_version' ||
+        op.entityType === 'treatment_session' ||
+        op.entityType === 'medical_attachment' ||
+        op.entityType === 'body_annotation';
+
       if (isFinancialOp && params.actor.role === 'therapist') {
         results.push({
           operationId: op.operationId,
@@ -3280,55 +3648,7 @@ export class ClinicDatabase {
         });
         continue;
       }
-      // Admin collection rights are explicit, never role-implied.
-      const requiresCollectionRight =
-        op.entityType === 'invoice' ||
-        op.entityType === 'payment' ||
-        op.entityType === 'cash_handover';
-      if (
-        requiresCollectionRight &&
-        !canCollectPayments(
-          params.actor.role,
-          this.getClinicSettings().paymentPermissions,
-          params.actor.id
-        )
-      ) {
-        results.push({
-          operationId: op.operationId,
-          status: 'rejected',
-          error: 'ERR_FORBIDDEN_PAYMENT_PERMISSION',
-        });
-        continue;
-      }
-      if (
-        op.entityType === 'collection_request' &&
-        op.operationType !== 'create' &&
-        op.operationType !== 'status_change'
-      ) {
-        results.push({
-          operationId: op.operationId,
-          status: 'rejected',
-          error: 'ERR_FORBIDDEN_COLLECTION_REQUEST_OP',
-        });
-        continue;
-      }
-      if (
-        op.entityType === 'collection_request' &&
-        op.operationType === 'status_change' &&
-        !canCollectPayments(
-          params.actor.role,
-          this.getClinicSettings().paymentPermissions,
-          params.actor.id
-        )
-      ) {
-        results.push({
-          operationId: op.operationId,
-          status: 'rejected',
-          error: 'ERR_FORBIDDEN_PAYMENT_PERMISSION',
-        });
-        continue;
-      }
-      if (op.entityType === 'clinic_settings' && params.actor.role !== 'owner' && params.actor.role !== 'admin') {
+      if (isClinicalOrFrontDeskOp && params.actor.role === 'cashier') {
         results.push({
           operationId: op.operationId,
           status: 'rejected',
@@ -3336,253 +3656,15 @@ export class ClinicDatabase {
         });
         continue;
       }
-
-      const payload = op.payload as Record<string, unknown> | null;
-      const payloadRecord = payload && typeof payload === 'object' ? payload : {};
-      let authorizationError: string | null = null;
-
-      if (op.entityType === 'patient') {
-        const patient = (payloadRecord.patient ?? payload) as Patient | undefined;
-        if (!patient?.id || patient.id !== op.entityId) {
-          authorizationError = 'ERR_INVALID_PATIENT';
-        } else {
-          const existing = patientsById.get(patient.id);
-          if (existing && !canReadPatient(existing, params.actor)) {
-            authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-          } else if (
-            !existing &&
-            params.actor.role === 'therapist' &&
-            patient.treatingTherapistId !== params.actor.therapistId
-          ) {
-            authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-          }
-        }
-      } else if (op.entityType === 'appointment') {
-        const appointment = (payloadRecord.appointment ?? payload) as Appointment | undefined;
-        const overrideValue = payloadRecord.forceOverride;
-        const patient = appointment?.patientId
-          ? patientsById.get(appointment.patientId)
-          : undefined;
-        const existing = appointment?.id
-          ? this.readJsonById<Appointment>('appointments', appointment.id)
-          : null;
-        if (!appointment?.id || appointment.id !== op.entityId || !patient) {
-          authorizationError = 'ERR_INVALID_APPOINTMENT';
-        } else if (!canReadPatient(patient, params.actor)) {
-          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-        } else if (
-          existing &&
-          existing.patientId !== appointment.patientId &&
-          !isClinicWideRole(params.actor.role)
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-        } else if (
-          params.actor.role === 'therapist' &&
-          appointment.therapistId !== params.actor.therapistId
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_THERAPIST_ASSIGNMENT';
-        } else if (
-          !this.readJsonById<Therapist>('therapists', appointment.therapistId)
-        ) {
-          authorizationError = 'ERR_INVALID_APPOINTMENT_THERAPIST';
-        } else if (appointment.treatmentPlanId) {
-          const linkedPlan = this.readJsonById<TreatmentPlan>(
-            'treatment_plans',
-            appointment.treatmentPlanId
-          );
-          if (!linkedPlan || linkedPlan.patientId !== appointment.patientId) {
-            authorizationError = 'ERR_INVALID_APPOINTMENT_PLAN';
-          }
-        }
-        if (!authorizationError && appointment?.sessionId) {
-          const linkedSession = this.readJsonById<TreatmentSession>(
-            'treatment_sessions',
-            appointment.sessionId
-          );
-          if (
-            linkedSession &&
-            (linkedSession.appointmentId !== appointment.id ||
-              linkedSession.patientId !== appointment.patientId)
-          ) {
-            authorizationError = 'ERR_INVALID_APPOINTMENT_SESSION';
-          }
-        }
-        if (
-          !authorizationError &&
-          overrideValue !== undefined &&
-          typeof overrideValue !== 'boolean'
-        ) {
-          authorizationError = 'ERR_INVALID_CONFLICT_OVERRIDE';
-        } else if (
-          !authorizationError &&
-          overrideValue === true &&
-          !isClinicWideRole(params.actor.role)
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_CONFLICT_OVERRIDE';
-        }
-      } else if (op.entityType === 'treatment_plan') {
-        const plan = (payloadRecord.plan ?? payload) as TreatmentPlan | undefined;
-        const existing = plan?.id
-          ? this.readJsonById<TreatmentPlan>('treatment_plans', plan.id)
-          : null;
-        if (!plan?.id || plan.id !== op.entityId) {
-          authorizationError = 'ERR_INVALID_PLAN';
-        } else if (
-          existing && existing.patientId !== plan.patientId
-        ) {
-          authorizationError = 'ERR_INVALID_PLAN_PATIENT';
-        } else if (
-          !plan.patientId ||
-          !canAccessPatientId(plan.patientId, patientsById, params.actor) ||
-          params.actor.role === 'receptionist'
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-        } else if (
-          params.actor.role === 'therapist' &&
-          plan.therapistId !== params.actor.therapistId
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_THERAPIST_ASSIGNMENT';
-        }
-      } else if (op.entityType === 'treatment_plan_version') {
-        const version = (payloadRecord.version ?? payload) as TreatmentPlanVersion | undefined;
-        const plan = version ? plansById.get(version.planId) : undefined;
-        if (!version?.id || version.id !== op.entityId || !plan || plan.patientId !== version.patientId) {
-          authorizationError = 'ERR_INVALID_PLAN_VERSION';
-        } else if (
-          !canAccessPlanVersion(version, plansById, patientsById, params.actor) ||
-          params.actor.role === 'receptionist'
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-        }
-      } else if (op.entityType === 'treatment_session') {
-        const session = (payloadRecord.session ?? payload) as TreatmentSession | undefined;
-        const patient = session?.patientId ? patientsById.get(session.patientId) : undefined;
-        const appointment = session?.appointmentId
-          ? this.readJsonById<Appointment>('appointments', session.appointmentId)
-          : null;
-        const existing = session?.id
-          ? this.readJsonById<TreatmentSession>('treatment_sessions', session.id)
-          : null;
-        if (
-          !session?.id ||
-          session.id !== op.entityId ||
-          !patient ||
-          !appointment ||
-          appointment.patientId !== session.patientId ||
-          appointment.therapistId !== session.therapistId
-        ) {
-          authorizationError = 'ERR_INVALID_SESSION_RELATIONSHIP';
-        } else if (!canReadPatient(patient, params.actor)) {
-          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-        } else if (
-          params.actor.role === 'therapist' &&
-          session.therapistId !== params.actor.therapistId
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_THERAPIST_ASSIGNMENT';
-        } else if (params.actor.role === 'receptionist' && existing) {
-          const operationalOnly =
-            session.treatmentDetails === existing.treatmentDetails &&
-            session.therapistNotes === existing.therapistNotes &&
-            session.patientProgress === existing.patientProgress &&
-            session.progressStatus === existing.progressStatus &&
-            session.progressNote === existing.progressNote &&
-            session.followUpRecommendation === existing.followUpRecommendation &&
-            session.painScoreBefore === existing.painScoreBefore &&
-            session.painScoreAfter === existing.painScoreAfter;
-          if (!operationalOnly) authorizationError = 'ERR_FORBIDDEN_CLINICAL_WRITE';
-        } else if (
-          params.actor.role === 'receptionist' &&
-          !existing &&
-          op.operationType !== 'create'
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_CLINICAL_WRITE';
-        }
-      } else if (op.entityType === 'medical_attachment') {
-        const attachment = (payloadRecord.attachment ?? payload) as MedicalAttachmentRecord | undefined;
-        if (!attachment?.id || attachment.id !== op.entityId) {
-          authorizationError = 'ERR_INVALID_ATTACHMENT';
-        } else if (
-          !canAccessAttachment(attachment, patientsById, params.actor) ||
-          params.actor.role === 'receptionist'
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-        } else if (attachment.invoiceId) {
-          const invoice = this.readJsonById<Invoice>('invoices', attachment.invoiceId);
-          if (!invoice || invoice.patientId !== attachment.patientId) {
-            authorizationError = 'ERR_INVALID_ATTACHMENT_PARENT';
-          }
-        } else if (attachment.paymentTransactionId) {
-          const transaction = this.readJsonById<PaymentTransaction>(
-            'payments',
-            attachment.paymentTransactionId
-          );
-          if (!transaction || transaction.patientId !== attachment.patientId) {
-            authorizationError = 'ERR_INVALID_ATTACHMENT_PARENT';
-          }
-        }
-      } else if (op.entityType === 'body_annotation') {
-        const annotation = (payloadRecord.annotation ?? payload) as BodyAnnotationRecord | undefined;
-        if (!annotation?.id || annotation.id !== op.entityId) {
-          authorizationError = 'ERR_INVALID_ANNOTATION';
-        } else if (
-          !canAccessBodyAnnotation(annotation, patientsById, params.actor) ||
-          params.actor.role === 'receptionist'
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_PATIENT_SCOPE';
-        } else if (
-          params.actor.role === 'therapist' &&
-          annotation.clinicianId !== params.actor.id
-        ) {
-          authorizationError = 'ERR_FORBIDDEN_CLINICIAN_ID';
-        } else if (annotation.sessionId) {
-          const session = this.readJsonById<TreatmentSession>(
-            'treatment_sessions',
-            annotation.sessionId
-          );
-          if (!session || session.patientId !== annotation.patientId) {
-            authorizationError = 'ERR_INVALID_ANNOTATION_PARENT';
-          }
-        }
-      } else if (op.entityType === 'collection_request') {
-        const request = (payloadRecord.request ?? payload) as CollectionRequest | undefined;
-        if (!request?.id || request.id !== op.entityId || !request.sessionId) {
-          authorizationError = 'ERR_INVALID_COLLECTION_REQUEST';
-        } else if (
-          op.operationType === 'status_change' &&
-          request.status !== 'fulfilled' &&
-          request.status !== 'cancelled'
-        ) {
-          authorizationError = 'ERR_INVALID_COLLECTION_REQUEST';
-        }
-      } else if (op.entityType === 'invoice') {
-        const invoice = (payloadRecord.invoice ?? payload) as Invoice | undefined;
-        if (!invoice?.id || invoice.id !== op.entityId) {
-          authorizationError = 'ERR_INVALID_INVOICE';
-        } else if (op.operationType === 'update' && !invoice.discountAppliedAt) {
-          // The only invoice mutation replayed through the outbox is an
-          // offline discount. Everything else must use the atomic endpoints.
-          authorizationError = 'ERR_FORBIDDEN_INVOICE_UPDATE';
-        }
-      } else if (op.entityType === 'cash_custody') {
-        const account = (payloadRecord.account ?? payload) as CashCustodyAccount | undefined;
-        if (!account?.id || account.id !== op.entityId) {
-          authorizationError = 'ERR_INVALID_CUSTODY_ACCOUNT';
-        } else if (
-          op.operationType === 'create' &&
-          (account.status !== 'Open' ||
-            account.employeeId !== resolveEmployeeId(params.actor.employeeId) ||
-            !Number.isFinite(account.openingBalance) ||
-            account.openingBalance < 0)
-        ) {
-          authorizationError = 'ERR_INVALID_CUSTODY_ACCOUNT';
-        }
-      }
-
-      if (authorizationError) {
+      if (
+        op.entityType === 'clinic_settings' &&
+        params.actor.role !== 'owner' &&
+        params.actor.role !== 'admin'
+      ) {
         results.push({
           operationId: op.operationId,
           status: 'rejected',
-          error: authorizationError,
+          error: 'ERR_FORBIDDEN_ROLE',
         });
         continue;
       }
@@ -3605,22 +3687,34 @@ export class ClinicDatabase {
         continue;
       }
 
+      // Build fresh lookup maps per op so same-batch dependent creates (patient -> appointment -> session) work cleanly
+      const getPatientsMap = () =>
+        new Map(this.readAllJson<Patient>('patients').map((p) => [p.id, p]));
+      const getPlansMap = () =>
+        new Map(this.readAllJson<TreatmentPlan>('treatment_plans').map((pl) => [pl.id, pl]));
+
       try {
         if (op.entityType === 'patient') {
           const payload = op.payload as { patient?: Patient } | Patient;
-          const patient =
+          const incoming =
             payload && typeof payload === 'object' && 'patient' in payload && payload.patient
               ? payload.patient
               : (payload as Patient);
-          if (patient?.id) {
-            this.upsertPatient({
-              actor: params.actor,
-              deviceId: params.deviceId,
-              patient,
-            });
+          if (!incoming?.id) {
+            throw new Error('ERR_INVALID_PATIENT');
           }
+          const existing = this.getPatientById(incoming.id) ?? undefined;
+          const merged = mergePatientUpdateForRole(existing, incoming, params.actor);
+          if (!merged) {
+            throw new Error('ERR_FORBIDDEN_PATIENT_ACCESS');
+          }
+          this.db
+            .prepare('INSERT OR REPLACE INTO patients (id, json, updated_at) VALUES (?, ?, ?)')
+            .run(merged.id, JSON.stringify(merged), now);
         } else if (op.entityType === 'treatment_plan') {
-          const payload = op.payload as { plan?: TreatmentPlan; changeSummary?: string } | TreatmentPlan;
+          const payload = op.payload as
+            | { plan?: TreatmentPlan; changeSummary?: string }
+            | TreatmentPlan;
           const plan =
             payload && typeof payload === 'object' && 'plan' in payload && payload.plan
               ? payload.plan
@@ -3629,16 +3723,22 @@ export class ClinicDatabase {
             payload && typeof payload === 'object' && 'changeSummary' in payload && payload.changeSummary
               ? payload.changeSummary
               : 'Synced treatment plan update';
-          if (plan?.id) {
-            this.saveTreatmentPlanWithVersionAtomic({
-              actor: params.actor,
-              deviceId: params.deviceId,
-              plan,
-              changeSummary,
-            });
+          if (!plan?.id) {
+            throw new Error('ERR_INVALID_PLAN');
           }
+          if (!canAccessPlan(plan, getPatientsMap(), params.actor)) {
+            throw new Error('ERR_FORBIDDEN_CLINICAL_ACCESS');
+          }
+          this.saveTreatmentPlanWithVersionAtomic({
+            actor: params.actor,
+            deviceId: params.deviceId,
+            plan,
+            changeSummary,
+          });
         } else if (op.entityType === 'treatment_plan_version') {
-          const payload = op.payload as { version?: TreatmentPlanVersion } | TreatmentPlanVersion;
+          const payload = op.payload as
+            | { version?: TreatmentPlanVersion }
+            | TreatmentPlanVersion;
           const ver =
             payload &&
             typeof payload === 'object' &&
@@ -3647,13 +3747,17 @@ export class ClinicDatabase {
             payload.version !== null
               ? payload.version
               : (payload as TreatmentPlanVersion);
-          if (ver?.id) {
-            this.db
-              .prepare(
-                'INSERT OR IGNORE INTO treatment_plan_versions (id, plan_id, patient_id, version, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-              )
-              .run(ver.id, ver.planId, ver.patientId, ver.version, JSON.stringify(ver), now);
+          if (!ver?.id) {
+            throw new Error('ERR_INVALID_PLAN_VERSION');
           }
+          if (!canAccessPlanVersion(ver, getPlansMap(), getPatientsMap(), params.actor)) {
+            throw new Error('ERR_FORBIDDEN_CLINICAL_ACCESS');
+          }
+          this.db
+            .prepare(
+              'INSERT OR IGNORE INTO treatment_plan_versions (id, plan_id, patient_id, version, json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+            )
+            .run(ver.id, ver.planId, ver.patientId, ver.version, JSON.stringify(ver), now);
         } else if (op.entityType === 'appointment') {
           const payload = op.payload as
             | { appointment?: Appointment; forceOverride?: boolean }
@@ -3662,11 +3766,27 @@ export class ClinicDatabase {
             payload && typeof payload === 'object' && 'appointment' in payload && payload.appointment
               ? payload.appointment
               : (payload as Appointment);
-          const forceOverride =
-            payload && typeof payload === 'object' && 'forceOverride' in payload
-              ? payload.forceOverride === true
-              : false;
+          const requestedOverride = Boolean(
+            payload && typeof payload === 'object' && 'forceOverride' in payload && payload.forceOverride
+          );
+          const canOverride = params.actor.role === 'owner' || params.actor.role === 'admin';
+          if (requestedOverride && !canOverride && params.actor.role !== 'receptionist') {
+            results.push({
+              operationId: op.operationId,
+              status: 'rejected',
+              error: 'ERR_FORBIDDEN_CONFLICT_OVERRIDE',
+            });
+            continue;
+          }
           if (appt?.id) {
+            const patientsMap = getPatientsMap();
+            if (
+              params.actor.role === 'therapist' &&
+              !canAccessPatientId(appt.patientId, patientsMap, params.actor)
+            ) {
+              throw new Error('ERR_FORBIDDEN_PATIENT_ACCESS');
+            }
+            const forceOverride = canOverride && requestedOverride;
             const conflict = forceOverride
               ? null
               : this.checkAppointmentConflict(appt, params.deviceId);
@@ -3692,28 +3812,29 @@ export class ClinicDatabase {
             payload && typeof payload === 'object' && 'session' in payload && payload.session
               ? payload.session
               : (payload as TreatmentSession);
-          if (sess?.id) {
-            const sessionToStore: TreatmentSession =
-              params.actor.role === 'receptionist'
-                ? {
-                    ...sess,
-                    painScoreBefore: 0,
-                    painScoreAfter: undefined,
-                    treatmentDetails: '',
-                    therapistNotes: '',
-                    patientProgress: '',
-                    progressStatus: undefined,
-                    progressNote: undefined,
-                    followUpRecommendation: '',
-                    bodyAnnotations: undefined,
-                  }
-                : sess;
-            this.db
-              .prepare(
-                'INSERT OR REPLACE INTO treatment_sessions (id, json, updated_at) VALUES (?, ?, ?)'
-              )
-              .run(sessionToStore.id, JSON.stringify(sessionToStore), now);
+          if (!sess?.id) {
+            throw new Error('ERR_INVALID_SESSION');
           }
+          const patientsMap = getPatientsMap();
+          if (!canAccessSession(sess, patientsMap, params.actor)) {
+            throw new Error('ERR_FORBIDDEN_CLINICAL_ACCESS');
+          }
+          if (sess.appointmentId) {
+            const apptRow = this.db
+              .prepare('SELECT json FROM appointments WHERE id = ?')
+              .get(sess.appointmentId) as { json: string } | undefined;
+            if (apptRow) {
+              const linkedAppt = JSON.parse(apptRow.json) as Appointment;
+              if (linkedAppt.patientId !== sess.patientId) {
+                throw new Error('ERR_SESSION_APPOINTMENT_MISMATCH');
+              }
+            }
+          }
+          this.db
+            .prepare(
+              'INSERT OR REPLACE INTO treatment_sessions (id, json, updated_at) VALUES (?, ?, ?)'
+            )
+            .run(sess.id, JSON.stringify(sess), now);
         } else if (op.entityType === 'medical_attachment') {
           const payload = op.payload as
             | { attachment?: MedicalAttachmentRecord }
@@ -3722,13 +3843,17 @@ export class ClinicDatabase {
             payload && typeof payload === 'object' && 'attachment' in payload && payload.attachment
               ? payload.attachment
               : (payload as MedicalAttachmentRecord);
-          if (att?.id) {
-            this.db
-              .prepare(
-                'INSERT OR REPLACE INTO medical_attachments (id, patient_id, json, created_at) VALUES (?, ?, ?, ?)'
-              )
-              .run(att.id, att.patientId, JSON.stringify(att), now);
+          if (!att?.id) {
+            throw new Error('ERR_INVALID_ATTACHMENT');
           }
+          if (!canAccessAttachment(att, getPatientsMap(), params.actor)) {
+            throw new Error('ERR_FORBIDDEN_CLINICAL_ACCESS');
+          }
+          this.db
+            .prepare(
+              'INSERT OR REPLACE INTO medical_attachments (id, patient_id, json, created_at) VALUES (?, ?, ?, ?)'
+            )
+            .run(att.id, att.patientId, JSON.stringify(att), now);
         } else if (op.entityType === 'body_annotation') {
           const payload = op.payload as
             | { annotation?: BodyAnnotationRecord }
@@ -3737,13 +3862,17 @@ export class ClinicDatabase {
             payload && typeof payload === 'object' && 'annotation' in payload && payload.annotation
               ? payload.annotation
               : (payload as BodyAnnotationRecord);
-          if (ann?.id) {
-            this.db
-              .prepare(
-                'INSERT OR REPLACE INTO body_annotations (id, patient_id, session_id, json, created_at) VALUES (?, ?, ?, ?, ?)'
-              )
-              .run(ann.id, ann.patientId, ann.sessionId ?? null, JSON.stringify(ann), now);
+          if (!ann?.id) {
+            throw new Error('ERR_INVALID_ANNOTATION');
           }
+          if (!canAccessBodyAnnotation(ann, getPatientsMap(), params.actor)) {
+            throw new Error('ERR_FORBIDDEN_CLINICAL_ACCESS');
+          }
+          this.db
+            .prepare(
+              'INSERT OR REPLACE INTO body_annotations (id, patient_id, session_id, json, created_at) VALUES (?, ?, ?, ?, ?)'
+            )
+            .run(ann.id, ann.patientId, ann.sessionId ?? null, JSON.stringify(ann), now);
         } else if (op.entityType === 'invoice') {
           const payload = op.payload as { invoice?: Invoice } | Invoice;
           const inv =
@@ -3751,16 +3880,17 @@ export class ClinicDatabase {
               ? payload.invoice
               : (payload as Invoice);
           if (inv?.id) {
-            if (op.operationType === 'update' && inv.discountAppliedAt) {
-              // Re-apply through the policy-enforcing atomic path instead of
-              // skipping an existing row with INSERT OR IGNORE.
+            const existingRow = this.db
+              .prepare('SELECT json FROM invoices WHERE id = ?')
+              .get(inv.id) as { json: string } | undefined;
+            if (existingRow && op.operationType === 'update' && (inv.discountType || (inv.discountValue ?? 0) > 0)) {
               this.applyInvoiceDiscountAtomic({
                 actor: params.actor,
                 deviceId: params.deviceId,
                 invoiceId: inv.id,
-                discountType: inv.discountType ?? 'fixed',
-                discountValue: inv.discountValue ?? 0,
-                reason: inv.discountReason ?? '',
+                discountType: inv.discountType === 'percent' ? 'percent' : 'fixed',
+                discountValue: Number(inv.discountValue ?? inv.discountAmount ?? 0),
+                reason: String(inv.discountReason ?? ''),
               });
             } else {
               this.db
@@ -3771,6 +3901,15 @@ export class ClinicDatabase {
             }
           }
         } else if (op.entityType === 'payment') {
+          const settings = this.getClinicSettings();
+          if (!canUserCollectPayments(params.actor, settings)) {
+            results.push({
+              operationId: op.operationId,
+              status: 'rejected',
+              error: 'ERR_FORBIDDEN_PAYMENT_PERMISSION',
+            });
+            continue;
+          }
           const payload = op.payload as
             | {
                 transaction?: PaymentTransaction;
@@ -3789,6 +3928,14 @@ export class ClinicDatabase {
               : (payload as PaymentTransaction);
           if (tx?.id) {
             if (tx.type === 'Refund') {
+              if (params.actor.role === 'cashier') {
+                results.push({
+                  operationId: op.operationId,
+                  status: 'rejected',
+                  error: 'ERR_FORBIDDEN_ROLE',
+                });
+                continue;
+              }
               this.issueRefundAtomic({
                 actor: params.actor,
                 deviceId: params.deviceId,
@@ -3834,6 +3981,42 @@ export class ClinicDatabase {
               });
             }
           }
+        } else if (op.entityType === 'collection_request') {
+          const payload = op.payload as {
+            request?: CollectionRequest;
+            paymentTransactionId?: string;
+            sessionId?: string;
+            amountDue?: number;
+            note?: string;
+          };
+          if (op.operationType === 'create') {
+            this.createCollectionRequestAtomic({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              sessionId: payload?.sessionId || payload?.request?.sessionId || '',
+              amountDue: payload?.amountDue ?? payload?.request?.amountDue,
+              note: payload?.note ?? payload?.request?.note,
+            });
+          } else if (
+            payload?.request?.status === 'fulfilled' ||
+            payload?.paymentTransactionId !== undefined
+          ) {
+            const targetId = payload?.request?.id || op.entityId;
+            const txId =
+              payload?.paymentTransactionId ?? payload?.request?.linkedPaymentId;
+            this.fulfilCollectionRequestAtomic({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              requestId: targetId,
+              paymentTransactionId: txId,
+            });
+          } else if (payload?.request?.status === 'cancelled') {
+            this.cancelCollectionRequestAtomic({
+              actor: params.actor,
+              deviceId: params.deviceId,
+              requestId: payload.request.id || op.entityId,
+            });
+          }
         } else if (op.entityType === 'cash_handover') {
           const payload = op.payload as { handover?: CashHandover };
           if (payload?.handover?.id) {
@@ -3846,16 +4029,41 @@ export class ClinicDatabase {
           }
         } else if (op.entityType === 'cash_custody') {
           const payload = op.payload as { account?: CashCustodyAccount };
-          const account = payload?.account;
-          if (!account?.id) {
-            results.push({
-              operationId: op.operationId,
-              status: 'rejected',
-              error: 'ERR_INVALID_CUSTODY_ACCOUNT',
+          if (
+            op.operationType === 'create' &&
+            payload?.account?.id &&
+            payload.account.status === 'Open'
+          ) {
+            const normalizedCurrency: CurrencyCode = payload.account.currency ?? 'EGP';
+            const normalizedAccount: CashCustodyAccount = {
+              ...payload.account,
+              currency: normalizedCurrency,
+              cashRefunds: payload.account.cashRefunds ?? 0,
+              cashReceivedFromHandover: payload.account.cashReceivedFromHandover ?? 0,
+              actualCountedCash: payload.account.actualCountedCash ?? null,
+            };
+            this.db
+              .prepare(
+                'INSERT OR IGNORE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)'
+              )
+              .run(normalizedAccount.id, JSON.stringify(normalizedAccount), now);
+            this.appendAuditLog({
+              id: `aud-${crypto.randomUUID()}`,
+              timestamp: now,
+              actor: params.actor.displayName,
+              actorRole: params.actor.role,
+              deviceId: params.deviceId,
+              entityType: 'cash_custody',
+              entityId: normalizedAccount.id,
+              action: 'create',
+              summary: `Opened ${normalizedCurrency} cash custody drawer (${normalizedAccount.openingBalance.toFixed(2)} ${normalizedCurrency}) via offline replay`,
+              result: 'Success',
             });
-            continue;
-          }
-          if (account.status === 'Closed' && account.actualCountedCash !== null) {
+          } else if (
+            payload?.account?.id &&
+            payload.account.status === 'Closed' &&
+            payload.account.actualCountedCash !== null
+          ) {
             if (params.actor.role !== 'owner' && params.actor.role !== 'admin') {
               results.push({
                 operationId: op.operationId,
@@ -3867,107 +4075,20 @@ export class ClinicDatabase {
             this.closeCustodyAtomic({
               actor: params.actor,
               deviceId: params.deviceId,
-              accountId: account.id,
-              actualCountedCash: account.actualCountedCash,
+              accountId: payload.account.id,
+              actualCountedCash: payload.account.actualCountedCash,
             });
-          } else if (account.status === 'Open' && op.operationType === 'create') {
-            // Offline drawer opens must reach the server. Without this replay,
-            // the next snapshot drops the local drawer and offline cash
-            // collections have no authoritative custody account to settle into.
-            const currency = resolveCustodyCurrency(account.currency);
-            const existingDrawer = this.readAllJson<CashCustodyAccount>(
-              'cash_custody_accounts'
-            ).find(
-              (acc) =>
-                acc.employeeId === account.employeeId &&
-                acc.status === 'Open' &&
-                resolveCustodyCurrency(acc.currency) === currency
-            );
-            if (!existingDrawer) {
-              const accountToStore: CashCustodyAccount = {
-                ...account,
-                currency,
-                date: account.date || new Date().toISOString().slice(0, 10),
-              };
-              this.db
-                .prepare(
-                  'INSERT OR IGNORE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)'
-                )
-                .run(accountToStore.id, JSON.stringify(accountToStore), now);
-              this.appendAuditLog({
-                id: `aud-${crypto.randomUUID()}`,
-                timestamp: now,
-                actor: params.actor.displayName,
-                actorRole: params.actor.role,
-                deviceId: params.deviceId,
-                entityType: 'cash_custody',
-                entityId: accountToStore.id,
-                action: 'create',
-                summary: `Opened ${currency} shift cash drawer (${accountToStore.openingBalance.toFixed(2)} ${currency} float) from offline replay`,
-                result: 'Success',
-              });
-            }
-          }
-        } else if (op.entityType === 'collection_request') {
-          const payload = op.payload as
-            | { request?: CollectionRequest }
-            | CollectionRequest;
-          const request =
-            payload && typeof payload === 'object' && 'request' in payload && payload.request
-              ? payload.request
-              : (payload as CollectionRequest);
-          if (request?.id && request?.sessionId) {
-            if (op.operationType === 'status_change') {
-              // Re-resolve authoritatively: the server rechecks that a real
-              // payment exists for this session/patient before linking it.
-              const action =
-                request.status === 'fulfilled'
-                  ? 'fulfil'
-                  : request.status === 'cancelled'
-                    ? 'cancel'
-                    : null;
-              if (action) {
-                this.resolveCollectionRequestAtomic({
-                  actor: params.actor,
-                  deviceId: params.deviceId,
-                  requestId: request.id,
-                  action,
-                  paymentTransactionId: request.linkedPaymentId,
-                  idempotencyKey:
-                    op.idempotencyKey || `cr-${action}:${request.id}:${params.actor.id}`,
-                });
-              }
-            } else {
-              this.createCollectionRequestAtomic({
-                actor: params.actor,
-                deviceId: params.deviceId,
-                sessionId: request.sessionId,
-                amountDue: request.amountDue,
-                note: request.note,
-                requestId: request.id,
-                idempotencyKey: op.idempotencyKey || `cr:${request.id}`,
-              });
-            }
           }
         } else if (op.entityType === 'clinic_settings') {
           const payload = op.payload as { settings?: ClinicSettings };
           if (payload?.settings) {
             const current = this.getClinicSettings();
-            const incoming = payload.settings;
-            const discountChanged =
-              incoming.discountPolicy !== undefined &&
-              JSON.stringify(incoming.discountPolicy) !==
-                JSON.stringify(current.discountPolicy);
-            const permissionsChanged =
-              incoming.paymentPermissions !== undefined &&
-              JSON.stringify(incoming.paymentPermissions) !==
-                JSON.stringify(current.paymentPermissions);
-            const currencyChanged =
-              incoming.activeCurrency !== undefined &&
-              incoming.activeCurrency !== current.activeCurrency;
             if (
               params.actor.role !== 'owner' &&
-              (discountChanged || permissionsChanged || currencyChanged)
+              (payload.settings.discountPolicy !== undefined ||
+                payload.settings.paymentPermissions !== undefined ||
+                (payload.settings.activeCurrency !== undefined &&
+                  payload.settings.activeCurrency !== current.activeCurrency))
             ) {
               results.push({
                 operationId: op.operationId,
@@ -3976,61 +4097,10 @@ export class ClinicDatabase {
               });
               continue;
             }
-            if (
-              incoming.activeCurrency !== undefined &&
-              incoming.activeCurrency !== 'EGP' &&
-              incoming.activeCurrency !== 'USD'
-            ) {
-              results.push({
-                operationId: op.operationId,
-                status: 'rejected',
-                error: 'ERR_INVALID_CURRENCY',
-              });
-              continue;
-            }
-            const next: ClinicSettings = {
+            this.saveClinicSettings({
               ...current,
-              ...incoming,
+              ...payload.settings,
               id: 'clinic_default',
-              discountPolicy: incoming.discountPolicy
-                ? { ...(current.discountPolicy ?? {}), ...incoming.discountPolicy }
-                : current.discountPolicy,
-              paymentPermissions: incoming.paymentPermissions
-                ? {
-                    ...(current.paymentPermissions ?? {
-                      adminPaymentCollectorUserIds: [],
-                    }),
-                    ...incoming.paymentPermissions,
-                  }
-                : current.paymentPermissions,
-              printerConfig: incoming.printerConfig
-                ? { ...(current.printerConfig ?? {}), ...incoming.printerConfig }
-                : current.printerConfig,
-              updatedAt: now,
-              updatedBy: params.actor.displayName,
-            };
-            this.saveClinicSettings(next);
-            this.appendAuditLog({
-              id: `aud-${crypto.randomUUID()}`,
-              timestamp: now,
-              actor: params.actor.displayName,
-              actorRole: params.actor.role,
-              deviceId: params.deviceId,
-              entityType: 'settings',
-              entityId: next.id,
-              action: 'update',
-              summary: `Updated clinic settings from sync (currency=${next.activeCurrency ?? 'EGP'})`,
-              beforeValue: JSON.stringify({
-                currency: current.activeCurrency,
-                discountPolicy: current.discountPolicy,
-                paymentPermissions: current.paymentPermissions,
-              }),
-              afterValue: JSON.stringify({
-                currency: next.activeCurrency,
-                discountPolicy: next.discountPolicy,
-                paymentPermissions: next.paymentPermissions,
-              }),
-              result: 'Success',
             });
           }
         }
@@ -4058,11 +4128,382 @@ export class ClinicDatabase {
 
     return results;
   }
+
+  public listPatientWeights(
+    patientId: string,
+    actor: Pick<AuthUser, 'id' | 'role' | 'therapistId'>
+  ): WeightMeasurement[] {
+    const patientRow = this.db
+      .prepare('SELECT json FROM patients WHERE id = ?')
+      .get(patientId) as { json: string } | undefined;
+    if (!patientRow) {
+      throw new Error('ERR_PATIENT_NOT_FOUND');
+    }
+    const patient = JSON.parse(patientRow.json) as Patient;
+    if (!canReadClinicalRecord(patient, actor)) {
+      throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+    }
+    const rows = this.db
+      .prepare(
+        'SELECT json FROM patient_weight_measurements WHERE patient_id = ? ORDER BY recorded_date DESC, recorded_at DESC'
+      )
+      .all(patientId) as Array<{ json: string }>;
+    return rows.map((r) => JSON.parse(r.json) as WeightMeasurement);
+  }
+
+  public recordWeightMeasurementAtomic(params: {
+    actor: Pick<AuthUser, 'id' | 'displayName' | 'role' | 'therapistId'>;
+    deviceId: string;
+    patientId: string;
+    weightKg: number;
+    recordedDate: string;
+    notes?: string;
+  }): WeightMeasurement {
+    const patientRow = this.db
+      .prepare('SELECT json FROM patients WHERE id = ?')
+      .get(params.patientId) as { json: string } | undefined;
+    if (!patientRow) {
+      throw new Error('ERR_PATIENT_NOT_FOUND');
+    }
+    const patient = JSON.parse(patientRow.json) as Patient;
+    if (!canReadClinicalRecord(patient, params.actor)) {
+      throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+    }
+
+    const validation = validateWeightInput(params.weightKg, params.recordedDate);
+    if (!validation.valid || validation.normalizedKg === undefined) {
+      throw new Error('ERR_INVALID_WEIGHT');
+    }
+
+    const now = new Date().toISOString();
+    const trimmedNotes = (params.notes ?? '').trim().slice(0, 500) || undefined;
+    const measurement: WeightMeasurement = {
+      id: `wt-${crypto.randomUUID().slice(0, 12)}`,
+      patientId: params.patientId,
+      weightKg: validation.normalizedKg,
+      recordedDate: params.recordedDate.trim(),
+      recordedAt: now,
+      recordedByUserId: params.actor.id,
+      recordedByName: params.actor.displayName,
+      ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+    };
+
+    this.inTransaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO patient_weight_measurements
+           (id, patient_id, weight_kg, recorded_date, recorded_at, recorded_by_user_id, recorded_by_name, json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          measurement.id,
+          measurement.patientId,
+          measurement.weightKg,
+          measurement.recordedDate,
+          measurement.recordedAt,
+          measurement.recordedByUserId,
+          measurement.recordedByName,
+          JSON.stringify(measurement),
+          now,
+          now
+        );
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID().slice(0, 12)}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'weight_measurement',
+        entityId: measurement.id,
+        action: 'create',
+        summary: `Recorded weight measurement for patient ${patient.patientCode} (${measurement.recordedDate})`,
+        afterValue: `${measurement.weightKg} kg`,
+        result: 'Success',
+      });
+    });
+
+    return measurement;
+  }
+
+  public correctWeightMeasurementAtomic(params: {
+    actor: Pick<AuthUser, 'id' | 'displayName' | 'role' | 'therapistId'>;
+    deviceId: string;
+    patientId: string;
+    weightId: string;
+    weightKg: number;
+    recordedDate: string;
+    reason: string;
+    notes?: string;
+  }): { corrected: WeightMeasurement; superseded: WeightMeasurement } {
+    const reason = (params.reason ?? '').trim().slice(0, 300);
+    if (reason.length < 3) {
+      throw new Error('ERR_CORRECTION_REASON_REQUIRED');
+    }
+
+    const patientRow = this.db
+      .prepare('SELECT json FROM patients WHERE id = ?')
+      .get(params.patientId) as { json: string } | undefined;
+    if (!patientRow) {
+      throw new Error('ERR_PATIENT_NOT_FOUND');
+    }
+    const patient = JSON.parse(patientRow.json) as Patient;
+    if (!canReadClinicalRecord(patient, params.actor)) {
+      throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+    }
+
+    const existingRow = this.db
+      .prepare(
+        'SELECT json FROM patient_weight_measurements WHERE id = ? AND patient_id = ?'
+      )
+      .get(params.weightId, params.patientId) as { json: string } | undefined;
+    if (!existingRow) {
+      throw new Error('ERR_WEIGHT_NOT_FOUND');
+    }
+    const existing = JSON.parse(existingRow.json) as WeightMeasurement;
+    if (existing.isSuperseded) {
+      throw new Error('ERR_WEIGHT_ALREADY_SUPERSEDED');
+    }
+
+    const validation = validateWeightInput(params.weightKg, params.recordedDate);
+    if (!validation.valid || validation.normalizedKg === undefined) {
+      throw new Error('ERR_INVALID_WEIGHT');
+    }
+
+    const now = new Date().toISOString();
+    const superseded: WeightMeasurement = {
+      ...existing,
+      isSuperseded: true,
+      correctedByUserId: params.actor.id,
+      correctedByName: params.actor.displayName,
+      correctedAt: now,
+      correctionReason: reason,
+    };
+
+    const trimmedNotes = (params.notes ?? '').trim().slice(0, 500) || undefined;
+    const corrected: WeightMeasurement = {
+      id: `wt-${crypto.randomUUID().slice(0, 12)}`,
+      patientId: params.patientId,
+      weightKg: validation.normalizedKg,
+      recordedDate: params.recordedDate.trim(),
+      recordedAt: now,
+      recordedByUserId: params.actor.id,
+      recordedByName: params.actor.displayName,
+      ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+      correctedFromId: existing.id,
+      correctionReason: reason,
+      correctedByUserId: params.actor.id,
+      correctedByName: params.actor.displayName,
+      correctedAt: now,
+    };
+
+    this.inTransaction(() => {
+      this.db
+        .prepare(
+          'UPDATE patient_weight_measurements SET json = ?, updated_at = ? WHERE id = ?'
+        )
+        .run(JSON.stringify(superseded), now, superseded.id);
+
+      this.db
+        .prepare(
+          `INSERT INTO patient_weight_measurements
+           (id, patient_id, weight_kg, recorded_date, recorded_at, recorded_by_user_id, recorded_by_name, json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          corrected.id,
+          corrected.patientId,
+          corrected.weightKg,
+          corrected.recordedDate,
+          corrected.recordedAt,
+          corrected.recordedByUserId,
+          corrected.recordedByName,
+          JSON.stringify(corrected),
+          now,
+          now
+        );
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID().slice(0, 12)}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'weight_measurement',
+        entityId: corrected.id,
+        action: 'update',
+        summary: `Corrected weight entry ${existing.id} for patient ${patient.patientCode} (${sanitizeLogString(reason)})`,
+        beforeValue: `${existing.weightKg} kg (${existing.recordedDate})`,
+        afterValue: `${corrected.weightKg} kg (${corrected.recordedDate})`,
+        result: 'Success',
+      });
+    });
+
+    return { corrected, superseded };
+  }
+
+  public saveSessionDocumentationAtomic(params: {
+    actor: Pick<AuthUser, 'id' | 'displayName' | 'role' | 'therapistId'>;
+    deviceId: string;
+    sessionId: string;
+    documentation: SessionDocumentationPayload;
+  }): {
+    session: TreatmentSession;
+    appointment: Appointment | null;
+    plan: TreatmentPlan | null;
+  } {
+    const sessionRow = this.db
+      .prepare('SELECT json FROM treatment_sessions WHERE id = ?')
+      .get(params.sessionId) as { json: string } | undefined;
+    if (!sessionRow) {
+      throw new Error('ERR_SESSION_NOT_FOUND');
+    }
+    const existing = JSON.parse(sessionRow.json) as TreatmentSession;
+
+    const patientRow = this.db
+      .prepare('SELECT json FROM patients WHERE id = ?')
+      .get(existing.patientId) as { json: string } | undefined;
+    const patient = patientRow ? (JSON.parse(patientRow.json) as Patient) : undefined;
+    if (!canReadClinicalRecord(patient, params.actor)) {
+      throw new Error('ERR_FORBIDDEN_PATIENT_SCOPE');
+    }
+
+    const doc = params.documentation;
+    const before = Number(doc.painScoreBefore);
+    if (!Number.isFinite(before) || before < 0 || before > 10) {
+      throw new Error('ERR_INVALID_VAS_BEFORE');
+    }
+    if (
+      doc.painScoreAfter !== undefined &&
+      (!Number.isFinite(Number(doc.painScoreAfter)) ||
+        Number(doc.painScoreAfter) < 0 ||
+        Number(doc.painScoreAfter) > 10)
+    ) {
+      throw new Error('ERR_INVALID_VAS_AFTER');
+    }
+
+    const entries = sanitizeTreatmentEntries(doc.treatmentEntries ?? []);
+    const treatmentDetails = deriveTreatmentDetailsSummary(
+      entries,
+      doc.treatmentDetails ?? ''
+    );
+    const completeRequested = doc.completeSession === true;
+
+    if (completeRequested && !treatmentDetails && entries.length === 0) {
+      throw new Error('ERR_TREATMENT_DETAILS_REQUIRED');
+    }
+
+    const now = new Date().toISOString();
+    const nowTime = now.slice(11, 16);
+    const nextStatus: TreatmentSession['status'] = completeRequested
+      ? 'completed'
+      : existing.status;
+
+    const updatedSession: TreatmentSession = {
+      ...existing,
+      status: nextStatus,
+      endTime:
+        nextStatus === 'completed' ? existing.endTime ?? nowTime : existing.endTime,
+      painScoreBefore: Math.round(before),
+      painScoreAfter:
+        doc.painScoreAfter !== undefined ? Math.round(Number(doc.painScoreAfter)) : undefined,
+      currentComplaint: doc.currentComplaint?.trim().slice(0, 1000) || undefined,
+      initialObservations: doc.initialObservations?.trim().slice(0, 2000) || undefined,
+      functionalLimitations: doc.functionalLimitations?.trim().slice(0, 1000) || undefined,
+      treatmentEntries: entries,
+      treatmentDetails: treatmentDetails.slice(0, 4000),
+      therapistNotes: (doc.therapistNotes ?? '').trim().slice(0, 4000),
+      patientTolerance: doc.patientTolerance,
+      patientProgress: (doc.patientProgress ?? '').trim().slice(0, 2000),
+      progressStatus: doc.progressStatus,
+      progressNote: doc.progressNote?.trim().slice(0, 1500) || undefined,
+      adverseResponse: doc.adverseResponse?.trim().slice(0, 1500) || undefined,
+      responseObservations: doc.responseObservations?.trim().slice(0, 2000) || undefined,
+      homeExercises: doc.homeExercises?.trim().slice(0, 2000) || undefined,
+      followUpRecommendation: (doc.followUpRecommendation ?? '').trim().slice(0, 2000),
+      nextSessionPlan: doc.nextSessionPlan?.trim().slice(0, 2000) || undefined,
+      additionalRecommendations:
+        doc.additionalRecommendations?.trim().slice(0, 2000) || undefined,
+      documentationStatus: nextStatus === 'completed' ? 'finalized' : 'draft',
+      documentedByUserId: params.actor.id,
+      documentedBy: params.actor.displayName,
+      documentedAt: now,
+    };
+
+    let updatedAppointment: Appointment | null = null;
+    let updatedPlan: TreatmentPlan | null = null;
+
+    this.inTransaction(() => {
+      this.db
+        .prepare(
+          'INSERT OR REPLACE INTO treatment_sessions (id, json, updated_at) VALUES (?, ?, ?)'
+        )
+        .run(updatedSession.id, JSON.stringify(updatedSession), now);
+
+      // Sync linked appointment status ONLY when completing session
+      if (completeRequested && existing.status !== 'completed') {
+        const allAppts = this.readAllJson<Appointment>('appointments');
+        const linked = allAppts.find(
+          (a) => a.id === updatedSession.appointmentId || a.sessionId === updatedSession.id
+        );
+        if (linked && linked.status !== 'completed') {
+          updatedAppointment = { ...linked, status: 'completed' };
+          this.db
+            .prepare(
+              'UPDATE appointments SET json = ?, updated_at = ? WHERE id = ?'
+            )
+            .run(JSON.stringify(updatedAppointment), now, updatedAppointment.id);
+        }
+      }
+
+      // Sync treatment plan status when completing a session on an Active plan
+      if (completeRequested && updatedSession.treatmentPlanId) {
+        const planRow = this.db
+          .prepare('SELECT json FROM treatment_plans WHERE id = ?')
+          .get(updatedSession.treatmentPlanId) as { json: string } | undefined;
+        if (planRow) {
+          const plan = JSON.parse(planRow.json) as TreatmentPlan;
+          const allSessions = this.readAllJson<TreatmentSession>('treatment_sessions');
+          const completedCount = allSessions.filter(
+            (s) => s.treatmentPlanId === plan.id && s.status === 'completed'
+          ).length;
+          if (plan.status === 'Active' && completedCount >= plan.totalSessions) {
+            updatedPlan = { ...plan, status: 'Completed' };
+            this.db
+              .prepare(
+                'INSERT OR REPLACE INTO treatment_plans (id, json, updated_at) VALUES (?, ?, ?)'
+              )
+              .run(updatedPlan.id, JSON.stringify(updatedPlan), now);
+          } else {
+            updatedPlan = plan;
+          }
+        }
+      }
+
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID().slice(0, 12)}`,
+        timestamp: now,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: params.deviceId,
+        entityType: 'treatment_session',
+        entityId: updatedSession.id,
+        action: completeRequested ? 'status_change' : 'update',
+        summary: completeRequested
+          ? `Documented and completed session ${updatedSession.id.slice(0, 12)} (${entries.length} treatment entry/entries)`
+          : `Saved draft clinical documentation for session ${updatedSession.id.slice(0, 12)} (${entries.length} treatment entry/entries)`,
+        beforeValue: existing.status,
+        afterValue: updatedSession.status,
+        result: 'Success',
+      });
+    });
+
+    return {
+      session: updatedSession,
+      appointment: updatedAppointment,
+      plan: updatedPlan,
+    };
+  }
 }
 
-let clinicDbInstance: ClinicDatabase | undefined;
-
-export function getClinicDatabase(): ClinicDatabase {
-  if (!clinicDbInstance) clinicDbInstance = new ClinicDatabase();
-  return clinicDbInstance;
-}
+export const clinicDb = new ClinicDatabase();

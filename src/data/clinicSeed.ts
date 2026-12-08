@@ -237,6 +237,7 @@ export const INITIAL_PATIENTS: Patient[] = [
     initialAssessment:
       'Active flexion limited to 110°, external rotation 25°. Painful arc 70°-110°. Baseline VAS 7/10.',
     precautions: ['Avoid forceful end-range abduction'],
+    treatingTherapistId: 'ther-1',
     branch: 'Main Physiotherapy Clinic',
     registeredAt: '2026-10-18',
     documents: [
@@ -290,6 +291,7 @@ export const INITIAL_PATIENTS: Patient[] = [
     initialAssessment:
       'Knee ROM 0°-105°, mild effusion, quad lag 5°. Cleared for closed-chain strengthening.',
     precautions: ['No open-chain knee extension > 45° until Week 10'],
+    treatingTherapistId: 'ther-2',
     branch: 'Main Physiotherapy Clinic',
     registeredAt: '2026-10-25',
     documents: [
@@ -327,6 +329,7 @@ export const INITIAL_PATIENTS: Patient[] = [
     initialAssessment:
       'Positive SLR at 45° left. Centralization achieved with repeated lumbar extensions.',
     precautions: ['Avoid loaded spinal flexion'],
+    treatingTherapistId: 'ther-1',
     branch: 'Main Physiotherapy Clinic',
     registeredAt: '2026-11-01',
     documents: [
@@ -364,6 +367,7 @@ export const INITIAL_PATIENTS: Patient[] = [
     initialAssessment:
       'Ambulated 30m with standard walker. Requires home visit balance progression.',
     precautions: ['Posterior hip precautions: no flexion > 90°, no adduction past midline'],
+    treatingTherapistId: 'ther-3',
     branch: 'Main Physiotherapy Clinic',
     registeredAt: '2026-11-03',
     documents: [
@@ -401,6 +405,7 @@ export const INITIAL_PATIENTS: Patient[] = [
     initialAssessment:
       'Cervical rotation right 55°, deep neck flexor endurance 12 sec. VAS 5/10.',
     precautions: ['Gentle cervical traction only'],
+    treatingTherapistId: 'ther-4',
     branch: 'Main Physiotherapy Clinic',
     registeredAt: '2026-11-10',
     documents: [],

@@ -165,9 +165,18 @@ const ACCOUNTANT_PERMISSIONS: PermissionOverrides = {
   settings: ['view'],
 };
 
+const CASHIER_PERMISSIONS: PermissionOverrides = {
+  dashboard: ['view'],
+  cashier: ['view', 'create', 'edit', 'manage'],
+  custody: ['view', 'create', 'edit'],
+  invoices: ['view', 'create', 'edit', 'export'],
+  settings: ['view'],
+};
+
 const ROLE_DEFAULTS: Record<UserRole, PermissionOverrides> = {
   owner: OWNER_PERMISSIONS,
   admin: ADMIN_PERMISSIONS,
+  cashier: CASHIER_PERMISSIONS,
   receptionist: RECEPTIONIST_PERMISSIONS,
   therapist: THERAPIST_PERMISSIONS,
   hr: HR_PERMISSIONS,

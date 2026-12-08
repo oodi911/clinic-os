@@ -21,6 +21,7 @@ import {
   AuthUser,
   ConnectivityStatus,
   Patient,
+  TechnicalIssue,
   TherapistStatus,
 } from '../types/clinic';
 import { PractitionerAvatar } from './PractitionerAvatar';
@@ -30,6 +31,7 @@ import { useI18n } from '../i18n/I18nContext';
 import {
   canAccessTechnicalMonitoring,
 } from '../utils/clinicLogic';
+import { computeMonitoringHeaderSummary } from '../utils/monitoringBadge';
 import { isListNavigationKey, moveListIndex } from '../utils/listNavigation';
 import {
   getTherapistStatusHelper,
@@ -57,6 +59,8 @@ interface TopHeaderProps {
   pendingSyncCount: number;
   conflictCount: number;
   onOpenSyncDrawer: () => void;
+  technicalIssues?: TechnicalIssue[];
+  demoMode?: boolean;
 }
 
 const LIVE_STATUS_OPTIONS: Array<{
@@ -87,8 +91,14 @@ export function TopHeader({
   pendingSyncCount,
   conflictCount,
   onOpenSyncDrawer,
+  technicalIssues = [],
+  demoMode = false,
 }: TopHeaderProps) {
   const { locale, setLocale, tx } = useI18n();
+  const monitoringSummary = computeMonitoringHeaderSummary(
+    currentUser.role,
+    technicalIssues
+  );
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -296,6 +306,23 @@ export function TopHeader({
 
       {/* End: Consistent Utility Controls Across Viewports */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {demoMode && (
+          <span
+            data-testid="demo-mode-indicator"
+            title={tx(
+              'Isolated Demo Environment — sample data only; live clinic records are separate.',
+              'بيئة عرض تجريبي معزولة — بيانات تجريبية فقط ومنفصلة عن بيانات العيادة الحقيقية.'
+            )}
+            className="typo-label inline-flex h-9 items-center gap-1.5 rounded-lg border border-warning-line bg-warning-bg px-2.5 font-semibold text-warning whitespace-nowrap shrink-0 dark:border-warning-line/40 dark:bg-warning-bg dark:text-warning"
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-warning shrink-0"
+              aria-hidden="true"
+            />
+            <span>{tx('DEMO', 'تجريبي')}</span>
+          </span>
+        )}
+
         {/* Sync / Connectivity Indicator */}
         <button
           type="button"
@@ -433,6 +460,58 @@ export function TopHeader({
               </div>
             )}
           </div>
+
+          {/* Technical Monitoring Icon & Severity Badge (owner / admin / it_support ONLY) */}
+          {monitoringSummary.visible && onOpenMonitoring && (
+            <button
+              type="button"
+              data-testid="header-monitoring-button"
+              onClick={onOpenMonitoring}
+              title={
+                monitoringSummary.openCount > 0
+                  ? tx(
+                      `Technical Monitoring — ${monitoringSummary.openCount} open issue(s), highest severity: ${monitoringSummary.highestSeverity}`,
+                      `المراقبة التقنية — ${monitoringSummary.openCount} مشكلة مفتوحة، أعلى خطورة: ${monitoringSummary.highestSeverity}`
+                    )
+                  : tx(
+                      'Technical Monitoring — All systems healthy',
+                      'المراقبة التقنية — جميع الأنظمة تعمل بشكل سليم'
+                    )
+              }
+              aria-label={
+                monitoringSummary.openCount > 0
+                  ? tx(
+                      `Technical Monitoring (${monitoringSummary.openCount} open issues)`,
+                      `المراقبة التقنية (${monitoringSummary.openCount} مشكلات مفتوحة)`
+                    )
+                  : tx('Technical Monitoring', 'المراقبة التقنية')
+              }
+              className={`header-glass-control typo-btn relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                monitoringSummary.tone === 'critical' || monitoringSummary.tone === 'high'
+                  ? 'border-danger-line bg-danger-bg text-danger hover:opacity-90'
+                  : monitoringSummary.tone === 'medium'
+                    ? 'border-warning-line bg-warning-bg text-warning hover:opacity-90'
+                    : 'border-line bg-white text-ink-muted hover:bg-canvas hover:text-ink dark:border-line dark:bg-surface dark:text-ink-muted dark:hover:bg-surface-elevated'
+              }`}
+            >
+              <Terminal className="h-[17px] w-[17px]" />
+              {monitoringSummary.openCount > 0 && (
+                <span
+                  data-testid="header-monitoring-badge"
+                  data-severity={monitoringSummary.highestSeverity ?? 'Low'}
+                  className={`absolute -end-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums shadow-xs ${
+                    monitoringSummary.tone === 'critical' || monitoringSummary.tone === 'high'
+                      ? 'bg-danger text-white dark:text-[#0A1422]'
+                      : monitoringSummary.tone === 'medium'
+                        ? 'bg-warning text-white dark:text-[#0A1422]'
+                        : 'bg-primary text-white dark:text-[#0A1422]'
+                  }`}
+                >
+                  {monitoringSummary.openCount > 99 ? '99+' : monitoringSummary.openCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Theme Control */}
           <button
@@ -612,8 +691,15 @@ export function TopHeader({
             className="header-glass-control typo-btn relative flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-white text-ink dark:border-line dark:bg-canvas dark:text-ink"
           >
             <MoreVertical className="h-5 w-5" />
-            {waitingAppointments.length > 0 && (
-              <span className="absolute end-2 top-2 h-2 w-2 rounded-full bg-warning" />
+            {(waitingAppointments.length > 0 ||
+              (monitoringSummary.visible && monitoringSummary.openCount > 0)) && (
+              <span
+                className={`absolute end-2 top-2 h-2 w-2 rounded-full ${
+                  monitoringSummary.tone === 'critical' || monitoringSummary.tone === 'high'
+                    ? 'bg-danger'
+                    : 'bg-warning'
+                }`}
+              />
             )}
           </button>
 
@@ -669,17 +755,33 @@ export function TopHeader({
                 </div>
               </div>
 
-              {canAccessTechnicalMonitoring(currentUser.role) && onOpenMonitoring && (
+              {monitoringSummary.visible && onOpenMonitoring && (
                 <button
                   type="button"
+                  data-testid="mobile-header-monitoring-button"
                   onClick={() => {
                     onOpenMonitoring();
                     setMobileOverflowOpen(false);
                   }}
-                  className="header-glass-row flex h-11 w-full items-center gap-2 rounded-lg border border-line px-3 typo-label dark:border-line"
+                  className="header-glass-row flex h-11 w-full items-center justify-between rounded-lg border border-line px-3 typo-label dark:border-line"
                 >
-                  <Terminal className="h-4 w-4 text-primary" />
-                  <span>{tx('Technical Monitoring', 'المراقبة التقنية')}</span>
+                  <span className="flex items-center gap-2">
+                    <Terminal className="h-4 w-4 text-primary" />
+                    <span>{tx('Technical Monitoring', 'المراقبة التقنية')}</span>
+                  </span>
+                  {monitoringSummary.openCount > 0 && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                        monitoringSummary.tone === 'critical' || monitoringSummary.tone === 'high'
+                          ? 'bg-danger-bg text-danger'
+                          : monitoringSummary.tone === 'medium'
+                            ? 'bg-warning-bg text-warning'
+                            : 'bg-primary-soft text-primary'
+                      }`}
+                    >
+                      {monitoringSummary.openCount}
+                    </span>
+                  )}
                 </button>
               )}
 

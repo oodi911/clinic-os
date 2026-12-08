@@ -22,6 +22,7 @@ import { PhysioButtonLoader } from './ui/PhysioLoaders';
 import { getIndexedDbHealth } from '../db/indexedDb';
 import { getActiveAccountId, getAccountKeyId } from '../db/accountContext';
 import { getWebCryptoHealthStatus } from '../security/localCrypto';
+import { apiFetch } from '../services/apiClient';
 
 interface TechnicalMonitoringViewProps {
   issues: TechnicalIssue[];
@@ -49,6 +50,8 @@ interface TechnicalMonitoringViewProps {
 interface HealthSummary {
   apiOk: boolean;
   sqliteOk: boolean;
+  backupCount: number | null;
+  lastBackupAt: string | null;
   idbOk: boolean;
   idbStoreCount: number;
   cryptoOk: boolean;
@@ -77,6 +80,8 @@ export function TechnicalMonitoringView({
   const [health, setHealth] = useState<HealthSummary>({
     apiOk: false,
     sqliteOk: false,
+    backupCount: null,
+    lastBackupAt: null,
     idbOk: true,
     idbStoreCount: 0,
     cryptoOk: true,
@@ -107,13 +112,24 @@ export function TechnicalMonitoringView({
       ]);
       let apiOk = false;
       let sqliteOk = false;
+      let backupCount: number | null = null;
+      let lastBackupAt: string | null = null;
       let healthFailure: string | null = null;
       try {
-        const res = await fetch('/api/health', { credentials: 'include' });
+        const res = await apiFetch('/api/health');
         if (res.ok) {
-          const data = (await res.json()) as { ok?: boolean; sqliteOk?: boolean };
+          const data = (await res.json()) as {
+            ok?: boolean;
+            sqliteOk?: boolean;
+            backupCount?: number;
+            lastBackupAt?: string | null;
+          };
           apiOk = Boolean(data.ok);
           sqliteOk = Boolean(data.sqliteOk);
+          if (typeof data.backupCount === 'number') {
+            backupCount = data.backupCount;
+          }
+          lastBackupAt = typeof data.lastBackupAt === 'string' ? data.lastBackupAt : null;
           if (!apiOk || !sqliteOk) {
             healthFailure = 'Health endpoint reported a degraded API or SQLite state';
           }
@@ -135,6 +151,8 @@ export function TechnicalMonitoringView({
       setHealth({
         apiOk,
         sqliteOk,
+        backupCount,
+        lastBackupAt,
         idbOk: idb.ok,
         idbStoreCount: idb.storeCount,
         cryptoOk: cryptoStatus.available && cryptoStatus.keyReady,
@@ -248,6 +266,22 @@ export function TechnicalMonitoringView({
           </p>
           <p className="mt-1 typo-helper text-ink-muted dark:text-ink-muted">
             {isAr ? 'آخر فحص:' : 'Checked:'} {health.checkedAt || '—'}
+          </p>
+          <p
+            className="mt-1 font-mono-data typo-helper text-ink-muted dark:text-ink-muted"
+            data-testid="monitoring-backup-status"
+          >
+            {health.backupCount === null
+              ? isAr
+                ? 'النسخ الاحتياطي: جاري الفحص'
+                : 'Backups: Checking...'
+              : health.backupCount === 0
+                ? isAr
+                  ? 'النسخ الاحتياطي: لا توجد نسخ محفوظة بعد'
+                  : 'Backups: 0 saved snapshots'
+                : isAr
+                  ? `النسخ المحفوظة: ${health.backupCount} • الأحدث: ${health.lastBackupAt?.slice(0, 19).replace('T', ' ') ?? '—'}`
+                  : `Backups: ${health.backupCount} • Latest: ${health.lastBackupAt?.slice(0, 19).replace('T', ' ') ?? '—'}`}
           </p>
         </div>
 

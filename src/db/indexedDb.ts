@@ -18,6 +18,7 @@ import {
   TreatmentPlanVersion,
   TreatmentRoomRecord,
   TreatmentSession,
+  WeightMeasurement,
 } from '../types/clinic';
 import {
   DEFAULT_PAYMENT_METHODS,
@@ -38,7 +39,7 @@ import {
 } from './accountContext';
 
 export const LEGACY_DB_NAME = 'clinic_os_db_v1';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export const STORES = {
   META: 'clinic_meta',
@@ -49,6 +50,7 @@ export const STORES = {
   TREATMENT_PLANS: 'treatment_plans',
   TREATMENT_PLAN_VERSIONS: 'treatment_plan_versions',
   TREATMENT_SESSIONS: 'treatment_sessions',
+  PATIENT_WEIGHT_MEASUREMENTS: 'patient_weight_measurements',
   MEDICAL_ATTACHMENTS: 'medical_attachments',
   INVOICES: 'invoices',
   PAYMENTS: 'payments',
@@ -71,6 +73,7 @@ export const ENCRYPTED_STORES = new Set<StoreName>([
   STORES.TREATMENT_PLANS,
   STORES.TREATMENT_PLAN_VERSIONS,
   STORES.TREATMENT_SESSIONS,
+  STORES.PATIENT_WEIGHT_MEASUREMENTS,
   STORES.MEDICAL_ATTACHMENTS,
   STORES.BODY_ANNOTATIONS,
   STORES.INVOICES,
@@ -115,6 +118,7 @@ export interface PersistedClinicSnapshot {
   plans: TreatmentPlan[];
   planVersions: TreatmentPlanVersion[];
   sessions: TreatmentSession[];
+  weightMeasurements: WeightMeasurement[];
   attachments: MedicalAttachmentRecord[];
   bodyAnnotations: BodyAnnotationRecord[];
   invoices: Invoice[];
@@ -141,6 +145,7 @@ export function getSnapshotReplacementEntries(
     [STORES.TREATMENT_PLANS, serverData.plans ?? []],
     [STORES.TREATMENT_PLAN_VERSIONS, serverData.planVersions ?? []],
     [STORES.TREATMENT_SESSIONS, serverData.sessions ?? []],
+    [STORES.PATIENT_WEIGHT_MEASUREMENTS, serverData.weightMeasurements ?? []],
     [STORES.APPOINTMENTS, serverData.appointments ?? []],
     [STORES.MEDICAL_ATTACHMENTS, serverData.attachments ?? []],
     [STORES.BODY_ANNOTATIONS, serverData.bodyAnnotations ?? []],
@@ -230,6 +235,7 @@ function openClinicDb(accountId = requireActiveAccountId()): Promise<IDBDatabase
         { name: STORES.TREATMENT_PLANS, keyPath: 'id' },
         { name: STORES.TREATMENT_PLAN_VERSIONS, keyPath: 'id' },
         { name: STORES.TREATMENT_SESSIONS, keyPath: 'id' },
+        { name: STORES.PATIENT_WEIGHT_MEASUREMENTS, keyPath: 'id' },
         { name: STORES.MEDICAL_ATTACHMENTS, keyPath: 'id' },
         { name: STORES.INVOICES, keyPath: 'id' },
         { name: STORES.PAYMENTS, keyPath: 'id' },
@@ -527,6 +533,7 @@ export async function mergeServerSnapshotToIdb(serverData: {
   plans?: TreatmentPlan[];
   planVersions?: TreatmentPlanVersion[];
   sessions?: TreatmentSession[];
+  weightMeasurements?: WeightMeasurement[];
   appointments?: Appointment[];
   attachments?: MedicalAttachmentRecord[];
   bodyAnnotations?: BodyAnnotationRecord[];
@@ -688,6 +695,7 @@ export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot
       plans,
       planVersions,
       sessions,
+      weightMeasurements,
       attachments,
       bodyAnnotations,
       invoices,
@@ -708,6 +716,7 @@ export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot
       readStoreAll<TreatmentPlan>(db, STORES.TREATMENT_PLANS, key),
       readStoreAll<TreatmentPlanVersion>(db, STORES.TREATMENT_PLAN_VERSIONS, key),
       readStoreAll<TreatmentSession>(db, STORES.TREATMENT_SESSIONS, key),
+      readStoreAll<WeightMeasurement>(db, STORES.PATIENT_WEIGHT_MEASUREMENTS, key),
       readStoreAll<MedicalAttachmentRecord>(db, STORES.MEDICAL_ATTACHMENTS, key),
       readStoreAll<BodyAnnotationRecord>(db, STORES.BODY_ANNOTATIONS, key),
       readStoreAll<Invoice>(db, STORES.INVOICES, key),
@@ -751,6 +760,9 @@ export async function bootstrapClinicDatabase(): Promise<PersistedClinicSnapshot
       plans,
       planVersions: planVersions.sort((a, b) => b.version - a.version),
       sessions,
+      weightMeasurements: weightMeasurements.sort((a, b) =>
+        b.recordedDate.localeCompare(a.recordedDate) || b.recordedAt.localeCompare(a.recordedAt)
+      ),
       attachments,
       bodyAnnotations: bodyAnnotations.sort((a, b) =>
         b.timestamp.localeCompare(a.timestamp)

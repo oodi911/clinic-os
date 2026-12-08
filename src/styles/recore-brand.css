@@ -74,28 +74,28 @@
   --recore-sidebar-active: rgba(214, 185, 120, 0.14);
   --recore-sidebar-active-ink: var(--recore-ivory);
 
-  /* Glass surfaces */
-  --recore-glass-bg: rgba(248, 247, 244, 0.82);
-  --recore-glass-strong: rgba(248, 247, 244, 0.9);
-  --recore-glass-control: rgba(255, 255, 255, 0.92);
-  --recore-glass-sidebar: rgba(16, 29, 49, 0.96);
-  --recore-glass-border: rgba(16, 29, 49, 0.12);
-  --recore-glass-border-soft: rgba(16, 29, 49, 0.09);
-  --recore-glass-highlight: rgba(255, 255, 255, 0.55);
-  --recore-glass-sheen: rgba(255, 255, 255, 0.22);
-  --recore-glass-fallback: var(--recore-ivory);
-  --recore-blur-glass: 10px;
-  --recore-blur-glass-strong: 16px;
-  --recore-blur-glass-control: 2px;
-  --recore-blur-nav: 12px;
-  --recore-blur-scrim: 12px;
+  /* Unified clinical card & chrome surfaces (matches approved Overview aesthetic) */
+  --recore-glass-bg: #ffffff;
+  --recore-glass-strong: #ffffff;
+  --recore-glass-control: #ffffff;
+  --recore-glass-sidebar: rgba(16, 29, 49, 0.98);
+  --recore-glass-border: #e5e9f0;
+  --recore-glass-border-soft: #e5e9f0;
+  --recore-glass-highlight: rgba(255, 255, 255, 0.9);
+  --recore-glass-sheen: transparent;
+  --recore-glass-fallback: #ffffff;
+  --recore-blur-glass: 0px;
+  --recore-blur-glass-strong: 8px;
+  --recore-blur-glass-control: 0px;
+  --recore-blur-nav: 10px;
+  --recore-blur-scrim: 8px;
 
   /* Header chrome */
-  --recore-nav-glass: rgba(248, 247, 244, 0.72);
-  --recore-nav-glass-hover: rgba(184, 196, 213, 0.84);
-  --recore-nav-glass-active: rgba(41, 79, 127, 0.14);
-  --recore-nav-glass-border: rgba(16, 29, 49, 0.13);
-  --recore-nav-glow: rgba(41, 79, 127, 0.12);
+  --recore-nav-glass: rgba(255, 255, 255, 0.94);
+  --recore-nav-glass-hover: rgba(241, 245, 249, 0.95);
+  --recore-nav-glass-active: rgba(41, 79, 127, 0.12);
+  --recore-nav-glass-border: #dde4ee;
+  --recore-nav-glow: rgba(16, 29, 49, 0.06);
 
   /* Typography */
   --recore-font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
@@ -130,10 +130,10 @@
   --recore-radius-pill: 999px;
 
   /* Elevation */
-  --recore-shadow-card: 0 1px 1px rgba(16, 29, 49, 0.04), 0 8px 22px -18px rgba(16, 29, 49, 0.18);
-  --recore-shadow-menu: 0 16px 36px -18px rgba(16, 29, 49, 0.28);
-  --recore-shadow-modal: 0 28px 64px -26px rgba(16, 29, 49, 0.38);
-  --recore-shadow-float: 0 18px 42px rgba(16, 29, 49, 0.12);
+  --recore-shadow-card: 0 1px 3px rgba(16, 29, 49, 0.04);
+  --recore-shadow-menu: 0 12px 28px -12px rgba(16, 29, 49, 0.18);
+  --recore-shadow-modal: 0 24px 54px -20px rgba(16, 29, 49, 0.3);
+  --recore-shadow-float: 0 14px 32px rgba(16, 29, 49, 0.1);
   --recore-shadow-focus: 0 0 0 3px rgba(41, 79, 127, 0.2);
 
   /* Motion */
@@ -196,23 +196,23 @@
   --recore-sidebar-active: rgba(214, 185, 120, 0.16);
   --recore-sidebar-active-ink: var(--recore-ivory);
 
-  /* Glass surfaces */
-  --recore-glass-bg: rgba(16, 29, 49, 0.72);
-  --recore-glass-strong: rgba(26, 48, 80, 0.86);
-  --recore-glass-control: rgba(16, 29, 49, 0.94);
-  --recore-glass-sidebar: rgba(10, 20, 34, 0.96);
-  --recore-glass-border: rgba(184, 196, 213, 0.15);
+  /* Unified dark clinical card & chrome surfaces */
+  --recore-glass-bg: #122036;
+  --recore-glass-strong: #162742;
+  --recore-glass-control: #0f1b2e;
+  --recore-glass-sidebar: rgba(10, 20, 34, 0.98);
+  --recore-glass-border: rgba(184, 196, 213, 0.14);
   --recore-glass-border-soft: rgba(184, 196, 213, 0.11);
-  --recore-glass-highlight: rgba(255, 255, 255, 0.1);
-  --recore-glass-sheen: rgba(255, 255, 255, 0.06);
-  --recore-glass-fallback: var(--recore-navy);
+  --recore-glass-highlight: rgba(255, 255, 255, 0.05);
+  --recore-glass-sheen: transparent;
+  --recore-glass-fallback: #122036;
 
   /* Header chrome */
-  --recore-nav-glass: rgba(16, 29, 49, 0.78);
-  --recore-nav-glass-hover: rgba(26, 48, 80, 0.84);
+  --recore-nav-glass: rgba(18, 32, 54, 0.92);
+  --recore-nav-glass-hover: rgba(26, 48, 80, 0.92);
   --recore-nav-glass-active: rgba(214, 185, 120, 0.14);
   --recore-nav-glass-border: rgba(184, 196, 213, 0.16);
-  --recore-nav-glow: rgba(214, 185, 120, 0.12);
+  --recore-nav-glow: rgba(0, 0, 0, 0.24);
 
   /* Elevation */
   --recore-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2), 0 14px 30px -18px rgba(0, 0, 0, 0.56);

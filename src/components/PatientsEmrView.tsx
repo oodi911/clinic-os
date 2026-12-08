@@ -31,6 +31,7 @@ import {
   TreatmentPlanVersion,
   TreatmentSession,
   UserRole,
+  WeightMeasurement,
 } from '../types/clinic';
 import {
   canViewPatientBilling,
@@ -44,6 +45,7 @@ import { createEntityId } from '../utils/syncEngine';
 import { EGP_TREATMENT_PACKAGES, TODAY_DATE } from '../data/clinicSeed';
 import { getRegionLabel } from '../data/bodyModels';
 import { BodyModel3D } from './BodyModel3D';
+import { PatientWeightSection } from './PatientWeightSection';
 import { StatusBadge } from './StatusBadge';
 import { useI18n } from '../i18n/I18nContext';
 import {
@@ -102,6 +104,23 @@ interface PatientsEmrViewProps {
   onAddClinicalNote: (patientId: string, note: ClinicalProgressNote) => void;
   onAddDocument: (patientId: string, doc: MedicalDocument) => void;
   onUpdateInitialAssessment: (patientId: string, assessment: string) => void;
+  weightMeasurements?: WeightMeasurement[];
+  onRecordWeight?: (input: {
+    patientId: string;
+    weightKg: number;
+    recordedDate: string;
+    notes?: string;
+  }) => Promise<void>;
+  onCorrectWeight?: (input: {
+    patientId: string;
+    weightId: string;
+    weightKg: number;
+    recordedDate: string;
+    reason: string;
+    notes?: string;
+  }) => Promise<void>;
+  onOpenSessionWorkspace?: (sessionId: string) => void;
+  onOpenDoctorWorkspace?: (patientId: string) => void;
 }
 
 type PatientEmrTab = 'overview' | 'sessions' | 'bodymap' | 'notes' | 'documents';
@@ -128,6 +147,11 @@ export function PatientsEmrView({
   onAddClinicalNote,
   onAddDocument,
   onUpdateInitialAssessment,
+  weightMeasurements = [],
+  onRecordWeight,
+  onCorrectWeight,
+  onOpenSessionWorkspace,
+  onOpenDoctorWorkspace,
 }: PatientsEmrViewProps) {
   const { locale, tx } = useI18n();
   const notDoc = tx('Not documented', 'غير موثق');
@@ -708,14 +732,10 @@ export function PatientsEmrView({
                 )}
               </div>
 
-              <div className="typo-helper mt-1.5 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 text-ink-muted dark:text-ink-muted">
+              <div className="typo-helper mt-1.5 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-3 text-ink-muted dark:text-ink-muted">
                 <div>
                   <strong>{tx('Occupation:', 'المهنة:')}</strong>{' '}
                   {selected.occupation || notDoc}
-                </div>
-                <div>
-                  <strong>{tx('Marital Status:', 'الحالة الاجتماعية:')}</strong>{' '}
-                  {selected.maritalStatus || notDoc}
                 </div>
                 <div>
                   <strong>{tx('Registration Date:', 'تاريخ التسجيل:')}</strong>{' '}
@@ -735,6 +755,38 @@ export function PatientsEmrView({
                   {selected.address || notDoc}
                 </span>
               </p>
+
+              {/* Clinical Workflow Continuity Actions */}
+              {canWriteClinical && (onOpenDoctorWorkspace || (onOpenSessionWorkspace && patientSessions[0])) && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {onOpenDoctorWorkspace && (
+                    <button
+                      type="button"
+                      data-testid="emr-open-doctor-workspace-btn"
+                      onClick={() => onOpenDoctorWorkspace(selected.id)}
+                      className="typo-btn typo-label inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-white hover:bg-primary-hover"
+                    >
+                      <Activity className="h-3.5 w-3.5" />
+                      <span>{tx('Open in Doctor Workspace', 'فتح في مساحة الطبيب')}</span>
+                    </button>
+                  )}
+                  {onOpenSessionWorkspace && patientSessions[0] && (
+                    <button
+                      type="button"
+                      data-testid="emr-open-latest-session-btn"
+                      onClick={() => onOpenSessionWorkspace(patientSessions[0].id)}
+                      className="typo-btn typo-label inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-ink hover:bg-canvas dark:bg-surface"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-primary" />
+                      <span>
+                        {patientSessions[0].status === 'completed'
+                          ? tx('View Latest Session', 'عرض آخر جلسة')
+                          : tx('Document Latest Session', 'توثيق آخر جلسة')}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {selected.precautions.length > 0 && (
@@ -853,13 +905,26 @@ export function PatientsEmrView({
                           {translateVisitType(sess.visitType, locale)})
                         </span>
                       </div>
-                      <span className="typo-label font-mono-data text-primary dark:text-accent-text">
-                        {tx('VAS:', 'مؤشر الألم:')}{' '}
-                        <span className="ltr-isolate">{sess.painScoreBefore}/10</span>
-                        {sess.painScoreAfter !== undefined
-                          ? ` → ${sess.painScoreAfter}/10`
-                          : ''}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="typo-label font-mono-data text-primary dark:text-accent-text">
+                          {tx('VAS:', 'مؤشر الألم:')}{' '}
+                          <span className="ltr-isolate">{sess.painScoreBefore}/10</span>
+                          {sess.painScoreAfter !== undefined
+                            ? ` → ${sess.painScoreAfter}/10`
+                            : ''}
+                        </span>
+                        {canWriteClinical && onOpenSessionWorkspace && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSessionWorkspace(sess.id)}
+                            className="typo-btn typo-helper rounded-md border border-line bg-white px-2 py-1 font-medium text-primary hover:border-primary dark:bg-surface"
+                          >
+                            {sess.status === 'completed'
+                              ? tx('View Note', 'عرض التوثيق')
+                              : tx('Document', 'توثيق')}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="typo-helper text-ink-muted dark:text-ink-muted">
@@ -1180,6 +1245,17 @@ export function PatientsEmrView({
                 )}
               </div>
             </div>
+
+            {/* Patient Weight Tracking & Chronological History (Authorized Clinical Roles Only) */}
+            {canWriteClinical && onRecordWeight && onCorrectWeight && (
+              <PatientWeightSection
+                patientId={selected.id}
+                measurements={weightMeasurements}
+                canWrite={canWriteClinical}
+                onRecordWeight={onRecordWeight}
+                onCorrectWeight={onCorrectWeight}
+              />
+            )}
 
             {/* Active Treatment Plans with Versioned History */}
             <div className="rounded-xl border border-line bg-white p-5 space-y-4 dark:border-line dark:bg-surface">

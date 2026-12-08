@@ -1,19 +1,11 @@
 import type { PermissionOverrides } from '../utils/permissions';
 
-/**
- * Operational appointment lifecycle.
- *
- * `confirmed` and `late` are explicit reception decisions; they are never
- * inferred from a colour. Time-based presentation (e.g. an unconfirmed or
- * confirmed appointment whose start time has passed) is derived by
- * `utils/appointmentStatus.ts` without rewriting stored records.
- */
 export type AppointmentStatus =
   | 'scheduled'
   | 'confirmed'
-  | 'late'
   | 'checked-in'
   | 'waiting'
+  | 'late'
   | 'in-session'
   | 'completed'
   | 'cancelled';
@@ -40,6 +32,7 @@ export type LanguageDirection = 'ltr' | 'rtl';
 export type UserRole =
   | 'owner'
   | 'admin'
+  | 'cashier'
   | 'receptionist'
   | 'therapist'
   | 'hr'
@@ -55,15 +48,15 @@ export type ScreenId =
   | 'reception'
   | 'appointments'
   | 'patients'
-  | 'sessions'
   | 'doctor-workspace'
+  | 'sessions'
   | 'cashier'
   | 'custody'
   | 'financials'
-  | 'settings'
-  | 'monitoring'
   | 'users'
-  | 'audit';
+  | 'audit'
+  | 'settings'
+  | 'monitoring';
 
 export type PaymentMethod =
   | 'Cash'
@@ -138,6 +131,10 @@ export interface PrinterConfig {
   lastTestedAt?: string;
 }
 
+export interface PaymentPermissionsPolicy {
+  adminPaymentCollectorUserIds: string[];
+}
+
 export interface ClinicSettings {
   id: string;
   selectedBodyModelId: BodyModelId;
@@ -145,17 +142,9 @@ export interface ClinicSettings {
   enableLifestyleIntake?: boolean;
   discountPolicy?: DiscountPolicy;
   printerConfig?: PrinterConfig;
-  paymentPermissions?: PaymentPermissionState;
+  paymentPermissions?: PaymentPermissionsPolicy;
   updatedAt: string;
   updatedBy: string;
-}
-
-/**
- * Explicit collection-rights grant. Owners and receptionists are implicit;
- * Admins are only permitted when their user id appears in this list.
- */
-export interface PaymentPermissionState {
-  adminPaymentCollectorUserIds: string[];
 }
 
 export interface PaymentMethodConfig {
@@ -268,6 +257,25 @@ export interface Patient {
   clinicalNotes: ClinicalProgressNote[];
 }
 
+export interface WeightMeasurement {
+  id: string;
+  patientId: string;
+  weightKg: number;
+  recordedDate: string; // YYYY-MM-DD
+  recordedAt: string; // ISO timestamp
+  recordedByUserId: string;
+  recordedByName: string;
+  notes?: string;
+  /** True when a newer audited correction supersedes this entry. */
+  isSuperseded?: boolean;
+  /** References the original entry ID when this record is an audited correction. */
+  correctedFromId?: string;
+  correctionReason?: string;
+  correctedByUserId?: string;
+  correctedByName?: string;
+  correctedAt?: string;
+}
+
 export interface Therapist {
   id: string;
   name: string;
@@ -342,12 +350,27 @@ export interface Appointment {
 
 export type SessionProgressStatus = 'improved' | 'unchanged' | 'worsened';
 
+export type SessionPatientTolerance = 'well_tolerated' | 'mild_discomfort' | 'moderate_difficulty' | 'poor_tolerance';
+
+export interface SessionTreatmentEntry {
+  id: string;
+  procedure: string;
+  exercise?: string;
+  equipmentOrModality?: string;
+  durationMinutes?: number;
+  sets?: number;
+  reps?: number;
+  intensityOrResistance?: string;
+  notes?: string;
+}
+
 export interface TreatmentSession {
   id: string;
   appointmentId: string;
   patientId: string;
   therapistId: string;
   treatmentPlanId?: string;
+  sessionNumber?: number;
   date: string;
   startTime: string;
   endTime?: string;
@@ -356,12 +379,29 @@ export interface TreatmentSession {
   status: 'scheduled' | 'checked-in' | 'in-session' | 'completed';
   painScoreBefore: number; // VAS 0-10
   painScoreAfter?: number; // VAS 0-10
+  // Section B — Initial Assessment (additive structured fields)
+  currentComplaint?: string;
+  initialObservations?: string;
+  functionalLimitations?: string;
+  // Section C — Treatment Provided (structured entries + legacy summary)
+  treatmentEntries?: SessionTreatmentEntry[];
   treatmentDetails: string;
   therapistNotes: string;
+  // Section D — Patient Response
+  patientTolerance?: SessionPatientTolerance;
   patientProgress: string;
   progressStatus?: SessionProgressStatus;
   progressNote?: string;
+  adverseResponse?: string;
+  responseObservations?: string;
+  // Section E — Plan
+  homeExercises?: string;
   followUpRecommendation: string;
+  nextSessionPlan?: string;
+  additionalRecommendations?: string;
+  // Documentation lifecycle metadata
+  documentationStatus?: 'draft' | 'finalized';
+  documentedByUserId?: string;
   documentedBy?: string;
   documentedAt?: string;
   bodyAnnotations?: BodyAnnotationRecord[];
@@ -416,10 +456,6 @@ export interface PaymentTransaction {
   authorizedByName?: string;
 }
 
-/**
- * A clinical-to-reception hand-off note. It is NOT a financial instrument:
- * it never creates an invoice, never counts as revenue, and cannot settle a payment.
- */
 export type CollectionRequestStatus = 'pending' | 'fulfilled' | 'cancelled';
 
 export interface CollectionRequest {
@@ -430,12 +466,15 @@ export interface CollectionRequest {
   amountDue: number;
   note: string;
   status: CollectionRequestStatus;
+  requestedByUserId?: string;
   requestedByName: string;
   requestedAt: string;
-  deviceId?: string;
-  resolvedByName?: string;
-  resolvedAt?: string;
+  fulfilledByUserId?: string;
+  fulfilledByName?: string;
+  fulfilledAt?: string;
   linkedPaymentId?: string;
+  cancelledByName?: string;
+  cancelledAt?: string;
 }
 
 export interface ClinicEmployee {
@@ -497,6 +536,7 @@ export type AuditEntityType =
   | 'treatment_plan'
   | 'treatment_plan_version'
   | 'treatment_session'
+  | 'weight_measurement'
   | 'medical_attachment'
   | 'body_annotation'
   | 'invoice'
@@ -510,9 +550,10 @@ export type AuditEntityType =
   | 'sync'
   | 'auth'
   | 'rbac'
-  | 'user'
   | 'role'
+  | 'user'
   | 'settings'
+  | 'backup'
   | 'technical_issue';
 
 export interface AuditLogEntry {
@@ -528,6 +569,15 @@ export interface AuditLogEntry {
     | 'update'
     | 'delete'
     | 'status_change'
+    | 'user_create'
+    | 'role_change'
+    | 'permission_change'
+    | 'permission_grant'
+    | 'permission_revoke'
+    | 'password_change'
+    | 'password_reset'
+    | 'deactivate'
+    | 'reactivate'
     | 'payment'
     | 'refund'
     | 'discount'
@@ -539,13 +589,8 @@ export interface AuditLogEntry {
     | 'login'
     | 'logout'
     | 'access_denied'
-    | 'user_create'
-    | 'role_change'
-    | 'permission_grant'
-    | 'permission_revoke'
-    | 'permission_change'
-    | 'password_change'
-    | 'password_reset'
+    | 'backup_create'
+    | 'backup_restore'
     | 'issue_status_change';
   summary: string;
   beforeValue?: string;
@@ -568,7 +613,8 @@ export type SyncEntityType =
   | 'cash_custody'
   | 'cash_handover'
   | 'collection_request'
-  | 'clinic_settings';
+  | 'clinic_settings'
+  | 'user';
 
 export interface PatientRegistrationPayload {
   patient: Patient;
@@ -605,8 +651,8 @@ export type SyncOperationStatus =
   | 'syncing'
   | 'synced'
   | 'conflict'
-  | 'error'
-  | 'blocked';
+  | 'blocked'
+  | 'error';
 
 export interface SyncConflictDetails {
   reason: string;
@@ -646,24 +692,66 @@ export interface AuthUser {
   title: string;
   initials: string;
   avatarUrl?: string;
-  /** Per-user overrides; role defaults are applied by utils/permissions.ts. */
-  permissions?: PermissionOverrides | null;
-  /** True only for newly created accounts still using their temporary password. */
   mustChangePassword?: boolean;
-  passwordChangedAt?: string;
-}
-
-/** Safe administrative projection of a staff account — never includes a password hash. */
-export interface StaffUser extends AuthUser {
-  isCurrentOwner: boolean;
-  mustChangePassword: boolean;
-  permissions: PermissionOverrides | null;
+  permissions?: PermissionOverrides | null;
 }
 
 export interface AuthSession {
   sessionId: string;
   user: AuthUser;
   expiresAt: string;
+}
+
+export interface StaffUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  employeeId?: string;
+  therapistId?: string;
+  title: string;
+  initials: string;
+  avatarUrl?: string;
+  isActive?: boolean;
+  mustChangePassword?: boolean;
+  permissions?: PermissionOverrides | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StaffUserAccount extends StaffUser {
+  isActive: boolean;
+}
+
+export interface BackupTableCounts {
+  users: number;
+  patients: number;
+  appointments: number;
+  invoices: number;
+  payments: number;
+}
+
+export interface BackupRecord {
+  id: string;
+  filename: string;
+  kind: 'manual' | 'auto' | 'pre-restore';
+  createdAt: string;
+  createdBy: string;
+  sizeBytes: number;
+  sha256: string;
+  integrityOk: boolean;
+  counts: BackupTableCounts;
+}
+
+export interface BackupVerificationResult {
+  backupId: string;
+  verifiedAt: string;
+  integrityOk: boolean;
+  hasRequiredTables: boolean;
+  hasActiveOwner: boolean;
+  sha256: string;
+  counts: BackupTableCounts;
+  error?: string;
 }
 
 export type TechnicalIssueCategory =

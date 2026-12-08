@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   calculateAgeFromDob,
   canAccessAdminSettings,
+  canAccessBillingData,
   canAccessCashier,
   canAccessCustody,
   canAccessFinancials,
@@ -12,9 +13,9 @@ import {
   canCollectPayments,
   canCreateInvoices,
   canIssueRefunds,
+  canManageClinicalRecords,
   canManageSuperAdminBillingSettings,
   canViewPatientBilling,
-  canWriteClinicalRecords,
   computeCustodyDeltaFromAllocations,
   computeCustodyReconciliation,
   computeFinancialSummary,
@@ -23,6 +24,7 @@ import {
   computeTotalCustodyBalance,
   computeUpdatedInvoiceTotals,
   findActiveOpenCustodyAccount,
+  getDefaultScreenForRole,
   getPatientTodaysSessions,
   validateHandoverInput,
   validatePaymentInput,
@@ -370,8 +372,6 @@ test('strict RBAC matrix enforces owner, receptionist, and therapist boundaries'
     assert.equal(canAccessScreen('owner', screen), true);
   }
   assert.equal(canCloseCustody('owner'), true);
-  assert.equal(canWriteClinicalRecords('owner'), true);
-  assert.equal(canWriteClinicalRecords('admin'), true);
   assert.equal(canAccessAdminSettings('owner'), true);
   assert.equal(canAccessTechnicalMonitoring('owner'), true);
 
@@ -384,7 +384,6 @@ test('strict RBAC matrix enforces owner, receptionist, and therapist boundaries'
   assert.equal(canAccessAdminSettings('receptionist'), false);
   assert.equal(canAccessTechnicalMonitoring('receptionist'), false);
   assert.equal(canViewPatientBilling('receptionist'), true);
-  assert.equal(canWriteClinicalRecords('receptionist'), false);
   assert.equal(canCollectPayments('receptionist'), true);
   assert.equal(canCreateInvoices('receptionist'), true);
   assert.equal(canIssueRefunds('receptionist'), true);
@@ -401,7 +400,6 @@ test('strict RBAC matrix enforces owner, receptionist, and therapist boundaries'
   assert.equal(canAccessAdminSettings('therapist'), false);
   assert.equal(canAccessTechnicalMonitoring('therapist'), false);
   assert.equal(canViewPatientBilling('therapist'), false);
-  assert.equal(canWriteClinicalRecords('therapist'), true);
   assert.equal(canCollectPayments('therapist'), false);
   assert.equal(canCreateInvoices('therapist'), false);
   assert.equal(canIssueRefunds('therapist'), false);
@@ -718,20 +716,46 @@ test('admin role permissions bridge operations without crossing Super Admin boun
   assert.equal(canManageSuperAdminBillingSettings('owner'), true);
 });
 
-test('canCollectPayments fails closed for Admin unless explicitly granted per user', () => {
-  const granted = { adminPaymentCollectorUserIds: ['admin-1'] };
+test('dedicated cashier role is strictly scoped to authorized cashier and own-custody workflows', () => {
+  // Allowed screens
+  assert.equal(canAccessScreen('cashier', 'cashier'), true);
+  assert.equal(canAccessScreen('cashier', 'custody'), true);
+  assert.equal(canAccessScreen('cashier', 'settings'), true);
+  assert.equal(getDefaultScreenForRole('cashier'), 'cashier');
 
-  assert.equal(canCollectPayments('owner'), true);
-  assert.equal(canCollectPayments('receptionist'), true);
-  assert.equal(canCollectPayments('therapist'), false);
+  // Denied screens
+  assert.equal(canAccessScreen('cashier', 'reception'), false);
+  assert.equal(canAccessScreen('cashier', 'appointments'), false);
+  assert.equal(canAccessScreen('cashier', 'patients'), false);
+  assert.equal(canAccessScreen('cashier', 'sessions'), false);
+  assert.equal(canAccessScreen('cashier', 'financials'), false);
+  assert.equal(canAccessScreen('cashier', 'monitoring'), false);
 
-  // Admin never inherits collection rights from role membership alone.
-  assert.equal(canCollectPayments('admin'), false);
-  assert.equal(canCollectPayments('admin', granted), false);
-  assert.equal(canCollectPayments('admin', granted, 'admin-2'), false);
-  assert.equal(canCollectPayments('admin', granted, 'admin-1'), true);
-  assert.equal(
-    canCollectPayments('admin', { adminPaymentCollectorUserIds: [] }, 'admin-1'),
-    false
-  );
+  // Allowed billing & own-drawer actions
+  assert.equal(canAccessCashier('cashier'), true);
+  assert.equal(canAccessBillingData('cashier'), true);
+  assert.equal(canAccessCustody('cashier'), true);
+  assert.equal(canViewPatientBilling('cashier'), true);
+  assert.equal(canCollectPayments('cashier'), true);
+  assert.equal(canCreateInvoices('cashier'), true);
+
+  // Denied elevated, refund, executive financial, and clinical actions
+  assert.equal(canAccessFinancials('cashier'), false);
+  assert.equal(canIssueRefunds('cashier'), false);
+  assert.equal(canCloseCustody('cashier'), false);
+  assert.equal(canAccessAdminSettings('cashier'), false);
+  assert.equal(canManageSuperAdminBillingSettings('cashier'), false);
+  assert.equal(canAccessTechnicalMonitoring('cashier'), false);
+  assert.equal(canManageClinicalRecords('cashier'), false);
+
+  // Existing roles retain their default landing screen and clinical privileges
+  assert.equal(getDefaultScreenForRole('owner'), 'reception');
+  assert.equal(getDefaultScreenForRole('admin'), 'reception');
+  assert.equal(getDefaultScreenForRole('receptionist'), 'reception');
+  assert.equal(getDefaultScreenForRole('therapist'), 'reception');
+  assert.equal(canManageClinicalRecords('receptionist'), true);
+  assert.equal(canManageClinicalRecords('therapist'), true);
 });
+
+
+

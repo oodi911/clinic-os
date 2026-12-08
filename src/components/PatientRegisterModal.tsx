@@ -110,7 +110,6 @@ export function PatientRegisterModal({
   const [phone, setPhone] = useState('');
   const [altPhone, setAltPhone] = useState('');
   const [occupation, setOccupation] = useState('');
-  const [maritalStatus, setMaritalStatus] = useState('');
   const [address, setAddress] = useState('');
   const [registeredAt, setRegisteredAt] = useState(TODAY_DATE);
 
@@ -190,7 +189,6 @@ export function PatientRegisterModal({
           setPhone(String(d.phone ?? ''));
           setAltPhone(String(d.altPhone ?? ''));
           setOccupation(String(d.occupation ?? ''));
-          setMaritalStatus(String(d.maritalStatus ?? ''));
           setAddress(String(d.address ?? ''));
           setRegisteredAt(String(d.registeredAt ?? TODAY_DATE));
           if (Array.isArray(d.chronicDiseases)) {
@@ -247,7 +245,6 @@ export function PatientRegisterModal({
           phone,
           altPhone,
           occupation,
-          maritalStatus,
           address,
           registeredAt,
           chronicDiseases,
@@ -289,7 +286,6 @@ export function PatientRegisterModal({
     phone,
     altPhone,
     occupation,
-    maritalStatus,
     address,
     registeredAt,
     chronicDiseases,
@@ -362,7 +358,6 @@ export function PatientRegisterModal({
     setPhone('');
     setAltPhone('');
     setOccupation('');
-    setMaritalStatus('');
     setAddress('');
     setRegisteredAt(TODAY_DATE);
     setChronicDiseases([]);
@@ -538,7 +533,6 @@ export function PatientRegisterModal({
       phone: phone.trim(),
       altPhone: altPhone.trim() || undefined,
       occupation: occupation.trim() || undefined,
-      maritalStatus: maritalStatus.trim() || undefined,
       dob,
       address: address.trim() || notDocLabel,
       diagnosis: diagnosis.trim(),
@@ -923,7 +917,7 @@ export function PatientRegisterModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="intake-occupation" className="typo-label block">
                     {tx('Occupation', 'المهنة')}
@@ -936,22 +930,6 @@ export function PatientRegisterModal({
                     placeholder={tx('e.g. Architect', 'مثال: مهندس معماري')}
                     className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 text-ink dark:border-line dark:bg-surface dark:text-ink"
                   />
-                </div>
-                <div>
-                  <label htmlFor="intake-marital" className="typo-label block">
-                    {tx('Marital Status', 'الحالة الاجتماعية')}
-                  </label>
-                  <select
-                    id="intake-marital"
-                    value={maritalStatus}
-                    onChange={(e) => setMaritalStatus(e.target.value)}
-                    className="typo-control mt-1 h-10 w-full rounded-lg border border-line bg-white px-3 text-ink dark:border-line dark:bg-surface dark:text-ink"
-                  >
-                    <option value="">{tx('Select...', 'اختر...')}</option>
-                    <option value="Single">{tx('Single', 'أعزب / عزباء')}</option>
-                    <option value="Married">{tx('Married', 'متزوج / متزوجة')}</option>
-                    <option value="Other">{tx('Other', 'أخرى')}</option>
-                  </select>
                 </div>
                 <div>
                   <label htmlFor="intake-address" className="typo-label block">
@@ -1660,8 +1638,7 @@ export function PatientRegisterModal({
                     {altPhone ? ` / ${altPhone}` : ''}
                   </p>
                   <p className="typo-helper">
-                    {tx('Occupation:', 'المهنة:')} {occupation.trim() || notDocumentedText} ·{' '}
-                    {tx('Marital:', 'الحالة:')} {maritalStatus || notDocumentedText}
+                    {tx('Occupation:', 'المهنة:')} {occupation.trim() || notDocumentedText}
                   </p>
                   <p className="typo-helper">
                     {tx('Address:', 'العنوان:')} {address.trim() || notDocumentedText}

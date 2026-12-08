@@ -113,6 +113,7 @@ async function createFixture(t: TestContext): Promise<Fixture> {
     sessions: {
       owner: sessions['owner-test'],
       admin: sessions['admin-test'],
+      cashier: sessions['reception-test'],
       receptionist: sessions['reception-test'],
       therapist: sessions['ther-a-test'],
       therapistB: sessions['ther-b-test'],

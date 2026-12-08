@@ -13,7 +13,7 @@ function tempDatabase(seedInitialData = false): { db: ClinicDatabase; dir: strin
   return { db: new ClinicDatabase(path.join(dir, 'test.sqlite'), seedInitialData), dir };
 }
 
-test('Secure cookie attribute is emitted when secure=true and omitted for local HTTP', () => {
+test('HTTPS session cookies emit SameSite=None; Secure; Partitioned and local HTTP emits SameSite=Lax without Secure', () => {
   let header = '';
   const res = {
     setHeader: (name: string, value: string) => {
@@ -25,12 +25,15 @@ test('Secure cookie attribute is emitted when secure=true and omitted for local 
   setSessionCookie(res, 'synthetic-session', true);
   assert.match(header, /Secure/);
   assert.match(header, /HttpOnly/);
-  assert.match(header, /SameSite=Lax/);
+  assert.match(header, /SameSite=None/);
+  assert.match(header, /Partitioned/);
 
   header = '';
   setSessionCookie(res, 'synthetic-session', false);
   assert.doesNotMatch(header, /Secure/);
+  assert.doesNotMatch(header, /Partitioned/);
   assert.match(header, /HttpOnly/);
+  assert.match(header, /SameSite=Lax/);
 });
 
 test('login failures are counted atomically in the shared database and can clear', () => {

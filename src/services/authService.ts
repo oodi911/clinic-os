@@ -1,4 +1,5 @@
 import { AuthSession, UserRole } from '../types/clinic';
+import { apiFetch, clearSessionToken, setSessionToken } from './apiClient';
 
 export interface DemoStaffAccount {
   username: string;
@@ -8,21 +9,25 @@ export interface DemoStaffAccount {
 }
 
 export async function fetchDemoAccounts(): Promise<DemoStaffAccount[]> {
-  const res = await fetch('/api/auth/demo-accounts', {
-    credentials: 'include',
-  });
+  const res = await apiFetch('/api/auth/demo-accounts');
   if (!res.ok) return [];
   const data = (await res.json()) as { accounts?: DemoStaffAccount[] };
   return data.accounts ?? [];
 }
 
 export async function fetchCurrentSession(): Promise<AuthSession | null> {
-  const res = await fetch('/api/auth/session', {
-    credentials: 'include',
-  });
-  if (!res.ok) return null;
+  const res = await apiFetch('/api/auth/session');
+  if (!res.ok) {
+    clearSessionToken();
+    return null;
+  }
   const data = (await res.json()) as { ok?: boolean; session?: AuthSession };
-  return data.ok && data.session ? data.session : null;
+  if (data.ok && data.session) {
+    setSessionToken(data.session.sessionId);
+    return data.session;
+  }
+  clearSessionToken();
+  return null;
 }
 
 export async function loginWithCredentials(params: {
@@ -30,9 +35,8 @@ export async function loginWithCredentials(params: {
   password: string;
   deviceId: string;
 }): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string; errorCode?: string }> {
-  const res = await fetch('/api/auth/login', {
+  const res = await apiFetch('/api/auth/login', {
     method: 'POST',
-    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       'x-device-id': params.deviceId,
@@ -55,6 +59,7 @@ export async function loginWithCredentials(params: {
       errorCode: data.errorCode,
     };
   }
+  setSessionToken(data.session.sessionId);
   return { ok: true, session: data.session };
 }
 
@@ -63,9 +68,8 @@ export async function changePassword(params: {
   newPassword: string;
   deviceId: string;
 }): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string; errorCode?: string }> {
-  const res = await fetch('/api/auth/change-password', {
+  const res = await apiFetch('/api/auth/change-password', {
     method: 'POST',
-    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       'x-device-id': params.deviceId,
@@ -89,19 +93,21 @@ export async function changePassword(params: {
       errorCode: data.errorCode,
     };
   }
+  setSessionToken(data.session.sessionId);
   return { ok: true, session: data.session };
 }
 
 export async function logoutSession(deviceId: string): Promise<void> {
   try {
-    await fetch('/api/auth/logout', {
+    await apiFetch('/api/auth/logout', {
       method: 'POST',
-      credentials: 'include',
       headers: {
         'x-device-id': deviceId,
       },
     });
   } catch {
     // clear client session state even if network is unreachable
+  } finally {
+    clearSessionToken();
   }
 }

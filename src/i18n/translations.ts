@@ -17,6 +17,7 @@ import {
   UserRole,
   VisitType,
 } from '../types/clinic';
+
 import type { PermissionAction, PermissionModule } from '../utils/permissions';
 
 export type AppLocale = 'en' | 'ar';
@@ -27,8 +28,9 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
 > = {
   en: {
     overview: {
-      title: 'Overview',
-      subtitle: 'A role-aware snapshot of today’s clinic operations',
+      title: 'Clinic Operations Overview',
+      subtitle:
+        'Live clinic KPIs, appointment flow, therapist performance, revenue metrics, and pending alerts',
     },
     reception: {
       title: 'Physiotherapy Reception & Queue',
@@ -45,15 +47,15 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       subtitle:
         "Patient directory, today's sessions, 3D body annotation, VAS pain tracking, and clinical documents",
     },
+    'doctor-workspace': {
+      title: 'Clinician Workspace',
+      subtitle:
+        'Assigned patient queue, rapid session documentation, VAS progress tracking, and treatment plans',
+    },
     sessions: {
       title: 'Treatment Sessions Workspace',
       subtitle:
         'Session execution, therapist notes, 3D anatomical annotation, and remaining package sessions',
-    },
-    'doctor-workspace': {
-      title: 'Doctor Workspace',
-      subtitle:
-        'Assigned patients, clinical schedule, EMR-backed documentation, and session completion',
     },
     cashier: {
       title: 'Cashier & Session Settlement',
@@ -70,31 +72,32 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       subtitle:
         'Invoices, patient payments, Cash & InstaPay refunds with receipts, and daily & monthly reports',
     },
+    users: {
+      title: 'Staff, Roles & Permissions',
+      subtitle:
+        'Manage staff accounts, role assignments, delegated permissions, and password resets',
+    },
+    audit: {
+      title: 'Security & Audit Log',
+      subtitle:
+        'Immutable audit trail for authentication, financial transactions, clinical records, and configuration changes',
+    },
     settings: {
       title: 'Clinic OS Settings',
       subtitle:
-        '3D body model configuration, display contrast, operational grid density, offline sync readiness, and language',
+        '3D body model configuration, display contrast, operational grid density, backups, offline sync, and language',
     },
     monitoring: {
       title: 'Technical Monitoring Center',
       subtitle:
-        'Real-time backend SQLite health, IndexedDB & Web Crypto telemetry, sync queue status, and issue management',
-    },
-    users: {
-      title: 'Staff & Role Administration',
-      subtitle:
-        'Owner-controlled staff accounts and role assignments with protected ownership and audited changes',
-    },
-    audit: {
-      title: 'Audit Log',
-      subtitle:
-        'Persisted record of sensitive clinical, financial, and administrative actions across the clinic',
+        'Real-time backend SQLite health, backup status, IndexedDB & Web Crypto telemetry, sync queue, and issues',
     },
   },
   ar: {
     overview: {
-      title: 'نظرة عامة',
-      subtitle: 'لمحة مخصصة حسب الدور عن عمليات العيادة اليومية',
+      title: 'نظرة عامة على عمليات العيادة',
+      subtitle:
+        'مؤشرات الأداء الحية، تدفق المواعيد، أداء الأخصائيين، ملخص الإيرادات، والتنبيهات الفورية',
     },
     reception: {
       title: 'استقبال العلاج الطبيعي وقائمة الانتظار',
@@ -111,15 +114,15 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       subtitle:
         'دليل المرضى، جلسات اليوم، التوثيق التشريحي ثلاثي الأبعاد، مؤشر الألم (VAS)، والمستندات الطبية',
     },
+    'doctor-workspace': {
+      title: 'مساحة عمل الطبيب والأخصائي',
+      subtitle:
+        'قائمة المرضى المسندين، التوثيق السريع للجلسات، متابعة مقياس الألم (VAS)، والخطط العلاجية',
+    },
     sessions: {
       title: 'مساحة عمل جلسات العلاج',
       subtitle:
         'تنفيذ الجلسات، ملاحظات الأخصائي، التحديد ثلاثي الأبعاد لمناطق الألم، والجلسات المتبقية في الباقة',
-    },
-    'doctor-workspace': {
-      title: 'مساحة عمل الطبيب',
-      subtitle:
-        'المرضى المسندون، الجدول السريري، التوثيق المرتبط بالسجل الطبي، وإتمام الجلسات',
     },
     cashier: {
       title: 'الكاشير وتحصيل الجلسات',
@@ -136,25 +139,25 @@ export const SCREEN_TITLES_BY_LOCALE: Record<
       subtitle:
         'الفواتير، مدفوعات المرضى، الاستردادات النقدية وعبر InstaPay مع الإيصالات، والتقارير اليومية والشهرية',
     },
+    users: {
+      title: 'الموظفون والأدوار والصلاحيات',
+      subtitle:
+        'إدارة حسابات الموظفين، تعيين الأدوار، تفويض الصلاحيات، وإعادة تعيين كلمات المرور',
+    },
+    audit: {
+      title: 'سجل الأمان والتدقيق',
+      subtitle:
+        'سجل تدقيق محفوظ لعمليات تسجيل الدخول والمدفوعات والسجلات الطبية وتغييرات الإعدادات',
+    },
     settings: {
       title: 'إعدادات Clinic OS',
       subtitle:
-        'اختيار نموذج الجسم ثلاثي الأبعاد، تباين العرض، كثافة الجداول، المزامنة دون إنترنت، ولغة الواجهة',
+        'اختيار نموذج الجسم ثلاثي الأبعاد، تباين العرض، كثافة الجداول، النسخ الاحتياطي، المزامنة، ولغة الواجهة',
     },
     monitoring: {
       title: 'مركز المراقبة التقنية للنظام',
       subtitle:
-        'حالة الخادم وقاعدة SQLite، قياسات IndexedDB والتشفير، حالة المزامنة، وإدارة الأعطال التقنية',
-    },
-    users: {
-      title: 'إدارة الموظفين والصلاحيات',
-      subtitle:
-        'حسابات الموظفين وتعيين الأدوار تحت إشراف المالك مع حماية ملكية العيادة وتسجيل كل تغيير',
-    },
-    audit: {
-      title: 'سجل التدقيق',
-      subtitle:
-        'سجل محفوظ لجميع العمليات الحساسة السريرية والمالية والإدارية في العيادة',
+        'حالة الخادم وقاعدة SQLite، حالة النسخ الاحتياطي، قياسات IndexedDB والتشفير، المزامنة، وإدارة الأعطال',
     },
   },
 };
@@ -201,7 +204,7 @@ export function translateAppointmentStatus(
       waiting: 'Waiting Queue',
       'checked-in': 'Checked-in',
       'in-session': 'In Session',
-      scheduled: 'Scheduled — Awaiting Confirmation',
+      scheduled: 'Scheduled',
       confirmed: 'Confirmed',
       late: 'Running Late — Coming',
       completed: 'Completed',
@@ -213,9 +216,9 @@ export function translateAppointmentStatus(
     waiting: 'قائمة الانتظار',
     'checked-in': 'تم تسجيل الحضور',
     'in-session': 'في الجلسة',
-    scheduled: 'مجدول — بانتظار التأكيد',
+    scheduled: 'مجدول',
     confirmed: 'مؤكد',
-    late: 'متأخر — قادم',
+    late: 'متأخر',
     completed: 'مكتمل',
     cancelled: 'ملغي',
   };
@@ -277,173 +280,41 @@ export function translateUserRole(role: UserRole, locale: AppLocale): string {
   if (locale === 'en') {
     const map: Record<UserRole, string> = {
       owner: 'Super Admin / Owner',
-      admin: 'Admin',
+      admin: 'Clinic Operations Admin',
+      cashier: 'Cashier',
       receptionist: 'Receptionist',
       therapist: 'Therapist',
-      hr: 'HR Specialist',
+      hr: 'Human Resources (HR)',
       it_support: 'IT Support',
       doctor: 'Doctor',
       doctor_assistant: 'Doctor Assistant',
       accountant: 'Accountant',
     };
-    return map[role];
+    return map[role] ?? role;
   }
   const map: Record<UserRole, string> = {
     owner: 'المدير الأعلى / المالك',
-    admin: 'مدير',
+    admin: 'مدير تشغيل العيادة',
+    cashier: 'أمين الصندوق',
     receptionist: 'موظف الاستقبال',
     therapist: 'أخصائي العلاج الطبيعي',
-    hr: 'أخصائي الموارد البشرية',
-    it_support: 'دعم تقني',
+    hr: 'الموارد البشرية',
+    it_support: 'الدعم التقني',
     doctor: 'طبيب',
-    doctor_assistant: 'مساعد الطبيب',
+    doctor_assistant: 'مساعد طبيب',
     accountant: 'محاسب',
   };
-  return map[role];
-}
-
-const PERMISSION_MODULE_LABELS: Record<PermissionModule, { en: string; ar: string }> = {
-  dashboard: { en: 'Dashboard', ar: 'لوحة المعلومات' },
-  reception: { en: 'Reception', ar: 'الاستقبال' },
-  appointments: { en: 'Appointments', ar: 'المواعيد' },
-  patients: { en: 'Patients', ar: 'المرضى' },
-  emr: { en: 'Medical Records', ar: 'الملفات الطبية' },
-  doctorWorkspace: { en: 'Doctor Workspace', ar: 'مساحة الطبيب' },
-  sessions: { en: 'Treatment Sessions', ar: 'جلسات العلاج' },
-  documentation: { en: 'Documentation', ar: 'التوثيق' },
-  cashier: { en: 'Cashier', ar: 'الكاشير' },
-  custody: { en: 'Cash Custody', ar: 'الخزينة' },
-  invoices: { en: 'Invoices', ar: 'الفواتير' },
-  financialReports: { en: 'Financial Reports', ar: 'التقارير المالية' },
-  staff: { en: 'Staff Directory', ar: 'دليل الموظفين' },
-  rolesPermissions: { en: 'Roles & Permissions', ar: 'الأدوار والصلاحيات' },
-  hr: { en: 'HR', ar: 'الموارد البشرية' },
-  technicalSupport: { en: 'Technical Support', ar: 'الدعم التقني' },
-  settings: { en: 'Settings', ar: 'الإعدادات' },
-  auditLogs: { en: 'Audit Log', ar: 'سجل التدقيق' },
-  monitoring: { en: 'Monitoring', ar: 'المراقبة' },
-};
-
-const PERMISSION_ACTION_LABELS: Record<PermissionAction, { en: string; ar: string }> = {
-  view: { en: 'View', ar: 'عرض' },
-  create: { en: 'Create', ar: 'إنشاء' },
-  edit: { en: 'Edit', ar: 'تعديل' },
-  delete: { en: 'Delete', ar: 'حذف' },
-  approve: { en: 'Approve', ar: 'اعتماد' },
-  export: { en: 'Export', ar: 'تصدير' },
-  manage: { en: 'Manage', ar: 'إدارة' },
-};
-
-export function translatePermissionModule(module: PermissionModule, locale: AppLocale): string {
-  const label = PERMISSION_MODULE_LABELS[module];
-  return locale === 'ar' ? label.ar : label.en;
-}
-
-export function translatePermissionAction(action: PermissionAction, locale: AppLocale): string {
-  const label = PERMISSION_ACTION_LABELS[action];
-  return locale === 'ar' ? label.ar : label.en;
-}
-
-/**
- * User-facing messages for staff management. Internal error codes are never
- * returned to the UI; unknown codes resolve to a safe generic message.
- */
-export function translateStaffManagementError(code: string, locale: AppLocale): string {
-  const messages: Record<string, { en: string; ar: string }> = {
-    ERR_INVALID_USERNAME: {
-      en: 'Username must be 3–32 characters and use only lowercase letters, numbers, dots, underscores or hyphens.',
-      ar: 'اسم المستخدم يجب أن يكون من ٣ إلى ٣٢ حرفاً، ويحتوي فقط على حروف لاتينية صغيرة وأرقام ونقاط وشرطات سفلية أو شرطات.',
-    },
-    ERR_USERNAME_TAKEN: {
-      en: 'This username is already in use. Choose a different one.',
-      ar: 'اسم المستخدم مستخدم بالفعل. اختر اسماً مختلفاً.',
-    },
-    ERR_INVALID_DISPLAY_NAME: {
-      en: 'Display name is required.',
-      ar: 'الاسم المعروض مطلوب.',
-    },
-    ERR_WEAK_PASSWORD: {
-      en: 'Temporary password must be at least 8 characters.',
-      ar: 'يجب أن تتكون كلمة المرور المؤقتة من ٨ أحرف على الأقل.',
-    },
-    ERR_THERAPIST_REQUIRED: {
-      en: 'A valid Therapist ID is required for this role.',
-      ar: 'رقم أخصائي صالح مطلوب لهذا الدور.',
-    },
-    ERR_THERAPIST_NOT_FOUND: {
-      en: 'The entered Therapist ID does not match an existing therapist profile.',
-      ar: 'رقم الأخصائي المُدخل لا يطابق أي ملف أخصائي موجود.',
-    },
-    ERR_FORBIDDEN_ROLE: {
-      en: 'You are not authorized to manage staff accounts.',
-      ar: 'لا تملك صلاحية إدارة حسابات الموظفين.',
-    },
-    ERR_INVALID_ROLE: {
-      en: 'The selected role is not available for assignment.',
-      ar: 'الدور المحدد غير متاح للإسناد.',
-    },
-    ERR_OWNER_ROLE_ASSIGNMENT_FORBIDDEN: {
-      en: 'The Owner role cannot be assigned to another account.',
-      ar: 'لا يمكن إسناد دور المالك إلى حساب آخر.',
-    },
-    ERR_SELF_ROLE_CHANGE: {
-      en: 'You cannot change your own role.',
-      ar: 'لا يمكنك تغيير دورك الخاص.',
-    },
-    ERR_OWNER_PROTECTED: {
-      en: 'The existing Owner account is protected.',
-      ar: 'حساب المالك الحالي محمي ولا يمكن تعديله.',
-    },
-    ERR_USER_NOT_FOUND: {
-      en: 'The staff account could not be found.',
-      ar: 'تعذر العثور على حساب الموظف.',
-    },
-    ERR_USER_CREATE_FAILED: {
-      en: 'The staff account could not be created. Please review the entered details.',
-      ar: 'تعذر إنشاء حساب الموظف. يرجى مراجعة البيانات المُدخلة.',
-    },
-    ERR_ROLE_CHANGE_FAILED: {
-      en: 'The role could not be changed. Please review the selected role.',
-      ar: 'تعذر تغيير الدور. يرجى مراجعة الدور المحدد.',
-    },
-    ERR_PERMISSION_DENIED: {
-      en: 'You are not authorized to grant or change these permissions.',
-      ar: 'لا تملك صلاحية منح هذه الصلاحيات أو تغييرها.',
-    },
-    ERR_INVALID_CURRENT_PASSWORD: {
-      en: 'The current password is incorrect.',
-      ar: 'كلمة المرور الحالية غير صحيحة.',
-    },
-    ERR_PASSWORD_REUSE: {
-      en: 'The new password must be different from the current one.',
-      ar: 'يجب أن تختلف كلمة المرور الجديدة عن الحالية.',
-    },
-    ERR_PASSWORD_CHANGE_REQUIRED: {
-      en: 'You must change your temporary password before continuing.',
-      ar: 'يجب تغيير كلمة المرور المؤقتة قبل المتابعة.',
-    },
-    ERR_SELF_PASSWORD_RESET: {
-      en: 'You cannot reset your own password from staff management.',
-      ar: 'لا يمكنك إعادة تعيين كلمة المرور الخاصة بك من إدارة الموظفين.',
-    },
-  };
-  const message = messages[code];
-  if (message) return locale === 'ar' ? message.ar : message.en;
-  return locale === 'ar'
-    ? 'تعذر إكمال العملية. يرجى مراجعة البيانات والمحاولة مرة أخرى.'
-    : 'The operation could not be completed. Please review the details and try again.';
+  return map[role] ?? role;
 }
 
 export function translatePaymentMethod(
   method: PaymentMethod | string,
   locale: AppLocale
 ): string {
-  if (locale === 'en') {
-    return method === 'Card' ? 'Card / POS' : method;
-  }
+  if (locale === 'en') return method;
   const map: Record<string, string> = {
     Cash: 'نقدي',
-    Card: 'بطاقة بنكية',
+    Card: 'بطاقة',
     'Bank Transfer': 'تحويل بنكي',
     Insurance: 'تأمين طبي',
     InstaPay: 'إنستاباي',
@@ -615,14 +486,16 @@ export function translateSyncOpStatus(
   status: SyncOperationStatus,
   locale: AppLocale
 ): string {
-  if (locale === 'en') return status;
+  if (locale === 'en') {
+    return status === 'blocked' ? 'Blocked' : status;
+  }
   const map: Record<SyncOperationStatus, string> = {
     pending: 'قيد الانتظار',
     syncing: 'جارٍ المزامنة',
     synced: 'تمت المزامنة',
     conflict: 'تعارض',
+    blocked: 'موقوف',
     error: 'خطأ',
-    blocked: 'محظور',
   };
   return map[status];
 }
@@ -648,6 +521,7 @@ export function translateSyncEntityAction(
     cash_handover: 'تسليم نقدي',
     collection_request: 'طلب تحصيل',
     clinic_settings: 'إعدادات العيادة',
+    user: 'حساب موظف',
   };
   const ops: Record<SyncOperationType, string> = {
     create: 'إنشاء',
@@ -655,4 +529,144 @@ export function translateSyncEntityAction(
     status_change: 'تغيير حالة',
   };
   return `${entities[entityType]} · ${ops[operationType]}`;
+}
+
+export function translatePermissionAction(
+  action: PermissionAction,
+  locale: AppLocale
+): string {
+  if (locale === 'en') {
+    const map: Record<PermissionAction, string> = {
+      view: 'View',
+      create: 'Create',
+      edit: 'Edit',
+      delete: 'Delete',
+      approve: 'Approve',
+      export: 'Export',
+      manage: 'Manage',
+    };
+    return map[action];
+  }
+  const map: Record<PermissionAction, string> = {
+    view: 'عرض',
+    create: 'إنشاء',
+    edit: 'تعديل',
+    delete: 'حذف',
+    approve: 'اعتماد',
+    export: 'تصدير',
+    manage: 'إدارة',
+  };
+  return map[action];
+}
+
+export function translatePermissionModule(
+  module: PermissionModule,
+  locale: AppLocale
+): string {
+  if (locale === 'en') {
+    const map: Record<PermissionModule, string> = {
+      dashboard: 'Dashboard',
+      reception: 'Reception',
+      appointments: 'Appointments',
+      patients: 'Patients',
+      emr: 'EMR',
+      doctorWorkspace: 'Doctor Workspace',
+      sessions: 'Treatment Sessions',
+      documentation: 'Clinical Documentation',
+      cashier: 'Cashier',
+      custody: 'Cash Custody',
+      invoices: 'Invoices',
+      financialReports: 'Financial Reports',
+      staff: 'Staff Directory',
+      rolesPermissions: 'Roles & Permissions',
+      hr: 'Human Resources',
+      technicalSupport: 'Technical Support',
+      settings: 'Settings',
+      auditLogs: 'Audit Logs',
+      monitoring: 'Monitoring',
+    };
+    return map[module];
+  }
+  const map: Record<PermissionModule, string> = {
+    dashboard: 'لوحة التحكم',
+    reception: 'الاستقبال',
+    appointments: 'المواعيد',
+    patients: 'المرضى',
+    emr: 'السجل الطبي',
+    doctorWorkspace: 'مساحة الطبيب',
+    sessions: 'جلسات العلاج',
+    documentation: 'التوثيق السريري',
+    cashier: 'الكاشير',
+    custody: 'العهدة النقدية',
+    invoices: 'الفواتير',
+    financialReports: 'التقارير المالية',
+    staff: 'الموظفون',
+    rolesPermissions: 'الأدوار والصلاحيات',
+    hr: 'الموارد البشرية',
+    technicalSupport: 'الدعم التقني',
+    settings: 'الإعدادات',
+    auditLogs: 'سجل التدقيق',
+    monitoring: 'المراقبة التقنية',
+  };
+  return map[module];
+}
+
+export function translateStaffManagementError(
+  codeOrMessage: string,
+  locale: AppLocale
+): string {
+  const enMap: Record<string, string> = {
+    ERR_WEAK_PASSWORD: 'Password must be at least 8 non-space characters.',
+    ERR_INVALID_CURRENT_PASSWORD: 'The current password is incorrect.',
+    ERR_PASSWORD_CHANGE_REQUIRED: 'You must change your temporary password before continuing.',
+    ERR_USERNAME_TAKEN: 'This username is already taken.',
+    ERR_DUPLICATE_USERNAME: 'This username is already taken.',
+    ERR_INVALID_USERNAME: 'Username must be 3–32 characters using letters, numbers, dots, underscores, or hyphens.',
+    ERR_INVALID_DISPLAY_NAME: 'Enter a valid full name (at least 2 characters).',
+    ERR_INVALID_TITLE: 'Enter a valid job title (at least 2 characters).',
+    ERR_INVALID_ROLE: 'The selected role is not valid.',
+    ERR_THERAPIST_REQUIRED: 'Select a therapist profile when creating a Therapist account.',
+    ERR_THERAPIST_NOT_FOUND: 'The selected therapist profile does not exist.',
+    ERR_FORBIDDEN_ROLE: 'You do not have permission to perform this staff management action.',
+    ERR_FORBIDDEN_OWNER_ONLY: 'Only the Clinic Owner can perform this action.',
+    ERR_SELF_ROLE_CHANGE: 'You cannot change your own role.',
+    ERR_OWNER_PROTECTED: 'The Owner account is protected and cannot be modified here.',
+    ERR_OWNER_ROLE_ASSIGNMENT_FORBIDDEN: 'The Owner role cannot be assigned through this endpoint.',
+    ERR_LAST_ACTIVE_OWNER: 'At least one active Owner account must remain enabled.',
+    ERR_CANNOT_DEACTIVATE_SELF: 'You cannot deactivate your own account.',
+    ERR_PERMISSION_DENIED: 'You do not have sufficient authority to grant those permissions.',
+    ERR_USER_NOT_FOUND: 'Staff account not found.',
+  };
+
+  const arMap: Record<string, string> = {
+    ERR_WEAK_PASSWORD: 'يجب أن تتكون كلمة المرور من ٨ أحرف غير فارغة على الأقل.',
+    ERR_INVALID_CURRENT_PASSWORD: 'كلمة المرور الحالية غير صحيحة.',
+    ERR_PASSWORD_CHANGE_REQUIRED: 'يجب تغيير كلمة المرور المؤقتة قبل المتابعة.',
+    ERR_USERNAME_TAKEN: 'اسم المستخدم مستخدم بالفعل.',
+    ERR_DUPLICATE_USERNAME: 'اسم المستخدم مستخدم بالفعل.',
+    ERR_INVALID_USERNAME: 'يجب أن يكون اسم المستخدم بين 3 و 32 حرفاً (أحرف أو أرقام أو . _ -).',
+    ERR_INVALID_DISPLAY_NAME: 'أدخل الاسم الكامل بشكل صحيح (حرفان على الأقل).',
+    ERR_INVALID_TITLE: 'أدخل المسمى الوظيفي بشكل صحيح (حرفان على الأقل).',
+    ERR_INVALID_ROLE: 'الدور الوظيفي المختار غير صالح.',
+    ERR_THERAPIST_REQUIRED: 'يجب ربط حساب الأخصائي بملف أخصائي علاج طبيعي.',
+    ERR_THERAPIST_NOT_FOUND: 'ملف الأخصائي المحدد غير موجود.',
+    ERR_FORBIDDEN_ROLE: 'ليست لديك صلاحية تنفيذ هذا الإجراء على حسابات الموظفين.',
+    ERR_FORBIDDEN_OWNER_ONLY: 'هذا الإجراء متاح لمالك العيادة فقط.',
+    ERR_SELF_ROLE_CHANGE: 'لا يمكنك تغيير دورك الوظيفي بنفسك.',
+    ERR_OWNER_PROTECTED: 'حساب المالك محمي ولا يمكن تعديله من هنا.',
+    ERR_OWNER_ROLE_ASSIGNMENT_FORBIDDEN: 'لا يمكن تعيين دور المالك عبر هذه الواجهة.',
+    ERR_LAST_ACTIVE_OWNER: 'يجب الإبقاء على حساب مالك نشط واحد على الأقل.',
+    ERR_CANNOT_DEACTIVATE_SELF: 'لا يمكنك تعطيل حسابك الشخصي.',
+    ERR_PERMISSION_DENIED: 'ليست لديك صلاحية كافية لمنح هذه الصلاحيات.',
+    ERR_USER_NOT_FOUND: 'تعذر العثور على حساب الموظف.',
+  };
+
+  const mapped = locale === 'ar' ? arMap[codeOrMessage] : enMap[codeOrMessage];
+  if (mapped) return mapped;
+  if (codeOrMessage.startsWith('ERR_')) {
+    return locale === 'ar'
+      ? 'تعذر إتمام العملية. يرجى المحاولة مرة أخرى.'
+      : 'The operation could not be completed. Please try again.';
+  }
+  return codeOrMessage;
 }

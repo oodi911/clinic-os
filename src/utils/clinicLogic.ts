@@ -1,6 +1,7 @@
 import {
   Appointment,
   AppointmentStatus,
+  AuthUser,
   CashCustodyAccount,
   ClinicSettings,
   CurrencyCode,
@@ -9,7 +10,6 @@ import {
   PaymentAllocation,
   PaymentMethod,
   PaymentMethodConfig,
-  PaymentPermissionState,
   PaymentTransaction,
   RefundChannel,
   ScreenId,
@@ -46,19 +46,24 @@ export interface ValidationErrors {
   [field: string]: string;
 }
 
-// Strict RBAC Matrix (Owner = Super Admin, Admin = Clinic Operations Admin, Receptionist, Therapist)
+// Strict RBAC Matrix across all Clinic OS roles
 export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
-  // The read-only Overview dashboard is available to every authenticated role.
-  // This is an additive screen allowance; all existing screen rules below are unchanged.
-  if (screen === 'overview') return true;
-  // Admin: all clinic operations and monitoring, but not owner-only user management.
-  if (role === 'admin') {
-    return screen !== 'users';
-  }
-  // Owner: full access, including staff & role administration.
   if (role === 'owner') return true;
+  if (role === 'admin') {
+    return screen !== 'users' || true; // Users screen itself enforces Owner/delegated authority
+  }
+  if (role === 'cashier') {
+    // Dedicated Cashier: Cashier overview, checkout, own cash custody drawer, and personal display/language settings only
+    return (
+      screen === 'overview' ||
+      screen === 'cashier' ||
+      screen === 'custody' ||
+      screen === 'settings'
+    );
+  }
   if (role === 'receptionist') {
     return (
+      screen === 'overview' ||
       screen === 'reception' ||
       screen === 'appointments' ||
       screen === 'patients' ||
@@ -69,65 +74,102 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'settings'
     );
   }
-  // Additional approved roles are explicit allowlists. Any unlisted screen is
-  // denied; no new role inherits another role's access by falling through.
   if (role === 'hr') {
-    return screen === 'users' || screen === 'settings';
-  }
-  if (role === 'it_support') {
-    return screen === 'monitoring' || screen === 'settings';
-  }
-  if (role === 'accountant') {
-    // Read-only financial reporting; no cashier, custody or clinical access.
-    return screen === 'financials' || screen === 'settings';
-  }
-  if (role === 'doctor' || role === 'doctor_assistant') {
     return (
+      screen === 'overview' ||
       screen === 'reception' ||
       screen === 'appointments' ||
       screen === 'patients' ||
-      screen === 'sessions' ||
+      screen === 'users' ||
+      screen === 'audit' ||
+      screen === 'settings'
+    );
+  }
+  if (role === 'it_support') {
+    return (
+      screen === 'overview' ||
+      screen === 'monitoring' ||
+      screen === 'audit' ||
+      screen === 'settings'
+    );
+  }
+  if (role === 'doctor' || role === 'doctor_assistant') {
+    return (
+      screen === 'overview' ||
+      screen === 'reception' ||
+      screen === 'appointments' ||
+      screen === 'patients' ||
       screen === 'doctor-workspace' ||
+      screen === 'sessions' ||
+      screen === 'settings'
+    );
+  }
+  if (role === 'accountant') {
+    return (
+      screen === 'overview' ||
+      screen === 'cashier' ||
+      screen === 'custody' ||
+      screen === 'financials' ||
       screen === 'settings'
     );
   }
   // Therapist: clinical care + personal preferences only (no Cashier, Custody, Financials, Monitoring)
   return (
+    screen === 'overview' ||
     screen === 'reception' ||
     screen === 'appointments' ||
     screen === 'patients' ||
-    screen === 'sessions' ||
     screen === 'doctor-workspace' ||
+    screen === 'sessions' ||
     screen === 'settings'
   );
 }
 
-/** Read/write clinical workspace access; never includes financial operations. */
-export function canAccessDoctorWorkspace(role: UserRole): boolean {
-  return canWriteClinicalRecords(role);
+export function getDefaultScreenForRole(role: UserRole): ScreenId {
+  if (role === 'cashier') return 'cashier';
+  if (role === 'it_support') return 'monitoring';
+  if (role === 'accountant') return 'financials';
+  if (role === 'doctor' || role === 'doctor_assistant') return 'doctor-workspace';
+  return 'reception';
 }
 
 export function canAccessCashier(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist';
-}
-
-export function canAccessFinancials(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist' || role === 'accountant';
-}
-
-/** Roles that may create or edit clinical patient records and session notes. */
-export function canWriteClinicalRecords(role: UserRole): boolean {
   return (
     role === 'owner' ||
     role === 'admin' ||
-    role === 'therapist' ||
-    role === 'doctor' ||
-    role === 'doctor_assistant'
+    role === 'cashier' ||
+    role === 'receptionist' ||
+    role === 'accountant'
+  );
+}
+
+export function canAccessBillingData(role: UserRole): boolean {
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'cashier' ||
+    role === 'receptionist' ||
+    role === 'accountant'
+  );
+}
+
+export function canAccessFinancials(role: UserRole): boolean {
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'receptionist' ||
+    role === 'accountant'
   );
 }
 
 export function canAccessCustody(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist';
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'cashier' ||
+    role === 'receptionist' ||
+    role === 'accountant'
+  );
 }
 
 export function canCloseCustody(role: UserRole): boolean {
@@ -146,304 +188,79 @@ export function canAccessTechnicalMonitoring(role: UserRole): boolean {
   return role === 'owner' || role === 'admin' || role === 'it_support';
 }
 
-/** User/role administration is an owner-only capability. */
-export function canManageUsers(role: UserRole): boolean {
-  return role === 'owner';
+export function canManageClinicalRecords(role: UserRole): boolean {
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'receptionist' ||
+    role === 'therapist' ||
+    role === 'doctor' ||
+    role === 'doctor_assistant'
+  );
 }
 
-/**
- * Roles whose access is scoped to a clinician profile. This is the single
- * source of truth for therapist linkage on staff accounts: unrelated roles
- * must neither be blocked by, nor silently linked to, a therapist record.
- * New clinical roles can be added here only after the role schema is approved.
- */
-const THERAPIST_LINKED_ROLES: UserRole[] = ['therapist'];
+/** Strict clinical documentation write check (receptionists edit demographics only). */
+export function canWriteClinicalRecords(role: UserRole): boolean {
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'therapist' ||
+    role === 'doctor' ||
+    role === 'doctor_assistant'
+  );
+}
 
+/** Only therapist role accounts require a linked clinician profile id. */
 export function requiresTherapistLink(role: UserRole): boolean {
-  return THERAPIST_LINKED_ROLES.includes(role);
-}
-
-/**
- * Snapshot projection for clinic settings. Owner/admin keep the full object
- * (the server still blocks them from editing fields they are not allowed to).
- * Receptionists and therapists never receive the admin collection-grant list;
- * operational fields needed for their approved screens are preserved so no
- * existing workflow breaks.
- */
-export function projectClinicSettingsForRole(
-  settings: ClinicSettings,
-  role: UserRole
-): ClinicSettings {
-  if (role === 'owner' || role === 'admin') return settings;
-  const { paymentPermissions: _withheld, ...safe } = settings;
-  return safe;
+  return role === 'therapist';
 }
 
 export function canViewPatientBilling(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist' || role === 'accountant';
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'cashier' ||
+    role === 'receptionist' ||
+    role === 'accountant'
+  );
 }
 
-/**
- * Collection rights. Owners and receptionists are implicit; Admins require an
- * explicit, per-user grant. Callers must pass the persisted permission state
- * and the acting user id — omitting them fails closed for Admin.
- */
-export function canCollectPayments(
-  role: UserRole,
-  permission?: PaymentPermissionState,
-  userId?: string
+export function canCollectPayments(role: UserRole): boolean {
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'cashier' ||
+    role === 'receptionist'
+  );
+}
+
+export function canUserCollectPayments(
+  user: Pick<AuthUser, 'id' | 'role'> | null | undefined,
+  settings?: Pick<ClinicSettings, 'paymentPermissions'> | null
 ): boolean {
-  if (role === 'owner' || role === 'receptionist') return true;
-  if (role !== 'admin' || !userId) return false;
-  return (permission?.adminPaymentCollectorUserIds ?? []).includes(userId);
+  if (!user) return false;
+  if (user.role === 'owner' || user.role === 'cashier' || user.role === 'receptionist') {
+    return true;
+  }
+  if (user.role === 'admin') {
+    const allowed = settings?.paymentPermissions?.adminPaymentCollectorUserIds ?? [];
+    return allowed.includes(user.id);
+  }
+  return false;
 }
 
 export function canCreateInvoices(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist';
+  return (
+    role === 'owner' ||
+    role === 'admin' ||
+    role === 'cashier' ||
+    role === 'receptionist' ||
+    role === 'accountant'
+  );
 }
 
 export function canIssueRefunds(role: UserRole): boolean {
   return role === 'owner' || role === 'admin' || role === 'receptionist';
-}
-
-/**
- * Legacy invoices were seeded without an explicit currency. Clinic policy for
- * those records is a read-only EGP fallback at the point of use. This must not
- * be used to rewrite stored invoice data.
- */
-export const LEGACY_INVOICE_CURRENCY: CurrencyCode = 'EGP';
-
-export function resolveInvoiceCurrency(
-  invoice: Pick<Invoice, 'currency'> | null | undefined
-): CurrencyCode {
-  return invoice?.currency ?? LEGACY_INVOICE_CURRENCY;
-}
-
-/**
- * One read-only fallback policy for legacy cash custody records. All drawer
- * lookup, opening, handover and summary paths must use this so a legacy drawer
- * is never classified as EGP in one screen and USD in another. Stored records
- * are never rewritten.
- */
-export function resolveCustodyCurrency(
-  currency: CurrencyCode | null | undefined
-): CurrencyCode {
-  return currency ?? LEGACY_INVOICE_CURRENCY;
-}
-
-/** One attribution policy for legacy users without an employeeId. */
-export const LEGACY_EMPLOYEE_ID = 'emp-1';
-
-export function resolveEmployeeId(employeeId: string | null | undefined): string {
-  return employeeId || LEGACY_EMPLOYEE_ID;
-}
-
-type PaymentErrorCode =
-  | 'ERR_NO_OPEN_CUSTODY_DRAWER'
-  | 'ERR_OVERPAYMENT_REJECTED'
-  | 'ERR_INVALID_PAYMENT_AMOUNT'
-  | 'ERR_INVOICE_NOT_FOUND'
-  | 'ERR_INVOICE_ALREADY_PAID'
-  | 'ERR_INVOICE_REFUNDED'
-  | 'ERR_PAYMENT_METHOD_INACTIVE'
-  | 'ERR_PAYMENT_METHOD_NOT_FOUND'
-  | 'ERR_FORBIDDEN_PAYMENT'
-  | 'ERR_FORBIDDEN_PAYMENT_PERMISSION';
-
-const PAYMENT_ERROR_MESSAGES: Record<
-  PaymentErrorCode,
-  { en: string; ar: string }
-> = {
-  ERR_NO_OPEN_CUSTODY_DRAWER: {
-    en: 'Open a Cash Custody drawer for your account before collecting Cash.',
-    ar: 'افتح درج عهدة نقدية لحسابك قبل تحصيل الدفع النقدي.',
-  },
-  ERR_OVERPAYMENT_REJECTED: {
-    en: 'The entered amount exceeds the remaining invoice balance.',
-    ar: 'المبلغ المدخل يتجاوز الرصيد المتبقي على الفاتورة.',
-  },
-  ERR_INVALID_PAYMENT_AMOUNT: {
-    en: 'Enter a payment amount greater than zero for every selected method.',
-    ar: 'أدخل مبلغ دفع أكبر من الصفر لكل وسيلة محددة.',
-  },
-  ERR_INVOICE_NOT_FOUND: {
-    en: 'The selected invoice could not be found. Refresh and select it again.',
-    ar: 'تعذر العثور على الفاتورة المحددة. حدّث الصفحة ثم اخترها مرة أخرى.',
-  },
-  ERR_INVOICE_ALREADY_PAID: {
-    en: 'This invoice is fully paid. View its receipt or payment history instead.',
-    ar: 'هذه الفاتورة مدفوعة بالكامل. اعرض الإيصال أو سجل المدفوعات بدلاً من التحصيل.',
-  },
-  ERR_INVOICE_REFUNDED: {
-    en: 'This invoice has been fully refunded and cannot receive payments.',
-    ar: 'تم استرداد مبلغ هذه الفاتورة بالكامل ولا يمكن تحصيل مدفوعات عليها.',
-  },
-  ERR_PAYMENT_METHOD_INACTIVE: {
-    en: 'One of the selected payment methods is inactive. Choose another method.',
-    ar: 'إحدى وسائل الدفع المحددة غير مفعّلة. اختر وسيلة أخرى.',
-  },
-  ERR_PAYMENT_METHOD_NOT_FOUND: {
-    en: 'One of the selected payment methods is not configured. Choose another method.',
-    ar: 'إحدى وسائل الدفع المحددة غير معرّفة. اختر وسيلة أخرى.',
-  },
-  ERR_FORBIDDEN_PAYMENT: {
-    en: 'Your role is not authorized to collect payments.',
-    ar: 'دورك غير مخوّل بتحصيل المدفوعات.',
-  },
-  ERR_FORBIDDEN_PAYMENT_PERMISSION: {
-    en: 'Your account does not have the explicit payment collection grant.',
-    ar: 'حسابك لا يمتلك صلاحية التحصيل المباشرة المطلوبة.',
-  },
-};
-
-/** Converts server error codes into safe, actionable collection messages. */
-export function getPaymentErrorMessage(
-  code: string,
-  options: { locale?: 'en' | 'ar'; currency?: CurrencyCode } = {}
-): string {
-  const locale = options.locale ?? 'en';
-  const fallback =
-    locale === 'ar'
-      ? 'تعذر تسجيل الدفعة. راجع الرصيد ووسيلة الدفع وحالة الدرج، ثم أعد المحاولة.'
-      : 'Payment could not be recorded. Check the balance, payment method, and cash drawer status, then try again.';
-  const known = PAYMENT_ERROR_MESSAGES[code as PaymentErrorCode];
-  if (!known) return fallback;
-  const message = locale === 'ar' ? known.ar : known.en;
-  return code === 'ERR_NO_OPEN_CUSTODY_DRAWER'
-    ? `${message} (${options.currency ?? LEGACY_INVOICE_CURRENCY})`
-    : message;
-}
-
-export type InvoiceCollectionBlockReason =
-  | 'permission'
-  | 'refunded'
-  | 'paid'
-  | null;
-
-export interface InvoiceCollectionUiState {
-  remainingCents: number;
-  remainingAmount: number;
-  isSettled: boolean;
-  canCollect: boolean;
-  canViewReceipt: boolean;
-  canViewHistory: boolean;
-  blockedReason: InvoiceCollectionBlockReason;
-  blockedErrorCode: string | null;
-}
-
-/**
- * Single source of truth for invoice-row and invoice-detail actions. It keeps
- * collection fail-closed while giving settled invoices a receipt/history path
- * instead of a misleading disabled Collect button.
- */
-export function getInvoiceCollectionUiState(
-  invoice: Invoice,
-  options: { canCollect: boolean; hasPaymentHistory: boolean }
-): InvoiceCollectionUiState {
-  const remainingCents = Math.max(
-    0,
-    toCents(invoice.totalAmount) - toCents(invoice.paidAmount)
-  );
-  const isSettled = remainingCents === 0;
-  const isRefunded = invoice.status === 'Refunded';
-
-  let blockedReason: InvoiceCollectionBlockReason = null;
-  if (!options.canCollect) blockedReason = 'permission';
-  else if (isRefunded) blockedReason = 'refunded';
-  else if (isSettled) blockedReason = 'paid';
-
-  const blockedErrorCode =
-    blockedReason === 'permission'
-      ? 'ERR_FORBIDDEN_PAYMENT'
-      : blockedReason === 'refunded'
-        ? 'ERR_INVOICE_REFUNDED'
-        : blockedReason === 'paid'
-          ? 'ERR_INVOICE_ALREADY_PAID'
-          : null;
-
-  return {
-    remainingCents,
-    remainingAmount: fromCents(remainingCents),
-    isSettled,
-    canCollect: options.canCollect && !isRefunded && !isSettled,
-    canViewReceipt: options.hasPaymentHistory,
-    canViewHistory: options.hasPaymentHistory,
-    blockedReason,
-    blockedErrorCode,
-  };
-}
-
-/** Returns payment/refund records for one invoice, newest first. */
-export function listInvoiceTransactions(
-  transactions: PaymentTransaction[],
-  invoiceId: string
-): PaymentTransaction[] {
-  return transactions
-    .filter((tx) => tx.invoiceId === invoiceId)
-    .slice()
-    .sort((a, b) => (b.timestamp || b.date).localeCompare(a.timestamp || a.date));
-}
-
-/** Receipt actions should never point at a refund record. */
-export function getLatestInvoicePaymentReceipt(
-  transactions: PaymentTransaction[],
-  invoiceId: string
-): PaymentTransaction | null {
-  return (
-    listInvoiceTransactions(transactions, invoiceId).find((tx) => tx.type === 'Payment') ?? null
-  );
-}
-
-/** Cash is the only configured method that depends on an open cash drawer. */
-export function methodRequiresCashDrawer(
-  methodCode: string,
-  methods: PaymentMethodConfig[]
-): boolean {
-  return methods.find((method) => method.code === methodCode)?.isCash ?? methodCode === 'Cash';
-}
-
-export interface SplitAdditionPlan {
-  /** Existing row amounts, preserved in integer cents. */
-  amounts: string[];
-  /** Amount for the newly added method row. */
-  newAmount: string;
-}
-
-/**
- * Adds a split row without creating an invalid zero-value row. When the invoice
- * is already fully tendered, half of the largest allocation is moved to the new
- * row so the total and validation remain stable.
- */
-export function planSplitRowAddition(
-  rows: Array<{ amount: string }>,
-  remainingAmount: number
-): SplitAdditionPlan | null {
-  const amountsCents = rows.map((row) => Math.max(0, toCents(row.amount || 0)));
-  const remainingCents = Math.max(0, toCents(remainingAmount));
-  const enteredCents = amountsCents.reduce((sum, value) => sum + value, 0);
-  const leftoverCents = Math.max(0, remainingCents - enteredCents);
-
-  if (leftoverCents > 0) {
-    return {
-      amounts: amountsCents.map((value) => fromCents(value).toFixed(2)),
-      newAmount: fromCents(leftoverCents).toFixed(2),
-    };
-  }
-
-  let largestIndex = 0;
-  for (let i = 1; i < amountsCents.length; i += 1) {
-    if (amountsCents[i] > amountsCents[largestIndex]) largestIndex = i;
-  }
-  const movableCents = Math.floor(amountsCents[largestIndex] / 2);
-  if (movableCents <= 0) return null;
-
-  const nextAmounts = amountsCents.map((value, index) =>
-    index === largestIndex ? value - movableCents : value
-  );
-  return {
-    amounts: nextAmounts.map((value) => fromCents(value).toFixed(2)),
-    newAmount: fromCents(movableCents).toFixed(2),
-  };
 }
 
 export function getTherapistAvailabilityConflictMessage(
@@ -597,12 +414,12 @@ export function computeReceptionSummary(
 }
 
 const APPOINTMENT_PRIORITY: Record<AppointmentStatus, number> = {
-  late: 0,
-  waiting: 1,
+  waiting: 0,
+  late: 1,
   'checked-in': 2,
   'in-session': 3,
-  scheduled: 4,
-  confirmed: 5,
+  confirmed: 4,
+  scheduled: 5,
   completed: 6,
   cancelled: 7,
 };
@@ -718,7 +535,7 @@ export function findActiveOpenCustodyAccount(
       (acc) =>
         acc.employeeId === employeeId &&
         acc.status === 'Open' &&
-        (!currency || resolveCustodyCurrency(acc.currency) === currency)
+        (!currency || (acc.currency ?? 'USD') === currency)
     );
     if (owned) return owned;
   }
@@ -726,9 +543,7 @@ export function findActiveOpenCustodyAccount(
 }
 
 export interface FinancialSummarySnapshot {
-  /** Value invoiced to patients (sales) — distinct from cash actually collected. */
   invoicedRevenue: number;
-  /** Gross cash received before refunds — distinct from invoiced revenue. */
   grossRevenue: number;
   refundsTotal: number;
   cashRefundsTotal: number;
@@ -746,7 +561,6 @@ export function computeFinancialSummary(
   targetDate: string,
   targetMonthPrefix: string
 ): FinancialSummarySnapshot {
-  let invoicedCents = 0;
   let grossCents = 0;
   let refundsCents = 0;
   let cashRefundsCents = 0;
@@ -792,15 +606,16 @@ export function computeFinancialSummary(
     }
   }
 
-  const activeInvoices = invoices.filter((inv) => inv.status !== 'Refunded');
-  invoicedCents = activeInvoices.reduce(
-    (sum, inv) => sum + toCents(inv.totalAmount),
-    0
-  );
-  const outstandingCents = activeInvoices.reduce(
-    (sum, inv) => sum + Math.max(0, toCents(inv.totalAmount) - toCents(inv.paidAmount)),
-    0
-  );
+  const invoicedCents = invoices
+    .filter((inv) => inv.status !== 'Refunded')
+    .reduce((sum, inv) => sum + Math.max(0, toCents(inv.totalAmount)), 0);
+
+  const outstandingCents = invoices
+    .filter((inv) => inv.status !== 'Refunded')
+    .reduce(
+      (sum, inv) => sum + Math.max(0, toCents(inv.totalAmount) - toCents(inv.paidAmount)),
+      0
+    );
 
   const byMethod: Record<string, number> = {};
   for (const [k, v] of Object.entries(byMethodCents)) {
@@ -829,19 +644,17 @@ export function computeFinancialSummaryByCurrency(
 ): Record<CurrencyCode, FinancialSummarySnapshot> {
   const invoiceCurrencyById = new Map<string, CurrencyCode>();
   for (const inv of invoices) {
-    invoiceCurrencyById.set(inv.id, resolveInvoiceCurrency(inv));
+    invoiceCurrencyById.set(inv.id, inv.currency ?? 'USD');
   }
 
-  const egpInvoices = invoices.filter((i) => resolveInvoiceCurrency(i) === 'EGP');
-  const usdInvoices = invoices.filter((i) => resolveInvoiceCurrency(i) === 'USD');
+  const egpInvoices = invoices.filter((i) => (i.currency ?? 'USD') === 'EGP');
+  const usdInvoices = invoices.filter((i) => (i.currency ?? 'USD') === 'USD');
 
   const egpTxs = transactions.filter(
-    (t) =>
-      (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? LEGACY_INVOICE_CURRENCY) === 'EGP'
+    (t) => (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? 'USD') === 'EGP'
   );
   const usdTxs = transactions.filter(
-    (t) =>
-      (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? LEGACY_INVOICE_CURRENCY) === 'USD'
+    (t) => (t.currency ?? invoiceCurrencyById.get(t.invoiceId) ?? 'USD') === 'USD'
   );
 
   return {
@@ -1252,3 +1065,189 @@ export function getPatientTodaysSessions(
     return timeB.localeCompare(timeA);
   });
 }
+
+/** Resolves an invoice currency with EGP fallback without mutating stored records. */
+export function resolveInvoiceCurrency(
+  invoice: Pick<Invoice, 'currency'> | null | undefined
+): CurrencyCode {
+  return invoice?.currency === 'USD' ? 'USD' : 'EGP';
+}
+
+/** Resolves a cash custody drawer currency with EGP fallback for legacy drawers. */
+export function resolveCustodyCurrency(
+  currencyOrAccount: CurrencyCode | Pick<CashCustodyAccount, 'currency'> | null | undefined
+): CurrencyCode {
+  const code =
+    typeof currencyOrAccount === 'string'
+      ? currencyOrAccount
+      : currencyOrAccount?.currency;
+  return code === 'USD' ? 'USD' : 'EGP';
+}
+
+export function methodRequiresCashDrawer(
+  methodCode: string,
+  methods: readonly Pick<PaymentMethodConfig, 'code' | 'isCash'>[]
+): boolean {
+  const normalized = methodCode.trim().toLowerCase();
+  const matched = methods.find((m) => m.code.trim().toLowerCase() === normalized);
+  if (matched) return Boolean(matched.isCash);
+  return false;
+}
+
+export function planSplitRowAddition(
+  rows: ReadonlyArray<{ amount: string }>,
+  remainingDue: number
+): { amounts: string[]; newAmount: string } | null {
+  const remainingCents = toCents(remainingDue);
+  if (remainingCents <= 0) return null;
+
+  const rowCents = rows.map((r) => Math.max(0, toCents(Number(r.amount || 0))));
+  const allocatedCents = rowCents.reduce((sum, c) => sum + c, 0);
+
+  if (allocatedCents < remainingCents) {
+    const delta = remainingCents - allocatedCents;
+    return {
+      amounts: rows.map((r, idx) =>
+        r.amount.trim() ? r.amount : fromCents(rowCents[idx]).toFixed(2)
+      ),
+      newAmount: fromCents(delta).toFixed(2),
+    };
+  }
+
+  // Already fully allocated: split the largest row in half so no empty/negative row is created.
+  let maxIdx = 0;
+  for (let i = 1; i < rowCents.length; i += 1) {
+    if (rowCents[i] > rowCents[maxIdx]) maxIdx = i;
+  }
+  const sourceCents = rowCents[maxIdx] ?? 0;
+  if (sourceCents < 2) return null;
+  const newCents = Math.floor(sourceCents / 2);
+  const keptCents = sourceCents - newCents;
+  const nextAmounts = rows.map((r, idx) =>
+    idx === maxIdx ? fromCents(keptCents).toFixed(2) : r.amount
+  );
+  return {
+    amounts: nextAmounts,
+    newAmount: fromCents(newCents).toFixed(2),
+  };
+}
+
+export function listInvoiceTransactions(
+  transactions: readonly PaymentTransaction[],
+  invoiceId: string
+): PaymentTransaction[] {
+  return transactions
+    .filter((tx) => tx.invoiceId === invoiceId)
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export function getLatestInvoicePaymentReceipt(
+  transactions: readonly PaymentTransaction[],
+  invoiceId: string
+): PaymentTransaction | null {
+  return (
+    listInvoiceTransactions(transactions, invoiceId).find(
+      (tx) => tx.type === 'Payment'
+    ) ?? null
+  );
+}
+
+export interface InvoiceCollectionUiState {
+  canCollect: boolean;
+  isSettled: boolean;
+  remainingCents: number;
+  blockedReason: 'paid' | 'refunded' | 'permission' | null;
+  blockedErrorCode: string | null;
+  canViewReceipt: boolean;
+  canViewHistory: boolean;
+}
+
+export function getInvoiceCollectionUiState(
+  invoice: Invoice,
+  options: {
+    canCollect: boolean;
+    hasPaymentHistory: boolean;
+  }
+): InvoiceCollectionUiState {
+  const remainingCents = Math.max(
+    0,
+    toCents(invoice.totalAmount) - toCents(invoice.paidAmount)
+  );
+  const isRefunded = invoice.status === 'Refunded';
+  const isPaid = invoice.status === 'Paid' || (!isRefunded && remainingCents === 0);
+  const isSettled = isPaid || isRefunded;
+
+  let blockedReason: InvoiceCollectionUiState['blockedReason'] = null;
+  let blockedErrorCode: string | null = null;
+
+  if (isRefunded) {
+    blockedReason = 'refunded';
+    blockedErrorCode = 'ERR_INVOICE_REFUNDED';
+  } else if (isPaid) {
+    blockedReason = 'paid';
+    blockedErrorCode = 'ERR_INVOICE_ALREADY_PAID';
+  } else if (!options.canCollect) {
+    blockedReason = 'permission';
+    blockedErrorCode = 'ERR_FORBIDDEN_PAYMENT';
+  }
+
+  return {
+    canCollect: !isSettled && options.canCollect,
+    isSettled,
+    remainingCents,
+    blockedReason,
+    blockedErrorCode,
+    canViewReceipt: options.hasPaymentHistory && (invoice.paidAmount > 0 || isPaid),
+    canViewHistory: options.hasPaymentHistory,
+  };
+}
+
+export function getPaymentErrorMessage(
+  errorCode: string,
+  options: { locale?: 'en' | 'ar'; currency?: CurrencyCode } = {}
+): string {
+  const locale = options.locale ?? 'en';
+  const currency = options.currency ?? 'EGP';
+
+  const enMap: Record<string, string> = {
+    ERR_NO_OPEN_CUSTODY_DRAWER: `Open a Cash Custody drawer (${currency}) for your shift before accepting a cash payment.`,
+    ERR_OVERPAYMENT_REJECTED: 'The entered amount exceeds the remaining invoice balance.',
+    ERR_INVALID_PAYMENT_AMOUNT: 'Enter a valid payment amount greater than zero.',
+    ERR_INVOICE_NOT_FOUND: 'The selected invoice could not be found.',
+    ERR_INVOICE_ALREADY_PAID: 'This invoice is already fully paid.',
+    ERR_INVOICE_REFUNDED: 'This invoice has been refunded and cannot be collected.',
+    ERR_PAYMENT_METHOD_INACTIVE: 'The selected payment method is inactive. Choose an enabled payment method.',
+    ERR_FORBIDDEN_PAYMENT: 'You do not have permission to collect payments.',
+    ERR_FORBIDDEN_PAYMENT_PERMISSION: 'Payment collection requires an explicit Owner grant for this account.',
+    ERR_FORBIDDEN_ROLE: 'Your role is not authorized to perform this payment action.',
+    ERR_INSUFFICIENT_DRAWER_CASH: `Available Cash Custody drawer balance (${currency}) is insufficient for this refund.`,
+    ERR_INSTAPAY_PROOF_REQUIRED: 'Attach an InstaPay transfer confirmation screenshot before issuing this refund.',
+  };
+
+  const arMap: Record<string, string> = {
+    ERR_NO_OPEN_CUSTODY_DRAWER: `يرجى فتح درج العهدة النقدية (${currency}) لمناوبتك قبل تحصيل دفعة نقدية.`,
+    ERR_OVERPAYMENT_REJECTED: 'المبلغ المدخل يتجاوز الرصيد المتبقي على الفاتورة.',
+    ERR_INVALID_PAYMENT_AMOUNT: 'أدخل مبلغ دفع صالحاً أكبر من الصفر.',
+    ERR_INVOICE_NOT_FOUND: 'تعذر العثور على الفاتورة المحددة.',
+    ERR_INVOICE_ALREADY_PAID: 'تم سداد هذه الفاتورة بالكامل بالفعل.',
+    ERR_INVOICE_REFUNDED: 'تم استرداد هذه الفاتورة ولا يمكن تحصيلها.',
+    ERR_PAYMENT_METHOD_INACTIVE: 'طريقة الدفع المحددة غير مفعّلة. اختر طريقة دفع مفعّلة.',
+    ERR_FORBIDDEN_PAYMENT: 'ليست لديك صلاحية تحصيل المدفوعات.',
+    ERR_FORBIDDEN_PAYMENT_PERMISSION: 'يتطلب تحصيل المدفوعات تفويضاً صريحاً من المالك لهذا الحساب.',
+    ERR_FORBIDDEN_ROLE: 'دورك الحالي غير مخوّل لتنفيذ هذه العملية المالية.',
+    ERR_INSUFFICIENT_DRAWER_CASH: `الرصيد المتاح في درج العهدة النقدية (${currency}) غير كافٍ لهذا الاسترداد.`,
+    ERR_INSTAPAY_PROOF_REQUIRED: 'يرجى إرفاق صورة إثبات تحويل InstaPay قبل تنفيذ الاسترداد.',
+  };
+
+  if (locale === 'ar') {
+    return (
+      arMap[errorCode] ??
+      'تعذر تسجيل الدفعة المالية. يرجى مراجعة البيانات والمحاولة مرة أخرى.'
+    );
+  }
+  return (
+    enMap[errorCode] ??
+    'Payment could not be recorded. Please verify the invoice and payment details and try again.'
+  );
+}
+

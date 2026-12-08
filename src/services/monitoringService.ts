@@ -3,6 +3,7 @@ import {
   TechnicalIssueCategory,
   TechnicalIssueSeverity,
 } from '../types/clinic';
+import { apiFetch } from './apiClient';
 
 /**
  * Redacts PHI, tokens, passwords, bank/card numbers, and base64/data-URL image payloads
@@ -51,9 +52,8 @@ export function buildTechnicalIssue(params: {
 export async function reportIssueToServer(issue: TechnicalIssue): Promise<void> {
   try {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    const res = await fetch('/api/monitoring/issues', {
+    const res = await apiFetch('/api/monitoring/issues', {
       method: 'POST',
-      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ issue }),
     });

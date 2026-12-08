@@ -1,4 +1,5 @@
 import { putPendingOperation } from '../db/indexedDb';
+import { apiFetch } from './apiClient';
 import {
   Appointment,
   AuditLogEntry,
@@ -20,6 +21,7 @@ import {
   TreatmentPlanVersion,
   TreatmentRoomRecord,
   TreatmentSession,
+  WeightMeasurement,
 } from '../types/clinic';
 
 interface PushResponseItem {
@@ -54,6 +56,7 @@ export interface ServerStateSnapshot {
   appointments: Appointment[];
   attachments: MedicalAttachmentRecord[];
   bodyAnnotations: BodyAnnotationRecord[];
+  weightMeasurements?: WeightMeasurement[];
   invoices: Invoice[];
   transactions: PaymentTransaction[];
   paymentMethods: PaymentMethodConfig[];
@@ -91,12 +94,22 @@ export function quarantineOperationsForAccount(
   return { operations: scoped, newlyBlocked };
 }
 
+export class ServerSyncError extends Error {
+  public readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ServerSyncError';
+    this.status = status;
+  }
+}
+
 export async function pullServerState(): Promise<ServerStateSnapshot | null> {
-  const response = await fetch('/api/sync/state', {
-    credentials: 'include',
-  });
+  const response = await apiFetch('/api/sync/state');
   if (!response.ok) {
-    return null;
+    throw new ServerSyncError(
+      response.status,
+      `Failed to load authoritative clinic state (HTTP ${response.status}).`
+    );
   }
   const data = (await response.json()) as ServerStateSnapshot & { ok?: boolean };
   return data.ok ? data : null;
@@ -129,9 +142,8 @@ export async function syncPendingOperations(
   }
 
   try {
-    const response = await fetch('/api/sync/push', {
+    const response = await apiFetch('/api/sync/push', {
       method: 'POST',
-      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'x-device-id': deviceId,

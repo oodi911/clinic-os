@@ -31,7 +31,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
         manifest: {
@@ -92,6 +92,8 @@ export default defineConfig(() => {
               urlPattern: ({ url, sameOrigin }) =>
                 sameOrigin &&
                 !url.pathname.startsWith('/api/') &&
+                !url.pathname.startsWith('/node_modules/') &&
+                !url.pathname.startsWith('/@') &&
                 !url.pathname.endsWith('sw.js'),
               handler: 'NetworkFirst',
               options: {
@@ -114,9 +116,23 @@ export default defineConfig(() => {
       }),
     ],
     resolve: {
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'three',
+        'three/addons/controls/OrbitControls.js',
+        'three/addons/environments/RoomEnvironment.js',
+      ],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
