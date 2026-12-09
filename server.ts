@@ -1243,7 +1243,15 @@ export function createClinicApp(
         currency?: CurrencyCode;
         deviceId?: string;
       };
-      const employeeId = user.employeeId || 'emp-3';
+      if (!user.employeeId) {
+        res.status(400).json({
+          ok: false,
+          errorCode: 'ERR_EMPLOYEE_LINK_REQUIRED',
+          error: 'This account must be linked to an employee before opening a cash drawer.',
+        });
+        return;
+      }
+      const employeeId = user.employeeId;
       const openingBalance = Math.max(
         0,
         Math.round(Number(body?.openingBalance ?? 0) * 100) / 100
