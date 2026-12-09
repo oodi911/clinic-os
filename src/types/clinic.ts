@@ -542,6 +542,7 @@ export interface PaymentSettlement {
   currency: CurrencyCode;
   method: 'InstaPay' | 'Card';
   sourceTransactionIds: string[];
+  sourceAllocationRefs?: Array<{ transactionId: string; method: 'InstaPay' | 'Card'; amount: number }>;
   grossAmount: number;
   fees: number;
   netAmount: number;
