@@ -2293,6 +2293,9 @@ export class ClinicDatabase {
         throw new Error('ERR_INVOICE_NOT_FOUND');
       }
       const invoice = JSON.parse(invRow.json) as Invoice;
+      if (params.patientId && params.patientId !== invoice.patientId) {
+        throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      }
       if (invoice.status === 'Refunded') {
         throw new Error('ERR_INVOICE_REFUNDED');
       }
@@ -2481,6 +2484,9 @@ export class ClinicDatabase {
         throw new Error('ERR_INVOICE_NOT_FOUND');
       }
       const invoice = JSON.parse(invRow.json) as Invoice;
+      if (params.patientId && params.patientId !== invoice.patientId) {
+        throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      }
       const refundCents = toCents(params.amount);
       const paidCents = toCents(invoice.paidAmount);
 
@@ -3234,6 +3240,9 @@ export class ClinicDatabase {
         .get(params.invoiceId) as { json: string } | undefined;
       if (!invRow) throw new Error('ERR_INVOICE_NOT_FOUND');
       const invoice = JSON.parse(invRow.json) as Invoice;
+      if (params.patientId && params.patientId !== invoice.patientId) {
+        throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      }
       if (invoice.status === 'Refunded') {
         throw new Error('ERR_INVOICE_REFUNDED');
       }
