@@ -243,6 +243,7 @@ export default function App() {
   const [collectionRequests, setCollectionRequests] = useState<CollectionRequest[]>([]);
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [financialRefreshKey, setFinancialRefreshKey] = useState(0);
   const [pendingOperations, setPendingOperations] = useState<
     PendingSyncOperation[]
   >([]);
@@ -2912,6 +2913,7 @@ export default function App() {
     const data = await response.json() as { ok?: boolean; request?: RefundRequest; errorCode?: string; error?: string };
     if (!response.ok || !data.ok || !data.request) throw new Error(data.error || data.errorCode || 'Refund request was rejected.');
     processedFinancialKeysRef.current.add(idemKey);
+    setFinancialRefreshKey(value => value + 1);
     await applyServerSnapshot(currentUser.role);
     return data.request;
   };
@@ -3859,6 +3861,7 @@ export default function App() {
                   transactions={transactions}
                   invoices={invoices}
                   auditLogs={auditLogs}
+                  refreshKey={financialRefreshKey}
                   onCreateRefundRequest={handleIssueRefund}
                   onRefundProcessed={async (transaction) => {
                     setReceiptModalTx(transaction);
