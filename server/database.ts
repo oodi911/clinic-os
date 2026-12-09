@@ -2323,6 +2323,10 @@ export class ClinicDatabase {
     });
   }
 
+  public listPaymentTransactions(): PaymentTransaction[] {
+    return this.readAllJson<PaymentTransaction>('payments', 'created_at DESC');
+  }
+
   public listPaymentSettlements(): PaymentSettlement[] {
     return this.readAllJson<PaymentSettlement>('payment_settlements', 'created_at DESC');
   }
