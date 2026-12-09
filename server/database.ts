@@ -2716,11 +2716,11 @@ export class ClinicDatabase {
       if (request.refundChannel === 'InstaPay' && !request.proofAttachment?.dataUrl) {
         throw new Error('ERR_INSTAPAY_PROOF_REQUIRED');
       }
-      const pendingRows = this.db.prepare("SELECT json FROM refund_requests WHERE invoice_id = ? AND status = 'pending'")
-        .all(request.invoiceId) as Array<{ json: string }>;
+      const pendingRows = this.db.prepare("SELECT json FROM refund_requests WHERE status = 'pending'")
+        .all() as Array<{ json: string }>;
       const pendingCents = pendingRows.reduce((sum, row) => {
         const item = JSON.parse(row.json) as RefundRequest;
-        return sum + toCents(item.amount);
+        return sum + (item.invoiceId === request.invoiceId ? toCents(item.amount) : 0);
       }, 0);
       if (pendingCents + toCents(request.amount) > toCents(invoice.paidAmount)) {
         throw new Error('ERR_OVER_REFUND_REJECTED');
