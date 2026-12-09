@@ -10,6 +10,7 @@ import type {
   ClinicSettings,
   CurrencyCode,
   FinancialMovement,
+  PaymentSettlement,
   PayrollRecord,
   Patient,
   PaymentAllocation,
@@ -1747,6 +1748,125 @@ export function createClinicApp(
       res.json({ ok: true, movement });
     } catch (err) {
       const code = err instanceof Error ? err.message : 'ERR_FINANCIAL_MOVEMENT_TRANSITION_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  // Manual InstaPay / Visa settlement register. No external payment or bank API is used.
+  app.get('/api/payment-settlements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'accountant', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    res.json({ ok: true, settlements: db.listPaymentSettlements() });
+  });
+
+  app.post('/api/payment-settlements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'accountant', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_SETTLEMENT_CREATE_FORBIDDEN' });
+      return;
+    }
+    const input = (req.body as { settlement?: Partial<PaymentSettlement> })?.settlement;
+    const method = input?.method;
+    const grossAmount = Number(input?.grossAmount);
+    const fees = Number(input?.fees ?? 0);
+    const evidence = Array.isArray(input?.evidence) ? input!.evidence!.slice(0, 5) : [];
+    const evidenceValid = evidence.every(item =>
+      item && typeof item.fileName === 'string' && typeof item.mimeType === 'string' &&
+      ['image/jpeg', 'image/png', 'application/pdf'].includes(item.mimeType) &&
+      typeof item.dataUrl === 'string' && item.dataUrl.length <= 2_800_000 &&
+      item.dataUrl.startsWith(`data:${item.mimeType};base64,`)
+    );
+    if (!input || !['InstaPay', 'Card'].includes(String(method)) ||
+      !Number.isFinite(grossAmount) || grossAmount <= 0 ||
+      !Number.isFinite(fees) || fees < 0 || fees > grossAmount ||
+      !['EGP', 'USD'].includes(String(input.currency)) ||
+      !input.settlementDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(input.settlementDate) ||
+      !evidenceValid) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_MANUAL_SETTLEMENT' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const settlement: PaymentSettlement = {
+      id: createId('stl'),
+      currency: input.currency!,
+      method: method as PaymentSettlement['method'],
+      sourceTransactionIds: Array.isArray(input.sourceTransactionIds) ? input.sourceTransactionIds.filter(id => typeof id === 'string').slice(0, 100) : [],
+      grossAmount,
+      fees,
+      netAmount: grossAmount - fees,
+      status: 'pending',
+      requestedByUserId: user.id,
+      requestedByName: user.displayName,
+      requestedAt: now,
+      recordedAt: now,
+      referenceNumber: sanitizeLogString(input.referenceNumber ?? ''),
+      batchNumber: sanitizeLogString(input.batchNumber ?? ''),
+      settlementDate: input.settlementDate,
+      evidence: evidence as PaymentSettlement['evidence'],
+      notes: sanitizeLogString(input.notes ?? ''),
+    };
+    try {
+      db.createPaymentSettlement(settlement);
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'cash_custody', entityId: settlement.id,
+        action: 'create', summary: `Manual ${settlement.method} settlement recorded: ${settlement.netAmount} ${settlement.currency}`,
+        result: 'Success',
+      });
+      res.status(201).json({ ok: true, settlement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_SETTLEMENT_CREATE_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  app.patch('/api/payment-settlements/:id/confirm', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_SETTLEMENT_CONFIRM_REQUIRES_DOCTOR' });
+      return;
+    }
+    const body = req.body as { receivedAmount?: number; bankReference?: string; notes?: string; discrepancy?: boolean; evidence?: PaymentSettlement['evidence'] };
+    const receivedAmount = Number(body.receivedAmount);
+    const evidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 5) : undefined;
+    const evidenceValid = !evidence || evidence.every(item =>
+      item && ['image/jpeg', 'image/png', 'application/pdf'].includes(item.mimeType) &&
+      typeof item.dataUrl === 'string' && item.dataUrl.length <= 2_800_000 &&
+      item.dataUrl.startsWith(`data:${item.mimeType};base64,`)
+    );
+    if (!Number.isFinite(receivedAmount) || receivedAmount < 0 || !evidenceValid) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_SETTLEMENT_CONFIRMATION' });
+      return;
+    }
+    const now = new Date().toISOString();
+    try {
+      const settlement = db.confirmPaymentSettlement({
+        id: req.params.id,
+        actorUserId: user.id,
+        actorName: user.displayName,
+        at: now,
+        receivedAmount,
+        bankReference: sanitizeLogString(body.bankReference ?? ''),
+        notes: sanitizeLogString(body.notes ?? ''),
+        evidence: evidence as PaymentSettlement['evidence'] | undefined,
+        discrepancy: body.discrepancy === true,
+      });
+      if (!settlement) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_SETTLEMENT_NOT_FOUND' });
+        return;
+      }
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'cash_custody', entityId: settlement.id,
+        action: 'status_change', summary: `Manual ${settlement.method} settlement confirmed as ${settlement.status}: ${receivedAmount} ${settlement.currency}`,
+        result: 'Success',
+      });
+      res.json({ ok: true, settlement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_SETTLEMENT_CONFIRM_FAILED';
       res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
     }
   });
