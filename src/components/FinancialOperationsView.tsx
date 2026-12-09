@@ -64,6 +64,15 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
   const canReview = currentRole === 'owner' || currentRole === 'doctor';
   const canPay = canReview || currentRole === 'accountant';
   const canPreparePayroll = ['owner', 'admin', 'hr'].includes(currentRole);
+  const financialOverview = useMemo(() => (['EGP', 'USD'] as const).map(currency => ({
+    currency,
+    expenses: movements.filter(item => item.status === 'paid' && item.movementType === 'expense' && item.currency === currency).reduce((sum,item)=>sum+item.amount,0),
+    withdrawals: movements.filter(item => item.status === 'paid' && item.movementType === 'withdrawal' && item.currency === currency).reduce((sum,item)=>sum+item.amount,0),
+    payroll: payroll.filter(item => item.status === 'paid' && item.currency === currency).reduce((sum,item)=>sum+item.netPay,0),
+    pendingApprovals: movements.filter(item=>item.status==='pending' && item.currency===currency).length + payroll.filter(item=>item.status==='pending' && item.currency===currency).length,
+    pendingSettlements: settlements.filter(item=>['pending','requested','partially_settled'].includes(item.status) && item.currency===currency).length,
+  })), [movements, payroll, settlements]);
+
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -205,6 +214,15 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-lg font-bold text-ink">{tx('Financial operations', 'العمليات المالية')}</h2><p className="mt-1 text-sm text-ink-muted">{tx('Expenses, withdrawals and payroll with separate approval and payout steps.', 'المصروفات والسحوبات والرواتب مع فصل الاعتماد عن الصرف الفعلي.')}</p></div>
       <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm"><RefreshCw size={16}/>{tx('Refresh', 'تحديث')}</button>
+    </div>
+    <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {financialOverview.map(bucket=><article key={bucket.currency} className="rounded-xl border border-line p-3">
+        <div className="mb-2 text-xs font-semibold text-ink-muted">{bucket.currency}</div>
+        <div className="flex justify-between gap-2 text-sm"><span>{tx('Paid expenses','مصروفات مصروفة')}</span><b>{money(bucket.expenses,bucket.currency,locale)}</b></div>
+        <div className="mt-1 flex justify-between gap-2 text-sm"><span>{tx('Withdrawals','سحوبات')}</span><b>{money(bucket.withdrawals,bucket.currency,locale)}</b></div>
+        <div className="mt-1 flex justify-between gap-2 text-sm"><span>{tx('Paid payroll','رواتب مصروفة')}</span><b>{money(bucket.payroll,bucket.currency,locale)}</b></div>
+        <div className="mt-2 border-t border-line pt-2 text-xs text-ink-muted">{tx('Pending approvals','اعتمادات معلقة')}: {bucket.pendingApprovals} · {tx('Pending settlements','تسويات معلقة')}: {bucket.pendingSettlements}</div>
+      </article>)}
     </div>
     <div className="mt-4 flex gap-2 border-b border-line">
       <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>
