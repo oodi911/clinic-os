@@ -2512,10 +2512,15 @@ export class ClinicDatabase {
         .map((r) => JSON.parse(r.json) as PaymentTransaction)
         .filter((t) => t.type === 'Payment');
 
-      const linkedPayment =
-        (params.linkedPaymentId
-          ? originalPayments.find((p) => p.id === params.linkedPaymentId)
-          : undefined) ?? originalPayments[0];
+      if (originalPayments.length === 0) {
+        throw new Error('ERR_REFUND_ORIGINAL_PAYMENT_NOT_FOUND');
+      }
+      const linkedPayment = params.linkedPaymentId
+        ? originalPayments.find((payment) => payment.id === params.linkedPaymentId)
+        : originalPayments[0];
+      if (!linkedPayment) {
+        throw new Error('ERR_LINKED_PAYMENT_NOT_FOUND');
+      }
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
       if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
