@@ -163,6 +163,7 @@ import { TreatmentSessionsView } from './components/TreatmentSessionsView';
 import { CashierView } from './components/CashierView';
 import { CashCustodyView } from './components/CashCustodyView';
 import { FinancialsView } from './components/FinancialsView';
+import { FinancialOperationsView } from './components/FinancialOperationsView';
 import { SettingsView } from './components/SettingsView';
 import { TechnicalMonitoringView } from './components/TechnicalMonitoringView';
 import {
@@ -4122,6 +4123,7 @@ export default function App() {
                   onOpenCustodyDrawer={handleOpenCustodyDrawer}
                   onPrintReceipt={(tx) => setReceiptModalTx(tx)}
                 />
+                <FinancialOperationsView currentRole={currentRole} />
               )}
 
             {activeScreen === 'users' &&
