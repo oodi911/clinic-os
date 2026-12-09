@@ -40,7 +40,7 @@ import {
 } from '../src/utils/clinicLogic.ts';
 import { fromCents, toCents } from '../src/utils/money.ts';
 
-export const DEMO_DATASET_VERSION = 'demo-2026.12-v2';
+export const DEMO_DATASET_VERSION = 'demo-2026.12-v3';
 
 export interface DemoStaffAccountSeed {
   id: string;
