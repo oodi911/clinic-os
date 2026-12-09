@@ -465,7 +465,7 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     assert.equal(doctorCustody.cashReceivedFromHandover, 100);
     assert.equal(doctorCustody.role, 'Doctor custody recipient');
     const sourceAfterDirectHandover = JSON.parse(
-      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get(sourceDrawerId) as { json: string }).json
+      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cust-egp-1') as { json: string }).json
     );
     assert.equal(sourceAfterDirectHandover.cashHandedOver, 400);
     assert.equal(
