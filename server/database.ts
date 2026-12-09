@@ -2362,7 +2362,7 @@ export class ClinicDatabase {
         receivedByName: params.actorName,
         receivedAt: params.at,
         bankReference: params.bankReference ?? current.bankReference,
-        evidence: params.evidence ?? current.evidence,
+        evidence: params.evidence?.length ? [...current.evidence, ...params.evidence] : current.evidence,
         notes: params.notes ?? current.notes,
         status,
       };
