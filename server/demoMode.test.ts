@@ -154,6 +154,47 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     assert.equal(statusBody.counts?.paymentSettlements, 4);
     assert.equal(statusBody.counts?.refundRequests, 1);
 
+    // Demo finance fixtures must reference real demo users and real collection sources.
+    const seededUsers = new Set(
+      (demoDb.db.prepare('SELECT id FROM users').all() as Array<{ id: string }>).map(row => row.id)
+    );
+    const seededPayments = new Map(
+      (demoDb.db.prepare('SELECT id, json FROM payments').all() as Array<{ id: string; json: string }>)
+        .map(row => [row.id, JSON.parse(row.json) as any])
+    );
+    const seededSettlements = demoDb.db.prepare('SELECT json FROM payment_settlements').all() as Array<{ json: string }>;
+    for (const row of seededSettlements) {
+      const settlement = JSON.parse(row.json) as {
+        method: string;
+        sourceTransactionIds?: string[];
+        sourceAllocationRefs?: Array<{ transactionId: string; method: string; amount: number }>;
+      };
+      for (const transactionId of settlement.sourceTransactionIds ?? []) {
+        const payment = seededPayments.get(transactionId);
+        assert.ok(payment, `Settlement source ${transactionId} exists`);
+        assert.equal(payment.method, settlement.method);
+      }
+      for (const allocation of settlement.sourceAllocationRefs ?? []) {
+        const payment = seededPayments.get(allocation.transactionId);
+        assert.ok(payment, `Split settlement source ${allocation.transactionId} exists`);
+        const matchedAllocation = (payment.allocations ?? []).find((item: any) =>
+          (item.method ?? item.methodCode) === allocation.method &&
+          Math.round(Number(item.amount) * 100) === Math.round(allocation.amount * 100)
+        );
+        assert.ok(matchedAllocation, `Split allocation ${allocation.transactionId}/${allocation.method} matches a real payment allocation`);
+      }
+    }
+    const seededMovements = demoDb.db.prepare('SELECT json FROM financial_movements').all() as Array<{ json: string }>;
+    for (const row of seededMovements) {
+      const movement = JSON.parse(row.json) as { requestedByUserId: string };
+      assert.ok(seededUsers.has(movement.requestedByUserId));
+    }
+    const seededPayroll = demoDb.db.prepare('SELECT json FROM payroll_records').all() as Array<{ json: string }>;
+    for (const row of seededPayroll) {
+      const payroll = JSON.parse(row.json) as { preparedByUserId: string };
+      assert.ok(seededUsers.has(payroll.preparedByUserId));
+    }
+
     // 1. Non-admin roles (cashier, receptionist, therapist) are strictly blocked from seed/reset/toggle
     const nonAdminAccounts: Array<[string, string]> = [
       ['karim.cashier', 'ClinicCash!2026'],
