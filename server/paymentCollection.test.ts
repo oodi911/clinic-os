@@ -309,3 +309,14 @@ test('payment API returns a safe message while keeping the machine-readable erro
   assert.doesNotMatch(body.error, /ERR_/);
   assert.match(body.error, /remaining invoice balance/);
 });
+
+
+test('financial operations reject accounts without employee linkage instead of borrowing emp-1 attribution', (t) => {
+  const db = createDbFixture(t);
+  const unlinkedActor: AuthUser = { ...actor, id: 'u-unlinked', employeeId: undefined };
+  assert.throws(() => db.recordPaymentAtomic({ ...paymentBase, actor: unlinkedActor, amount: 20, method: 'Card', idempotencyKey: 'idem-unlinked-payment' }), /ERR_EMPLOYEE_LINK_REQUIRED/);
+  assert.throws(() => db.recordSplitPaymentAtomic({ ...paymentBase, actor: unlinkedActor, allocations: [{ methodCode: 'Card', methodNameEn: 'Card', methodNameAr: 'بطاقة', isCash: false, amount: 20 }], idempotencyKey: 'idem-unlinked-split' }), /ERR_EMPLOYEE_LINK_REQUIRED/);
+  db.recordPaymentAtomic({ ...paymentBase, amount: 40, method: 'Card', idempotencyKey: 'idem-linked-payment-for-refund' });
+  assert.throws(() => db.issueRefundAtomic({ ...paymentBase, actor: unlinkedActor, amount: 10, refundChannel: 'InstaPay', notes: 'test', idempotencyKey: 'idem-unlinked-refund', proofAttachment: { id: 'proof-unlinked', fileName: 'proof.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,dGVzdA==', fileSize: '1 KB' } }), /ERR_EMPLOYEE_LINK_REQUIRED/);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 1);
+});
