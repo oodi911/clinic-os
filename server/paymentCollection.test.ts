@@ -339,3 +339,71 @@ test('server rejects payment methods that are not configured instead of treating
   assert.throws(() => db.recordSplitPaymentAtomic({ ...paymentBase, allocations: [{ methodCode: 'UnconfiguredGateway', methodNameEn: 'Unknown', methodNameAr: 'غير معروف', isCash: false, amount: 20 }], idempotencyKey: 'idem-unknown-split-method' }), /ERR_INVALID_PAYMENT_METHOD/);
   assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 0);
 });
+
+test('refund rejects a missing or unrelated explicitly linked original payment', (t) => {
+  const db = createDbFixture(t);
+  db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 60,
+    method: 'Card',
+    idempotencyKey: 'idem-refund-link-source',
+  });
+
+  const proofAttachment = {
+    id: 'proof-invalid-refund-link',
+    fileName: 'proof.png',
+    mimeType: 'image/png',
+    dataUrl: 'data:image/png;base64,dGVzdA==',
+    fileSize: '1 KB',
+  };
+  assert.throws(
+    () => db.issueRefundAtomic({
+      ...paymentBase,
+      amount: 10,
+      refundChannel: 'InstaPay',
+      notes: 'Invalid linked payment test',
+      idempotencyKey: 'idem-refund-invalid-link',
+      linkedPaymentId: 'payment-from-another-invoice',
+      proofAttachment,
+    }),
+    /ERR_LINKED_PAYMENT_NOT_FOUND/
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count,
+    1
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM medical_attachments WHERE id = ?').get(proofAttachment.id) as { count: number }).count,
+    0
+  );
+});
+
+test('refund rejects an invoice with no recorded original payment', (t) => {
+  const db = createDbFixture(t);
+  assert.throws(
+    () => db.issueRefundAtomic({
+      ...paymentBase,
+      amount: 10,
+      refundChannel: 'InstaPay',
+      notes: 'No original payment test',
+      idempotencyKey: 'idem-refund-no-original',
+      proofAttachment: {
+        id: 'proof-no-original',
+        fileName: 'proof.png',
+        mimeType: 'image/png',
+        dataUrl: 'data:image/png;base64,dGVzdA==',
+        fileSize: '1 KB',
+      },
+    }),
+    /ERR_REFUND_ORIGINAL_PAYMENT_NOT_FOUND/
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count,
+    0
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM medical_attachments WHERE id = ?').get('proof-no-original') as { count: number }).count,
+    0
+  );
+});
+
