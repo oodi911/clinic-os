@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
-import type { AuditLogEntry, FinancialEvidence, FinancialMovement, FinancialPaymentMethod, PaymentSettlement, PaymentTransaction, PayrollRecord, RefundRequest, UserRole } from '../types/clinic';
+import type { AuditLogEntry, FinancialEvidence, FinancialMovement, FinancialPaymentMethod, Invoice, PaymentSettlement, PaymentTransaction, PayrollRecord, RefundRequest, RefundChannel, UserRole } from '../types/clinic';
 import { apiFetch } from '../services/apiClient';
 import { useI18n } from '../i18n/I18nContext';
 
 type Props = {
   currentRole: UserRole;
   transactions: PaymentTransaction[];
+  invoices: Invoice[];
   auditLogs: AuditLogEntry[];
+  onCreateRefundRequest: (payload: {
+    invoiceId: string; patientId: string; amount: number; refundChannel: RefundChannel;
+    linkedPaymentId?: string; notes: string; idempotencyKey?: string;
+    proofAttachment?: RefundRequest['proofAttachment'];
+  }) => Promise<RefundRequest | null>;
   onRefundProcessed: (transaction: PaymentTransaction) => Promise<void>;
 };
 type Tab = 'movements' | 'payroll' | 'settlements' | 'refunds';
@@ -16,13 +22,15 @@ const methods: FinancialPaymentMethod[] = ['Cash', 'InstaPay', 'Card', 'Bank Tra
 const money = (n: number, currency: string, locale: string) =>
   new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-EG', { style: 'currency', currency, maximumFractionDigits: 2 }).format(n);
 
-export function FinancialOperationsView({ currentRole, transactions, auditLogs, onRefundProcessed }: Props) {
+export function FinancialOperationsView({ currentRole, transactions, invoices, auditLogs, onCreateRefundRequest, onRefundProcessed }: Props) {
   const { locale, tx } = useI18n();
-  const [tab, setTab] = useState<Tab>('movements');
+  const [tab, setTab] = useState<Tab>(currentRole === 'cashier' ? 'refunds' : 'movements');
   const [movements, setMovements] = useState<FinancialMovement[]>([]);
   const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
   const [settlements, setSettlements] = useState<PaymentSettlement[]>([]);
   const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
+  const [refundDraft, setRefundDraft] = useState({ invoiceId: invoices.find(item => item.paidAmount > 0 && item.status !== 'Refunded')?.id ?? '', amount: '', refundChannel: 'Cash' as RefundChannel, notes: '' });
+  const [refundProof, setRefundProof] = useState<RefundRequest['proofAttachment']>();
   const [showSettlement, setShowSettlement] = useState(false);
   const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });
   const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);
@@ -252,6 +260,53 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs, 
     setSettlementEvidence(items => [...items, { id: crypto.randomUUID(), fileName: file.name, mimeType: file.type, dataUrl, uploadedAt: new Date().toISOString(), uploadedByUserId: '', uploadedByName: '' }].slice(0,5));
   };
 
+  const addRefundProof = async (file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+      setError(tx('Use JPG, PNG or WebP files up to 3 MB.', 'استخدم JPG أو PNG أو WebP بحجم لا يتجاوز 3 ميجابايت.'));
+      return;
+    }
+    const dataUrl = await new Promise<string>((resolve,reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    setRefundProof({ id: crypto.randomUUID(), fileName: file.name, mimeType: file.type, dataUrl, fileSize: `${(file.size / 1024).toFixed(0)} KB` });
+  };
+
+  const submitRefundRequest = async () => {
+    const invoice = invoices.find(item => item.id === refundDraft.invoiceId);
+    const amount = Number(refundDraft.amount);
+    if (!invoice || !Number.isFinite(amount) || amount <= 0 || amount > invoice.paidAmount) {
+      setError(tx('Select an invoice and enter a valid refundable amount.', 'اختر فاتورة وأدخل مبلغ استرداد صحيح.'));
+      return;
+    }
+    if (refundDraft.refundChannel === 'InstaPay' && !refundProof?.dataUrl) {
+      setError(tx('Attach InstaPay refund proof before submitting.', 'أرفق إثبات تحويل الاسترداد عبر InstaPay قبل الإرسال.'));
+      return;
+    }
+    setBusy(true); setError('');
+    try {
+      const request = await onCreateRefundRequest({
+        invoiceId: invoice.id,
+        patientId: invoice.patientId,
+        amount,
+        refundChannel: refundDraft.refundChannel,
+        linkedPaymentId: transactions.find(item => item.invoiceId === invoice.id && item.type === 'Payment')?.id,
+        notes: refundDraft.notes,
+        idempotencyKey: `refund-request:${invoice.id}:${Date.now()}`,
+        proofAttachment: refundDraft.refundChannel === 'InstaPay' ? refundProof : undefined,
+      });
+      if (!request) throw new Error(tx('Refund request was not saved.', 'لم يتم حفظ طلب الاسترداد.'));
+      setRefundDraft({ invoiceId: invoices.find(item => item.paidAmount > 0 && item.status !== 'Refunded')?.id ?? '', amount: '', refundChannel: 'Cash', notes: '' });
+      setRefundProof(undefined);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : tx('Refund request failed.', 'فشل إرسال طلب الاسترداد.'));
+    } finally { setBusy(false); }
+  };
+
   const statusLabel = (status: string) => ({ pending: tx('Awaiting approval', 'بانتظار الاعتماد'), approved: tx('Approved – awaiting payout', 'معتمد – بانتظار الصرف'), paid: tx('Paid', 'تم الصرف'), processed: tx('Refund issued', 'تم صرف الاسترداد'), rejected: tx('Rejected', 'مرفوض'), cancelled: tx('Cancelled', 'ملغي'), draft: tx('Draft', 'مسودة') }[status] ?? status);
   const statusClass = (status: string) => status === 'approved' || status === 'paid' ? 'text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/40' : status === 'rejected' || status === 'cancelled' ? 'text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-950/40' : 'text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40';
   const netPay = Math.max(0, Number(salary.baseSalary || 0) + Number(salary.allowances || 0) - Number(salary.deductions || 0));
@@ -273,13 +328,26 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs, 
       </article>)}
     </div>
     <div className="mt-4 flex gap-2 border-b border-line">
-      <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>
-      {['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
-      <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>
+      {currentRole !== 'cashier' && <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>}
+      {currentRole !== 'cashier' && ['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
+      {currentRole !== 'cashier' && <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>
       <button onClick={() => setTab('refunds')} className={`px-4 py-2 text-sm font-semibold ${tab === 'refunds' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Refund approvals', 'اعتمادات الاسترداد')} ({refundRequests.filter(item => item.status === 'pending').length})</button>
     </div>
     {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     {tab === 'refunds' ? <div className="mt-4 space-y-3">
+      {['owner','admin','cashier','receptionist'].includes(currentRole) && <div className="rounded-xl border border-line p-4 space-y-3">
+        <h3 className="font-semibold text-ink">{tx('Submit refund request','إرسال طلب استرداد')}</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm">{tx('Invoice','الفاتورة')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={refundDraft.invoiceId} onChange={e=>setRefundDraft(v=>({...v,invoiceId:e.target.value}))}>
+            {invoices.filter(item=>item.paidAmount>0 && item.status!=='Refunded').map(item=><option key={item.id} value={item.id}>{item.invoiceNumber} · {item.paidAmount.toFixed(2)} {item.currency ?? 'EGP'}</option>)}
+          </select></label>
+          <label className="text-sm">{tx('Refund amount','مبلغ الاسترداد')}<input type="number" min="0.01" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={refundDraft.amount} onChange={e=>setRefundDraft(v=>({...v,amount:e.target.value}))}/></label>
+          <label className="text-sm">{tx('Refund method','طريقة الاسترداد')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={refundDraft.refundChannel} onChange={e=>setRefundDraft(v=>({...v,refundChannel:e.target.value as RefundChannel}))}><option value="Cash">Cash</option><option value="InstaPay">InstaPay</option></select></label>
+          {refundDraft.refundChannel === 'InstaPay' && <label className="text-sm">{tx('Transfer proof','إثبات التحويل')}<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block w-full text-xs" onChange={e=>void addRefundProof(e.target.files?.[0])}/><span className="text-xs text-ink-muted">{refundProof?.fileName ?? tx('No file selected','لم يتم اختيار ملف')}</span></label>}
+          <label className="text-sm sm:col-span-2">{tx('Reason / notes','سبب الاسترداد / ملاحظات')}<textarea className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" rows={2} value={refundDraft.notes} onChange={e=>setRefundDraft(v=>({...v,notes:e.target.value}))}/></label>
+        </div>
+        <div className="flex justify-end"><button disabled={busy || !refundDraft.invoiceId || !refundDraft.amount || !refundDraft.notes.trim()} onClick={()=>void submitRefundRequest()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{tx('Send to doctor for approval','إرسال للطبيب للاعتماد')}</button></div>
+      </div>}
       <p className="text-sm text-ink-muted">{tx('Front desk submits the request; only the Owner or Doctor can approve and issue the refund. The original cashier drawer is adjusted for cash refunds.', 'الاستقبال يرسل الطلب؛ المالك أو الطبيب فقط يعتمد وينفذ الاسترداد. ويُخصم الاسترداد النقدي من درج الموظف الذي طلبه.')}</p>
       {loading ? <p className="py-8 text-center text-sm text-ink-muted">{tx('Loading…','جارٍ التحميل…')}</p> : refundRequests.length === 0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-ink-muted">{tx('No refund requests.','لا توجد طلبات استرداد.')}</p> : refundRequests.map(item => <article key={item.id} className="rounded-xl border border-line p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
