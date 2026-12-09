@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { FinancialMovement, PayrollRecord } from '../src/types/clinic.ts';
+import { ClinicDatabase } from './database.ts';
+
+const at = '2026-12-09T20:00:00.000Z';
+
+test('financial movement must be approved before it can be marked paid', (t) => {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+  const movement: FinancialMovement = {
+    id: 'fin-test-1',
+    movementType: 'expense',
+    amount: 1250,
+    currency: 'EGP',
+    method: 'Cash',
+    category: 'Utilities',
+    description: 'Electricity bill',
+    status: 'pending',
+    requestedByUserId: 'secretary-1',
+    requestedByName: 'Secretary',
+    requestedAt: at,
+    evidence: [],
+    notes: '',
+  };
+  db.createFinancialMovement(movement);
+  assert.throws(
+    () => db.transitionFinancialMovement({
+      id: movement.id,
+      nextStatus: 'paid',
+      actorUserId: 'doctor-1',
+      actorName: 'Doctor',
+      at,
+    }),
+    /ERR_INVALID_FINANCIAL_TRANSITION/
+  );
+  const approved = db.transitionFinancialMovement({
+    id: movement.id,
+    nextStatus: 'approved',
+    actorUserId: 'doctor-1',
+    actorName: 'Doctor',
+    at,
+  });
+  assert.equal(approved?.status, 'approved');
+  assert.equal(approved?.reviewedByUserId, 'doctor-1');
+  const paid = db.transitionFinancialMovement({
+    id: movement.id,
+    nextStatus: 'paid',
+    actorUserId: 'secretary-1',
+    actorName: 'Secretary',
+    at,
+  });
+  assert.equal(paid?.status, 'paid');
+  assert.equal(paid?.paidByUserId, 'secretary-1');
+  assert.equal(db.listFinancialMovements().length, 1);
+});
+
+test('payroll approval and actual payout are separate persisted transitions', (t) => {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+  const payroll: PayrollRecord = {
+    id: 'pay-test-1',
+    employeeId: 'emp-2',
+    employeeName: 'Therapist',
+    periodStart: '2026-12-01',
+    periodEnd: '2026-12-31',
+    baseSalary: 12000,
+    allowances: 1500,
+    deductions: 500,
+    netPay: 13000,
+    currency: 'EGP',
+    status: 'pending',
+    preparedByUserId: 'hr-1',
+    preparedByName: 'HR',
+    preparedAt: at,
+    evidence: [],
+    notes: '',
+  };
+  db.createPayrollRecord(payroll);
+  assert.throws(
+    () => db.transitionPayrollRecord({
+      id: payroll.id,
+      nextStatus: 'paid',
+      actorUserId: 'doctor-1',
+      actorName: 'Doctor',
+      at,
+      paymentMethod: 'Cash',
+    }),
+    /ERR_INVALID_PAYROLL_TRANSITION/
+  );
+  const approved = db.transitionPayrollRecord({
+    id: payroll.id,
+    nextStatus: 'approved',
+    actorUserId: 'doctor-1',
+    actorName: 'Doctor',
+    at,
+  });
+  assert.equal(approved?.status, 'approved');
+  assert.equal(approved?.approvedByUserId, 'doctor-1');
+  const paid = db.transitionPayrollRecord({
+    id: payroll.id,
+    nextStatus: 'paid',
+    actorUserId: 'accountant-1',
+    actorName: 'Accountant',
+    at,
+    paymentMethod: 'Bank Transfer',
+    paymentReference: 'TRX-123',
+  });
+  assert.equal(paid?.status, 'paid');
+  assert.equal(paid?.paymentMethod, 'Bank Transfer');
+  assert.equal(paid?.paymentReference, 'TRX-123');
+  assert.equal(db.listPayrollRecords().length, 1);
+});
