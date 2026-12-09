@@ -1788,12 +1788,41 @@ export function createClinicApp(
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_MANUAL_SETTLEMENT' });
       return;
     }
+    const sourceTransactionIds = Array.isArray(input?.sourceTransactionIds)
+      ? [...new Set(input!.sourceTransactionIds.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+      : [];
+    const existingSettlements = db.listPaymentSettlements();
+    const alreadyLinked = new Set(existingSettlements.flatMap(item => item.sourceTransactionIds ?? []));
+    const sourceTransactions = db.listPaymentTransactions();
+    const expectedMethod = method === 'Card' ? 'Card' : 'InstaPay';
+    const linkedTransactions = sourceTransactionIds.map(id => sourceTransactions.find(tx => tx.id === id));
+    const linkedAmounts = linkedTransactions.map(tx => {
+      if (!tx || tx.type !== 'Payment' || alreadyLinked.has(tx.id) || (tx.currency ?? 'EGP') !== input?.currency) return null;
+      if (tx.method === expectedMethod) return tx.amount;
+      if (tx.method === 'Split' && Array.isArray(tx.allocations)) {
+        return tx.allocations.filter(allocation => {
+          const label = (allocation.methodNameEn + ' ' + allocation.methodNameAr + ' ' + allocation.methodCode).toLowerCase();
+          return expectedMethod === 'Card'
+            ? label.includes('card') || label.includes('visa')
+            : label.includes('instapay') || label.includes('إنستاباي');
+        }).reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0);
+      }
+      return null;
+    });
+    const linkedGross = linkedAmounts.every(value => value !== null)
+      ? linkedAmounts.reduce((sum, value) => sum + Number(value), 0)
+      : null;
+    if (sourceTransactionIds.length > 0 &&
+      (sourceTransactionIds.length > 100 || linkedGross === null || Math.abs(linkedGross - grossAmount) > 0.009)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_SETTLEMENT_SOURCE_TRANSACTIONS_MISMATCH' });
+      return;
+    }
     const now = new Date().toISOString();
     const settlement: PaymentSettlement = {
       id: createId('stl'),
       currency: input.currency!,
       method: method as PaymentSettlement['method'],
-      sourceTransactionIds: Array.isArray(input.sourceTransactionIds) ? input.sourceTransactionIds.filter(id => typeof id === 'string').slice(0, 100) : [],
+      sourceTransactionIds,
       grossAmount,
       fees,
       netAmount: grossAmount - fees,
