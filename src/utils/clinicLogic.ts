@@ -58,6 +58,7 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'overview' ||
       screen === 'cashier' ||
       screen === 'custody' ||
+      screen === 'financials' ||
       screen === 'settings'
     );
   }
