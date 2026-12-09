@@ -1133,13 +1133,18 @@ export function createClinicApp(
       res.status(400).json({ ok: false, errorCode: 'ERR_EMPLOYEE_LINK_REQUIRED' });
       return;
     }
+    const invoiceRow = db.db.prepare('SELECT json FROM invoices WHERE id = ?')
+      .get(body.invoiceId) as { json: string } | undefined;
+    const invoiceCurrency = invoiceRow
+      ? (JSON.parse(invoiceRow.json) as Invoice).currency ?? 'EGP'
+      : 'EGP';
     const now = new Date().toISOString();
     const request: RefundRequest = {
       id: createId('rfdreq'),
       invoiceId: body.invoiceId,
       patientId: body.patientId,
       amount,
-      currency: db.getInvoice(body.invoiceId)?.currency ?? 'EGP',
+      currency: invoiceCurrency,
       refundChannel: body.refundChannel!,
       linkedPaymentId: body.linkedPaymentId,
       notes: sanitizeLogString(body.notes ?? ''),
