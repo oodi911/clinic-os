@@ -14,6 +14,7 @@ import type {
   CurrencyCode,
   Invoice,
   FinancialMovement,
+  PaymentSettlement,
   PayrollRecord,
   MedicalAttachmentRecord,
   Patient,
@@ -373,6 +374,19 @@ export class ClinicDatabase {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS payment_settlements (
+        id TEXT PRIMARY KEY,
+        method TEXT NOT NULL,
+        status TEXT NOT NULL,
+        settlement_date TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_payment_settlements_method_status
+        ON payment_settlements (method, status, settlement_date DESC);
 
       CREATE INDEX IF NOT EXISTS idx_payroll_employee_period
         ON payroll_records (employee_id, period_start, period_end);
@@ -2304,6 +2318,51 @@ export class ClinicDatabase {
           : {}),
       };
       this.db.prepare('UPDATE financial_movements SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, params.id);
+      return updated;
+    });
+  }
+
+  public listPaymentSettlements(): PaymentSettlement[] {
+    return this.readAllJson<PaymentSettlement>('payment_settlements', 'created_at DESC');
+  }
+
+  public createPaymentSettlement(settlement: PaymentSettlement): PaymentSettlement {
+    this.db.prepare(
+      'INSERT INTO payment_settlements (id, method, status, settlement_date, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(settlement.id, settlement.method, settlement.status, settlement.settlementDate ?? settlement.requestedAt.slice(0, 10), JSON.stringify(settlement), settlement.requestedAt, settlement.requestedAt);
+    return settlement;
+  }
+
+  public confirmPaymentSettlement(params: {
+    id: string;
+    actorUserId: string;
+    actorName: string;
+    at: string;
+    receivedAmount: number;
+    bankReference?: string;
+    evidence?: PaymentSettlement['evidence'];
+    notes?: string;
+    discrepancy: boolean;
+  }): PaymentSettlement | null {
+    return this.inTransaction(() => {
+      const row = this.db.prepare('SELECT json FROM payment_settlements WHERE id = ?').get(params.id) as { json: string } | undefined;
+      if (!row) return null;
+      const current = JSON.parse(row.json) as PaymentSettlement;
+      if (!['pending', 'requested', 'partially_settled'].includes(current.status)) throw new Error('ERR_SETTLEMENT_ALREADY_FINAL');
+      const status: PaymentSettlement['status'] = params.discrepancy || Math.abs(params.receivedAmount - current.netAmount) > 0.009 ? 'discrepancy' : 'settled';
+      const updated: PaymentSettlement = {
+        ...current,
+        receivedAmount: params.receivedAmount,
+        receivedByEmployeeId: params.actorUserId,
+        receivedByName: params.actorName,
+        receivedAt: params.at,
+        bankReference: params.bankReference ?? current.bankReference,
+        evidence: params.evidence ?? current.evidence,
+        notes: params.notes ?? current.notes,
+        status,
+      };
+      this.db.prepare('UPDATE payment_settlements SET status = ?, json = ?, updated_at = ? WHERE id = ?')
         .run(updated.status, JSON.stringify(updated), params.at, params.id);
       return updated;
     });
