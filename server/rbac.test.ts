@@ -439,3 +439,42 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     cleanupTempDb(dbPath);
   }
 });
+
+
+test('cashier sync can only open a cash drawer assigned to the authenticated employee', () => {
+  const dbPath = createTempDbPath('cashier-drawer-owner');
+  try {
+    const db = new ClinicDatabase(dbPath);
+    const cashier = makeActor('cashier', 'emp-cashier');
+    const makeDrawerOp = (operationId: string, employeeId: string): PendingSyncOperation => ({
+      ...makeOp(operationId, 'cash_custody', 'cust-' + operationId, 'create', {
+        account: {
+          id: 'cust-' + operationId,
+          employeeId,
+          employeeName: 'Cashier',
+          role: 'Cashier',
+          date: new Date().toISOString().slice(0, 10),
+          currency: 'EGP',
+          openingBalance: 500,
+          cashCollections: 0,
+          cashRefunds: 0,
+          cashReceivedFromHandover: 0,
+          cashHandedOver: 0,
+          actualCountedCash: null,
+          status: 'Open',
+        },
+      }),
+      actorUserId: cashier.id,
+    });
+    const denied = db.pushSyncOperations({ actor: cashier, deviceId: 'dev-cashier', operations: [makeDrawerOp('op-other-drawer', 'emp-other')] });
+    assert.equal(denied[0]?.status, 'rejected');
+    assert.equal(denied[0]?.error, 'ERR_FORBIDDEN_DRAWER_OWNERSHIP');
+    assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM cash_custody_accounts WHERE id = ?').get('cust-op-other-drawer') as { count: number }).count, 0);
+    const allowed = db.pushSyncOperations({ actor: cashier, deviceId: 'dev-cashier', operations: [makeDrawerOp('op-own-drawer', 'emp-cashier')] });
+    assert.equal(allowed[0]?.status, 'synced');
+    assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM cash_custody_accounts WHERE id = ?').get('cust-op-own-drawer') as { count: number }).count, 1);
+    db.db.close();
+  } finally {
+    cleanupTempDb(dbPath);
+  }
+});
