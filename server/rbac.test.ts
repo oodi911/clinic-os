@@ -434,6 +434,40 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     assert.equal(ok.duplicate, false);
     assert.equal(ok.updatedAccounts.length, 2);
 
+    // 4. Do not debit the source drawer when the receiver has no open drawer.
+    db.db.prepare('DELETE FROM cash_custody_accounts WHERE id = ?').run('cust-egp-2');
+    assert.throws(
+      () => db.recordHandoverAtomic({
+        actor: cashierEmp1,
+        deviceId: 'dev-1',
+        idempotencyKey: 'idem-ho-no-target-drawer',
+        handover: {
+          id: 'ho-no-target-drawer',
+          fromEmployeeId: 'emp-1',
+          fromEmployeeName: 'Cashier One',
+          toEmployeeId: 'emp-3',
+          toEmployeeName: 'Doctor Three',
+          currency: 'EGP',
+          amount: 100,
+          expectedAmount: 100,
+          actualAmount: 100,
+          variance: 0,
+          date: now.slice(0, 10),
+          timestamp: '12:15',
+          notes: 'Receiver drawer is not open',
+        },
+      }),
+      /ERR_TARGET_DRAWER_CLOSED_OR_MISSING/
+    );
+    const sourceAfterRejectedHandover = JSON.parse(
+      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cust-egp-1') as { json: string }).json
+    );
+    assert.equal(sourceAfterRejectedHandover.cashHandedOver, 300);
+    assert.equal(
+      (db.db.prepare('SELECT COUNT(*) AS count FROM cash_handovers WHERE id = ?').get('ho-no-target-drawer') as { count: number }).count,
+      0
+    );
+
     db.db.close();
   } finally {
     cleanupTempDb(dbPath);
