@@ -15,6 +15,7 @@ import type {
   Invoice,
   FinancialMovement,
   PaymentSettlement,
+  RefundRequest,
   PayrollRecord,
   MedicalAttachmentRecord,
   Patient,
@@ -380,6 +381,15 @@ export class ClinicDatabase {
         method TEXT NOT NULL,
         status TEXT NOT NULL,
         settlement_date TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS refund_requests (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        idempotency_key TEXT UNIQUE NOT NULL,
         json TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -2637,6 +2647,31 @@ export class ClinicDatabase {
       };
       this.appendAuditLog(auditEntry);
 
+      if (refundRequest && params.approvedBy) {
+        const processedRequest: RefundRequest = {
+          ...refundRequest,
+          status: 'processed',
+          reviewedByUserId: params.approvedBy.id,
+          reviewedByName: params.approvedBy.displayName,
+          reviewedAt: now,
+          processedTransactionId: newTx.id,
+        };
+        this.db.prepare('UPDATE refund_requests SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+          .run(processedRequest.status, JSON.stringify(processedRequest), now, processedRequest.id);
+        this.appendAuditLog({
+          id: `aud-${crypto.randomUUID()}`,
+          timestamp: now,
+          actor: params.approvedBy.displayName,
+          actorRole: params.approvedBy.role,
+          deviceId: params.deviceId,
+          entityType: 'refund_request',
+          entityId: processedRequest.id,
+          action: 'status_change',
+          summary: `Approved and issued refund request ${processedRequest.id} as ${refundReceipt}`,
+          result: 'Success',
+        });
+      }
+
       const resultPayload = {
         transaction: newTx,
         invoice: nextInvoice,
@@ -2658,6 +2693,103 @@ export class ClinicDatabase {
     });
   }
 
+  public listRefundRequests(): RefundRequest[] {
+    return this.readAllJson<RefundRequest>('refund_requests', 'created_at DESC');
+  }
+
+  public getRefundRequest(id: string): RefundRequest | null {
+    const row = this.db.prepare('SELECT json FROM refund_requests WHERE id = ?').get(id) as { json: string } | undefined;
+    return row ? JSON.parse(row.json) as RefundRequest : null;
+  }
+
+  public createRefundRequestAtomic(request: RefundRequest): RefundRequest {
+    return this.inTransaction(() => {
+      const existing = this.db.prepare('SELECT json FROM refund_requests WHERE idempotency_key = ?')
+        .get(request.idempotencyKey) as { json: string } | undefined;
+      if (existing) return JSON.parse(existing.json) as RefundRequest;
+      const invoiceRow = this.db.prepare('SELECT json FROM invoices WHERE id = ?')
+        .get(request.invoiceId) as { json: string } | undefined;
+      if (!invoiceRow) throw new Error('ERR_INVOICE_NOT_FOUND');
+      const invoice = JSON.parse(invoiceRow.json) as Invoice;
+      if (invoice.patientId !== request.patientId) throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      if (request.amount <= 0) throw new Error('ERR_INVALID_REFUND_AMOUNT');
+      if (request.refundChannel === 'InstaPay' && !request.proofAttachment?.dataUrl) {
+        throw new Error('ERR_INSTAPAY_PROOF_REQUIRED');
+      }
+      const pendingRows = this.db.prepare("SELECT json FROM refund_requests WHERE invoice_id = ? AND status = 'pending'")
+        .all(request.invoiceId) as Array<{ json: string }>;
+      const pendingCents = pendingRows.reduce((sum, row) => {
+        const item = JSON.parse(row.json) as RefundRequest;
+        return sum + toCents(item.amount);
+      }, 0);
+      if (pendingCents + toCents(request.amount) > toCents(invoice.paidAmount)) {
+        throw new Error('ERR_OVER_REFUND_REJECTED');
+      }
+      if (request.linkedPaymentId) {
+        const linked = this.db.prepare('SELECT json FROM payments WHERE id = ? AND invoice_id = ?')
+          .get(request.linkedPaymentId, request.invoiceId) as { json: string } | undefined;
+        if (!linked || (JSON.parse(linked.json) as PaymentTransaction).type !== 'Payment') {
+          throw new Error('ERR_LINKED_PAYMENT_NOT_FOUND');
+        }
+      }
+      this.db.prepare(
+        'INSERT INTO refund_requests (id, status, idempotency_key, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).run(request.id, request.status, request.idempotencyKey, JSON.stringify(request), request.requestedAt, request.requestedAt);
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: request.requestedAt,
+        actor: request.requestedByName,
+        actorRole: request.requestedByRole,
+        deviceId: 'server-api',
+        entityType: 'refund_request',
+        entityId: request.id,
+        action: 'create',
+        summary: `Refund request submitted for invoice ${invoice.invoiceNumber}: ${request.amount} ${request.currency} via ${request.refundChannel}`,
+        result: 'Success',
+      });
+      return request;
+    });
+  }
+
+  public rejectRefundRequestAtomic(params: {
+    id: string;
+    actor: AuthUser;
+    reason: string;
+    at: string;
+  }): RefundRequest | null {
+    return this.inTransaction(() => {
+      const current = this.getRefundRequest(params.id);
+      if (!current) return null;
+      if (current.status !== 'pending') throw new Error('ERR_REFUND_REQUEST_NOT_PENDING');
+      if (!['owner', 'doctor'].includes(params.actor.role)) throw new Error('ERR_REFUND_APPROVAL_REQUIRES_DOCTOR');
+      if (current.requestedByUserId === params.actor.id) throw new Error('ERR_REFUND_SELF_APPROVAL_FORBIDDEN');
+      if (!params.reason.trim()) throw new Error('ERR_REFUND_REJECTION_REASON_REQUIRED');
+      const updated: RefundRequest = {
+        ...current,
+        status: 'rejected',
+        reviewedByUserId: params.actor.id,
+        reviewedByName: params.actor.displayName,
+        reviewedAt: params.at,
+        rejectionReason: sanitizeLogString(params.reason),
+      };
+      this.db.prepare('UPDATE refund_requests SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, updated.id);
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: params.at,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: 'server-api',
+        entityType: 'refund_request',
+        entityId: updated.id,
+        action: 'status_change',
+        summary: `Refund request rejected: ${updated.rejectionReason}`,
+        result: 'Success',
+      });
+      return updated;
+    });
+  }
+
   // Atomic Refund Settlement (Option A: Cash Refund, Option B: InstaPay Refund)
   public issueRefundAtomic(params: {
     actor: AuthUser;
@@ -2669,6 +2801,8 @@ export class ClinicDatabase {
     notes: string;
     idempotencyKey: string;
     linkedPaymentId?: string;
+    refundRequestId?: string;
+    approvedBy?: AuthUser;
     proofAttachment?: {
       id: string;
       fileName: string;
@@ -2699,6 +2833,26 @@ export class ClinicDatabase {
         return { duplicate: true, ...parsed };
       }
 
+      let refundRequest: RefundRequest | null = null;
+      if (params.refundRequestId) {
+        refundRequest = this.getRefundRequest(params.refundRequestId);
+        if (!refundRequest || refundRequest.status !== 'pending') throw new Error('ERR_REFUND_REQUEST_NOT_PENDING');
+        if (refundRequest.requestedByUserId !== params.actor.id) throw new Error('ERR_REFUND_REQUEST_ACTOR_MISMATCH');
+        if (!params.approvedBy || !['owner', 'doctor'].includes(params.approvedBy.role)) {
+          throw new Error('ERR_REFUND_APPROVAL_REQUIRES_DOCTOR');
+        }
+        if (params.approvedBy.id === refundRequest.requestedByUserId) {
+          throw new Error('ERR_REFUND_SELF_APPROVAL_FORBIDDEN');
+        }
+        if (
+          refundRequest.invoiceId !== params.invoiceId ||
+          refundRequest.patientId !== params.patientId ||
+          toCents(refundRequest.amount) !== toCents(params.amount) ||
+          refundRequest.refundChannel !== params.refundChannel
+        ) {
+          throw new Error('ERR_REFUND_REQUEST_PAYLOAD_MISMATCH');
+        }
+      }
       if (params.refundChannel !== 'Cash' && params.refundChannel !== 'InstaPay') {
         throw new Error('ERR_INVALID_REFUND_CHANNEL');
       }
@@ -2835,8 +2989,12 @@ export class ClinicDatabase {
         date: txDate,
         timestamp: params.timestamp ?? new Date().toTimeString().slice(0, 5),
         collectedByEmployeeId: actorEmployeeId,
-        authorizedByEmployeeId: params.actor.id,
-        authorizedByName: params.actor.displayName,
+        authorizedByEmployeeId: params.approvedBy?.id ?? params.actor.id,
+        authorizedByName: params.approvedBy?.displayName ?? params.actor.displayName,
+        refundRequestId: refundRequest?.id,
+        approvedByUserId: params.approvedBy?.id,
+        approvedByName: params.approvedBy?.displayName,
+        approvedAt: params.approvedBy ? now : undefined,
         refundChannel: params.refundChannel,
         originalPaymentMethod: linkedPayment?.method,
         linkedPaymentId: linkedPayment?.id,
@@ -2872,13 +3030,13 @@ export class ClinicDatabase {
       const auditEntry: AuditLogEntry = {
         id: `aud-${crypto.randomUUID()}`,
         timestamp: now,
-        actor: params.actor.displayName,
-        actorRole: params.actor.role,
+        actor: params.approvedBy?.displayName ?? params.actor.displayName,
+        actorRole: params.approvedBy?.role ?? params.actor.role,
         deviceId: params.deviceId,
         entityType: 'payment',
         entityId: newTx.id,
         action: 'refund',
-        summary: `Issued ${params.refundChannel} refund ${newTx.currency ?? 'EGP'} ${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}`,
+        summary: `Issued ${params.refundChannel} refund ${newTx.currency ?? 'EGP'} ${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}${params.approvedBy ? `; requested by ${params.actor.displayName}, approved by ${params.approvedBy.displayName}` : ''}`,
         beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
         afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
         result: 'Success',
