@@ -2884,7 +2884,7 @@ export default function App() {
     linkedPaymentId?: string; notes: string; idempotencyKey?: string;
     proofAttachment?: { id: string; fileName: string; mimeType: string; dataUrl: string; fileSize: string };
   }): Promise<RefundRequest | null> => {
-    if (!canIssueRefunds(currentRole) || !currentUser) {
+    if ((!canIssueRefunds(currentRole) && currentRole !== 'cashier') || !currentUser) {
       throw new Error(locale === 'ar' ? 'غير مصرح لهذا الدور بطلب الاسترداد.' : 'Your role is not authorized to request refunds.');
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -3804,6 +3804,7 @@ export default function App() {
                   onCreateInvoice={handleCreateInvoice}
                   onOpenCustodyDrawer={handleOpenCustodyDrawer}
                   onPrintReceipt={(tx) => setReceiptModalTx(tx)}
+                  onRequestRefund={currentRole === 'cashier' ? handleIssueRefund : undefined}
                   collectionRequests={collectionRequests}
                   onCancelCollectionRequest={
                     canAccessCashier(currentRole)
