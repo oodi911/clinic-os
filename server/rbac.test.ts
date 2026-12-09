@@ -467,7 +467,7 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     const sourceAfterDirectHandover = JSON.parse(
       (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cust-egp-1') as { json: string }).json
     );
-    assert.equal(sourceAfterDirectHandover.cashHandedOver, 400);
+    assert.equal(sourceAfterDirectHandover.cashHandedOver, 100, 'the source drawer used for the direct doctor handover is debited by the exact handover amount');
     assert.equal(
       (db.db.prepare('SELECT COUNT(*) AS count FROM cash_handovers WHERE id = ?').get('ho-no-target-drawer') as { count: number }).count,
       1
