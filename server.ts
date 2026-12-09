@@ -1869,7 +1869,7 @@ export function createClinicApp(
       }
       db.appendAuditLog({
         id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
-        deviceId: 'server-api', entityType: 'cash_custody', entityId: settlement.id,
+        deviceId: 'server-api', entityType: 'payment_settlement', entityId: settlement.id,
         action: 'status_change', summary: `Manual ${settlement.method} settlement confirmed as ${settlement.status}: ${receivedAmount} ${settlement.currency}`,
         result: 'Success',
       });
