@@ -87,7 +87,9 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs, 
         apiFetch('/api/financial-movements'),
         ['owner','admin','doctor','accountant','hr'].includes(currentRole) ? apiFetch('/api/payroll') : Promise.resolve(null),
         apiFetch('/api/payment-settlements'),
-        apiFetch('/api/refund-requests'),
+        ['owner','admin','doctor','cashier','receptionist'].includes(currentRole)
+          ? apiFetch('/api/refund-requests')
+          : Promise.resolve(null),
       ]);
       for (const response of requests) if (response && !response.ok) throw new Error(tx('Could not load financial operations.', 'تعذر تحميل العمليات المالية.'));
       const movementData = await requests[0].json();
@@ -95,8 +97,12 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs, 
       if (requests[1]) { const data = await requests[1].json(); setPayroll(data.payroll ?? []); }
       const settlementData = await requests[2].json();
       setSettlements(settlementData.settlements ?? []);
-      const refundData = await requests[3].json();
-      setRefundRequests(refundData.requests ?? []);
+      if (requests[3]) {
+        const refundData = await requests[3].json();
+        setRefundRequests(refundData.requests ?? []);
+      } else {
+        setRefundRequests([]);
+      }
     } catch (e) { setError(e instanceof Error ? e.message : tx('Loading failed.', 'فشل التحميل.')); }
     finally { setLoading(false); }
   }, [currentRole, tx]);
@@ -246,7 +252,7 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs, 
     setSettlementEvidence(items => [...items, { id: crypto.randomUUID(), fileName: file.name, mimeType: file.type, dataUrl, uploadedAt: new Date().toISOString(), uploadedByUserId: '', uploadedByName: '' }].slice(0,5));
   };
 
-  const statusLabel = (status: string) => ({ pending: tx('Awaiting approval', 'بانتظار الاعتماد'), approved: tx('Approved – awaiting payout', 'معتمد – بانتظار الصرف'), paid: tx('Paid', 'تم الصرف'), rejected: tx('Rejected', 'مرفوض'), cancelled: tx('Cancelled', 'ملغي'), draft: tx('Draft', 'مسودة') }[status] ?? status);
+  const statusLabel = (status: string) => ({ pending: tx('Awaiting approval', 'بانتظار الاعتماد'), approved: tx('Approved – awaiting payout', 'معتمد – بانتظار الصرف'), paid: tx('Paid', 'تم الصرف'), processed: tx('Refund issued', 'تم صرف الاسترداد'), rejected: tx('Rejected', 'مرفوض'), cancelled: tx('Cancelled', 'ملغي'), draft: tx('Draft', 'مسودة') }[status] ?? status);
   const statusClass = (status: string) => status === 'approved' || status === 'paid' ? 'text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/40' : status === 'rejected' || status === 'cancelled' ? 'text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-950/40' : 'text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40';
   const netPay = Math.max(0, Number(salary.baseSalary || 0) + Number(salary.allowances || 0) - Number(salary.deductions || 0));
   const sortedMovements = useMemo(() => [...movements].sort((a,b) => b.requestedAt.localeCompare(a.requestedAt)), [movements]);
