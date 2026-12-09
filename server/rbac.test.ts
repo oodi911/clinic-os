@@ -434,43 +434,43 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     assert.equal(ok.duplicate, false);
     assert.equal(ok.updatedAccounts.length, 2);
 
-    // 4. Do not debit the source drawer when the receiver has no open drawer.
-    const sourceDrawerId = ok.updatedAccounts.find((account) => account.employeeId === 'emp-1')?.id;
-    assert.ok(sourceDrawerId, 'successful handover returns the actual source drawer');
-    db.db.prepare('DELETE FROM cash_custody_accounts WHERE id = ?').run('cust-egp-2');
-    const sourceBeforeRejectedHandover = JSON.parse(
+    // 4. A doctor can receive custody without opening an operational cashier drawer.
+    // The system creates a separate recipient custody ledger and debits the source atomically.
+    const directDoctorHandover = db.recordHandoverAtomic({
+      actor: cashierEmp1,
+      deviceId: 'dev-1',
+      idempotencyKey: 'idem-ho-no-target-drawer',
+      handover: {
+        id: 'ho-no-target-drawer',
+        fromEmployeeId: 'emp-1',
+        fromEmployeeName: 'Cashier One',
+        toEmployeeId: 'emp-3',
+        toEmployeeName: 'Doctor Three',
+        currency: 'EGP',
+        amount: 100,
+        expectedAmount: 100,
+        actualAmount: 100,
+        variance: 0,
+        date: now.slice(0, 10),
+        timestamp: '12:15',
+        notes: 'Direct doctor custody receipt',
+      },
+    });
+    assert.equal(directDoctorHandover.duplicate, false);
+    const doctorCustody = directDoctorHandover.updatedAccounts.find(
+      (account) => account.employeeId === 'emp-3'
+    );
+    assert.ok(doctorCustody, 'doctor receives an independent custody ledger');
+    assert.equal(doctorCustody.openingBalance, 0);
+    assert.equal(doctorCustody.cashReceivedFromHandover, 100);
+    assert.equal(doctorCustody.role, 'Doctor custody recipient');
+    const sourceAfterDirectHandover = JSON.parse(
       (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get(sourceDrawerId) as { json: string }).json
     );
-    assert.throws(
-      () => db.recordHandoverAtomic({
-        actor: cashierEmp1,
-        deviceId: 'dev-1',
-        idempotencyKey: 'idem-ho-no-target-drawer',
-        handover: {
-          id: 'ho-no-target-drawer',
-          fromEmployeeId: 'emp-1',
-          fromEmployeeName: 'Cashier One',
-          toEmployeeId: 'emp-3',
-          toEmployeeName: 'Doctor Three',
-          currency: 'EGP',
-          amount: 100,
-          expectedAmount: 100,
-          actualAmount: 100,
-          variance: 0,
-          date: now.slice(0, 10),
-          timestamp: '12:15',
-          notes: 'Receiver drawer is not open',
-        },
-      }),
-      /ERR_TARGET_DRAWER_CLOSED_OR_MISSING/
-    );
-    const sourceAfterRejectedHandover = JSON.parse(
-      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get(sourceDrawerId) as { json: string }).json
-    );
-    assert.equal(sourceAfterRejectedHandover.cashHandedOver, sourceBeforeRejectedHandover.cashHandedOver);
+    assert.equal(sourceAfterDirectHandover.cashHandedOver, 400);
     assert.equal(
       (db.db.prepare('SELECT COUNT(*) AS count FROM cash_handovers WHERE id = ?').get('ho-no-target-drawer') as { count: number }).count,
-      0
+      1
     );
 
     db.db.close();
