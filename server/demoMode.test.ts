@@ -254,6 +254,28 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     assert.equal(approvedRefundBody.request.status, 'processed');
     assert.equal(approvedRefundBody.transaction.receiptNumber.startsWith('RF'), true);
 
+    const selfRefundRequest = await fetch(`${srv.baseUrl}/api/refund-requests`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        invoiceId: 'inv-demo-24',
+        patientId: 'pat-demo-11',
+        amount: 100,
+        refundChannel: 'Cash',
+        linkedPaymentId: 'pay-demo-24',
+        notes: 'Self-approval guard test.',
+        idempotencyKey: 'demo-owner-self-approval-test',
+      }),
+    });
+    assert.equal(selfRefundRequest.status, 201);
+    const selfRequestBody = await selfRefundRequest.json() as { request: RefundRequest };
+    const selfApproval = await fetch(`${srv.baseUrl}/api/refund-requests/${selfRequestBody.request.id}/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({}),
+    });
+    assert.equal(selfApproval.status, 403);
+
     const badPhrase = await fetch(`${srv.baseUrl}/api/demo/reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
