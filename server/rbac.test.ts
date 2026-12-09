@@ -435,6 +435,8 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     assert.equal(ok.updatedAccounts.length, 2);
 
     // 4. Do not debit the source drawer when the receiver has no open drawer.
+    const sourceDrawerId = ok.updatedAccounts.find((account) => account.employeeId === 'emp-1')?.id;
+    assert.ok(sourceDrawerId, 'successful handover returns the actual source drawer');
     db.db.prepare('DELETE FROM cash_custody_accounts WHERE id = ?').run('cust-egp-2');
     assert.throws(
       () => db.recordHandoverAtomic({
@@ -460,7 +462,7 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
       /ERR_TARGET_DRAWER_CLOSED_OR_MISSING/
     );
     const sourceAfterRejectedHandover = JSON.parse(
-      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cust-egp-1') as { json: string }).json
+      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get(sourceDrawerId) as { json: string }).json
     );
     assert.equal(sourceAfterRejectedHandover.cashHandedOver, 300);
     assert.equal(
