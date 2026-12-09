@@ -320,3 +320,14 @@ test('financial operations reject accounts without employee linkage instead of b
   assert.throws(() => db.issueRefundAtomic({ ...paymentBase, actor: unlinkedActor, amount: 10, refundChannel: 'InstaPay', notes: 'test', idempotencyKey: 'idem-unlinked-refund', proofAttachment: { id: 'proof-unlinked', fileName: 'proof.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,dGVzdA==', fileSize: '1 KB' } }), /ERR_EMPLOYEE_LINK_REQUIRED/);
   assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 1);
 });
+
+
+test('payments and refunds cannot be attached to a patient other than the invoice owner', (t) => {
+  const db = createDbFixture(t);
+  assert.throws(() => db.recordPaymentAtomic({ ...paymentBase, patientId: 'patient-other', amount: 20, method: 'Card', idempotencyKey: 'idem-wrong-patient-payment' }), /ERR_INVOICE_PATIENT_MISMATCH/);
+  assert.throws(() => db.recordSplitPaymentAtomic({ ...paymentBase, patientId: 'patient-other', allocations: [{ methodCode: 'Card', methodNameEn: 'Card', methodNameAr: 'بطاقة', isCash: false, amount: 20 }], idempotencyKey: 'idem-wrong-patient-split' }), /ERR_INVOICE_PATIENT_MISMATCH/);
+  db.recordPaymentAtomic({ ...paymentBase, amount: 40, method: 'Card', idempotencyKey: 'idem-correct-patient-payment' });
+  assert.throws(() => db.issueRefundAtomic({ ...paymentBase, patientId: 'patient-other', amount: 10, refundChannel: 'InstaPay', notes: 'test', idempotencyKey: 'idem-wrong-patient-refund', proofAttachment: { id: 'proof-wrong-patient', fileName: 'proof.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,dGVzdA==', fileSize: '1 KB' } }), /ERR_INVOICE_PATIENT_MISMATCH/);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 1);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM medical_attachments WHERE id = ?').get('proof-wrong-patient') as { count: number }).count, 0);
+});
