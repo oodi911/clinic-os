@@ -1789,12 +1789,16 @@ export function createClinicApp(
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_MANUAL_SETTLEMENT' });
       return;
     }
-    const sourceTransactionIds = Array.isArray(input?.sourceTransactionIds)
-      ? [...new Set(input!.sourceTransactionIds.filter((id): id is string => typeof id === 'string' && id.length > 0))]
-      : [];
-    const sourceAllocationRefs = Array.isArray(input?.sourceAllocationRefs)
-      ? input!.sourceAllocationRefs.filter(ref => ref && typeof ref.transactionId === 'string' &&
-          (ref.method === 'InstaPay' || ref.method === 'Card') && Number.isFinite(ref.amount))
+    const rawSourceIds = input?.sourceTransactionIds;
+    const sourceIdsValid = rawSourceIds === undefined || (Array.isArray(rawSourceIds) &&
+      rawSourceIds.every(id => typeof id === 'string' && id.length > 0));
+    const sourceTransactionIds = Array.isArray(rawSourceIds) ? [...new Set(rawSourceIds as string[])] : [];
+    const rawAllocationRefs = input?.sourceAllocationRefs;
+    const allocationRefsValid = rawAllocationRefs === undefined || (Array.isArray(rawAllocationRefs) &&
+      rawAllocationRefs.every(ref => ref && typeof ref.transactionId === 'string' &&
+        (ref.method === 'InstaPay' || ref.method === 'Card') && Number.isFinite(ref.amount) && ref.amount > 0));
+    const sourceAllocationRefs = Array.isArray(rawAllocationRefs)
+      ? rawAllocationRefs as NonNullable<PaymentSettlement['sourceAllocationRefs']>
       : [];
     const existingSettlements = db.listPaymentSettlements();
     const alreadyLinked = new Set(existingSettlements.flatMap(item => item.sourceTransactionIds ?? []));
@@ -1829,7 +1833,7 @@ export function createClinicApp(
     const linkedGross = linkedAmountsAll.length > 0 && linkedAmountsAll.every(value => value !== null)
       ? linkedAmountsAll.reduce((sum, value) => sum + Number(value), 0)
       : null;
-    if (sourceTransactionIds.length + sourceAllocationRefs.length > 100 ||
+    if (!sourceIdsValid || !allocationRefsValid || sourceTransactionIds.length + sourceAllocationRefs.length > 100 ||
       new Set(sourceAllocationRefs.map(ref => `${ref.transactionId}:${ref.method}`)).size !== sourceAllocationRefs.length ||
       sourceTransactionIds.some(id => sourceAllocationRefs.some(ref => ref.transactionId === id)) ||
       (sourceTransactionIds.length + sourceAllocationRefs.length > 0 &&
