@@ -3659,6 +3659,20 @@ export class ClinicDatabase {
         continue;
       }
 
+      // Refunds are Owner/Admin-only even when the actor can collect payments.
+      if (
+        op.entityType === 'payment' &&
+        params.actor.role === 'cashier' &&
+        (op.payload as { transaction?: { type?: string } } | null)?.transaction?.type === 'Refund'
+      ) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
       // Offline operations must be bound to the authenticated account.
       // Missing ownership metadata is rejected as well: otherwise a client could
       // replay an unowned legacy operation under a different user's session.
