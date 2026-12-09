@@ -58,7 +58,6 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'overview' ||
       screen === 'cashier' ||
       screen === 'custody' ||
-      screen === 'financials' ||
       screen === 'settings'
     );
   }
@@ -263,7 +262,7 @@ export function canCreateInvoices(role: UserRole): boolean {
 }
 
 export function canIssueRefunds(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'cashier' || role === 'receptionist';
+  return role === 'owner' || role === 'admin' || role === 'receptionist';
 }
 
 export function getTherapistAvailabilityConflictMessage(
