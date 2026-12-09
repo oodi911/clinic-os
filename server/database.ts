@@ -2767,21 +2767,35 @@ export class ClinicDatabase {
           a.status === 'Open' &&
           (a.currency ?? 'EGP') === targetCurrency
       );
-      if (!toDrawer) {
-        throw new Error('ERR_TARGET_DRAWER_CLOSED_OR_MISSING');
-      }
-      if (toDrawer) {
-        const updatedTo: CashCustodyAccount = {
-          ...toDrawer,
-          cashReceivedFromHandover: fromCents(
-            toCents(toDrawer.cashReceivedFromHandover ?? 0) + handoverCents
-          ),
-        };
-        this.db
-          .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
-          .run(updatedTo.id, JSON.stringify(updatedTo), now);
-        updatedAccounts.push(updatedTo);
-      }
+      // A doctor may receive the secretary's cash settlement without having
+      // an operational shift drawer. Create a separate recipient custody
+      // ledger instead of forcing the doctor to open a cashier drawer.
+      const updatedTo: CashCustodyAccount = toDrawer
+        ? {
+            ...toDrawer,
+            cashReceivedFromHandover: fromCents(
+              toCents(toDrawer.cashReceivedFromHandover ?? 0) + handoverCents
+            ),
+          }
+        : {
+            id: `cust-recipient-${params.handover.toEmployeeId}-${crypto.randomUUID().slice(0, 8)}`,
+            employeeId: params.handover.toEmployeeId,
+            employeeName: params.handover.toEmployeeName,
+            role: 'Doctor custody recipient',
+            date: new Date().toISOString().slice(0, 10),
+            currency: targetCurrency,
+            openingBalance: 0,
+            cashCollections: 0,
+            cashRefunds: 0,
+            cashReceivedFromHandover: fromCents(handoverCents),
+            cashHandedOver: 0,
+            actualCountedCash: null,
+            status: 'Open',
+          };
+      this.db
+        .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+        .run(updatedTo.id, JSON.stringify(updatedTo), now);
+      updatedAccounts.push(updatedTo);
 
       this.db
         .prepare(
