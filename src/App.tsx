@@ -28,6 +28,7 @@ import {
   PaymentTransaction,
   PendingSyncOperation,
   RefundChannel,
+  RefundRequest,
   ScreenId,
   StaffUser,
   TechnicalIssue,
@@ -2878,314 +2879,41 @@ export default function App() {
   };
 
   const handleIssueRefund = async (payload: {
-    invoiceId: string;
-    patientId: string;
-    amount: number;
-    refundChannel: RefundChannel;
-    linkedPaymentId?: string;
-    notes: string;
-    idempotencyKey?: string;
-    proofAttachment?: {
-      id: string;
-      fileName: string;
-      mimeType: string;
-      dataUrl: string;
-      fileSize: string;
-    };
-  }): Promise<PaymentTransaction | null> => {
+    invoiceId: string; patientId: string; amount: number; refundChannel: RefundChannel;
+    linkedPaymentId?: string; notes: string; idempotencyKey?: string;
+    proofAttachment?: { id: string; fileName: string; mimeType: string; dataUrl: string; fileSize: string };
+  }): Promise<RefundRequest | null> => {
     if (!canIssueRefunds(currentRole) || !currentUser) {
-      captureTechnicalIssue({
-        category: 'Auth',
-        severity: 'High',
-        module: 'handleIssueRefund',
-        description: `Unauthorized refund attempt blocked for role ${currentRole}`,
-        errorCode: 'ERR_FORBIDDEN_REFUND',
-      });
-      throw new Error(
-        locale === 'ar'
-          ? 'غير مصرح لهذا الدور بتنفيذ الاسترداد.'
-          : 'Your role is not authorized to issue refunds.'
-      );
+      throw new Error(locale === 'ar' ? 'غير مصرح لهذا الدور بطلب الاسترداد.' : 'Your role is not authorized to request refunds.');
     }
-
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw new Error(locale === 'ar' ? 'طلب الاسترداد يحتاج اتصالاً بالإنترنت لإرساله لاعتماد الطبيب.' : 'Refund requests require an internet connection for doctor approval.');
+    }
     const targetInvoice = invoices.find((inv) => inv.id === payload.invoiceId);
-    if (!targetInvoice) {
-      throw new Error('Invoice not found.');
-    }
+    if (!targetInvoice || targetInvoice.patientId !== payload.patientId) throw new Error('Invoice not found or patient mismatch.');
     const refundCents = toCents(payload.amount);
     if (refundCents <= 0 || refundCents > toCents(targetInvoice.paidAmount)) {
-      throw new Error(
-        locale === 'ar'
-          ? 'مبلغ الاسترداد غير صالح أو يتجاوز الرصيد المدفوع.'
-          : 'Refund amount exceeds refundable paid invoice balance.'
-      );
+      throw new Error(locale === 'ar' ? 'مبلغ الاسترداد غير صالح أو يتجاوز الرصيد المدفوع.' : 'Refund amount exceeds refundable paid invoice balance.');
     }
-    if (
-      payload.refundChannel === 'InstaPay' &&
-      !payload.proofAttachment?.dataUrl
-    ) {
-      throw new Error(
-        locale === 'ar'
-          ? 'إرفاق صورة إثبات InstaPay إلزامي قبل تأكيد الاسترداد.'
-          : 'InstaPay screenshot proof is mandatory for InstaPay refunds.'
-      );
+    if (payload.refundChannel === 'InstaPay' && !payload.proofAttachment?.dataUrl) {
+      throw new Error(locale === 'ar' ? 'إرفاق صورة إثبات InstaPay إلزامي قبل إرسال الطلب.' : 'InstaPay screenshot proof is mandatory before submitting the request.');
     }
-
-    const idemKey =
-      payload.idempotencyKey ?? createEntityId(`idem-rfd-${payload.invoiceId}`);
-    if (processedFinancialKeysRef.current.has(idemKey)) {
-      return null;
-    }
-
-    const shouldTryServer = typeof navigator === 'undefined' || navigator.onLine;
-    if (shouldTryServer) {
-      try {
-        const res = await apiFetch('/api/refunds', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-device-id': deviceIdRef.current,
-          },
-          body: JSON.stringify({
-            deviceId: deviceIdRef.current,
-            invoiceId: payload.invoiceId,
-            patientId: payload.patientId,
-            amount: fromCents(refundCents),
-            refundChannel: payload.refundChannel,
-            linkedPaymentId: payload.linkedPaymentId,
-            notes: payload.notes,
-            idempotencyKey: idemKey,
-            proofAttachment: payload.proofAttachment,
-          }),
-        });
-        const data = (await res.json()) as {
-          ok?: boolean;
-          transaction?: PaymentTransaction;
-          invoice?: Invoice;
-          updatedCustody?: CashCustodyAccount | null;
-          attachment?: MedicalAttachmentRecord | null;
-          errorCode?: string;
-          error?: string;
-        };
-
-        if (!res.ok || !data.ok || !data.transaction || !data.invoice) {
-          const code = data.errorCode || 'ERR_REFUND_REJECTED';
-          const readable =
-            code === 'ERR_INSUFFICIENT_CUSTODY_CASH'
-              ? locale === 'ar'
-                ? 'الرصيد النقدي في الدرج غير كافٍ لتغطية هذا الاسترداد.'
-                : 'Insufficient cash in active Custody drawer for this Cash refund.'
-              : code === 'ERR_NO_OPEN_CUSTODY_DRAWER'
-                ? locale === 'ar'
-                  ? 'يجب فتح درج عهدة نقدية قبل تنفيذ الاسترداد النقدي.'
-                  : 'Open a Cash Custody drawer before issuing a Cash refund.'
-                : data.error || code;
-          throw new Error(readable);
-        }
-
-        processedFinancialKeysRef.current.add(idemKey);
-        await atomicFinancialCommit({
-          payments: [data.transaction],
-          invoices: [data.invoice],
-          custodyAccounts: data.updatedCustody ? [data.updatedCustody] : undefined,
-          attachments: data.attachment ? [data.attachment] : undefined,
-        });
-
-        setTransactions((prev) => [data.transaction!, ...prev]);
-        setInvoices((prev) =>
-          prev.map((inv) => (inv.id === data.invoice!.id ? data.invoice! : inv))
-        );
-        if (data.updatedCustody) {
-          setCustodyAccounts((prev) =>
-            prev.map((acc) =>
-              acc.id === data.updatedCustody!.id ? data.updatedCustody! : acc
-            )
-          );
-        }
-        if (data.attachment) {
-          const att = data.attachment;
-          setAttachments((prev) => [att, ...prev]);
-          setPatients((prev) =>
-            prev.map((pat) => {
-              if (pat.id !== att.patientId) return pat;
-              const nextPat = {
-                ...pat,
-                documents: [
-                  {
-                    id: att.id,
-                    title: att.title,
-                    category: att.category,
-                    uploadedAt: att.uploadedAt,
-                    fileSize: att.fileSize,
-                    notes: att.notes,
-                    mimeType: att.mimeType,
-                    dataUrl: att.dataUrl,
-                  },
-                  ...pat.documents,
-                ],
-              };
-              void putEntityRecord(STORES.PATIENTS, nextPat);
-              return nextPat;
-            })
-          );
-        }
-
-        setReceiptModalTx(data.transaction);
-        await applyServerSnapshot(currentUser.role);
-        return data.transaction;
-      } catch (err) {
-        const isNetworkError =
-          err instanceof TypeError ||
-          (typeof navigator !== 'undefined' && !navigator.onLine);
-        if (!isNetworkError) {
-          captureTechnicalIssue({
-            category: 'Financial',
-            severity: 'High',
-            module: 'handleIssueRefund',
-            description:
-              err instanceof Error ? err.message : 'Refund rejected by server.',
-            errorCode: 'ERR_REFUND_SERVER',
-          });
-          throw err;
-        }
-      }
-    }
-
-    // Offline atomic IDB refund commit path
-    const invoiceCurrency: CurrencyCode = targetInvoice.currency ?? 'USD';
-    const actorEmployeeId = currentUser.employeeId || 'emp-1';
-    let updatedCustody: CashCustodyAccount | undefined;
-    if (payload.refundChannel === 'Cash') {
-      const openDrawer = findActiveOpenCustodyAccount(
-        custodyAccounts,
-        actorEmployeeId,
-        invoiceCurrency
-      );
-      if (!openDrawer) {
-        throw new Error(
-          locale === 'ar'
-            ? `لا يوجد درج عهدة نقدية مفتوح بعملة ${invoiceCurrency} لهذا الموظف.`
-            : `Open a Cash Custody drawer in ${invoiceCurrency} before issuing a Cash refund.`
-        );
-      }
-      const recon = computeCustodyReconciliation(openDrawer);
-      if (refundCents > toCents(recon.expectedCash)) {
-        throw new Error(
-          locale === 'ar'
-            ? 'الرصيد النقدي في الدرج غير كافٍ لتغطية الاسترداد النقدي.'
-            : 'Insufficient cash in active Custody drawer for this Cash refund.'
-        );
-      }
-      updatedCustody = {
-        ...openDrawer,
-        cashRefunds: addCurrency(
-          openDrawer.cashRefunds ?? 0,
-          fromCents(refundCents)
-        ),
-      };
-    }
-
-    const receiptNum = generateReceiptNumber('Refund', TODAY_DATE);
-    const txId = createEntityId('tx');
-    let newAttachment: MedicalAttachmentRecord | undefined;
-    if (payload.refundChannel === 'InstaPay' && payload.proofAttachment) {
-      newAttachment = {
-        id: payload.proofAttachment.id,
-        patientId: payload.patientId,
-        title: `InstaPay Refund Proof — ${receiptNum}`,
-        category: 'InstaPay Refund Proof',
-        uploadedAt: TODAY_DATE,
-        fileSize: payload.proofAttachment.fileSize,
-        notes: `Evidence uploaded by ${currentUser.displayName} for ${targetInvoice.invoiceNumber}`,
-        mimeType: payload.proofAttachment.mimeType,
-        dataUrl: payload.proofAttachment.dataUrl,
-        invoiceId: targetInvoice.id,
-        paymentTransactionId: txId,
-        uploadedByEmployeeId: actorEmployeeId,
-      };
-    }
-
-    const newTx: PaymentTransaction = {
-      id: txId,
-      receiptNumber: receiptNum,
-      invoiceId: payload.invoiceId,
-      patientId: payload.patientId,
-      currency: invoiceCurrency,
-      amount: fromCents(refundCents),
-      method: payload.refundChannel === 'Cash' ? 'Cash' : 'Bank Transfer',
-      type: 'Refund',
-      date: TODAY_DATE,
-      timestamp: new Date().toTimeString().slice(0, 5),
-      collectedByEmployeeId: actorEmployeeId,
-      authorizedByEmployeeId: currentUser.id,
-      authorizedByName: currentUser.displayName,
-      refundChannel: payload.refundChannel,
-      linkedPaymentId: payload.linkedPaymentId,
-      refundProofAttachmentId: newAttachment?.id,
-      proofFileName: payload.proofAttachment?.fileName,
-      notes: payload.notes,
-      idempotencyKey: idemKey,
-      reprintCount: 0,
-    };
-
-    const nextInvoice = computeUpdatedInvoiceTotals(
-      targetInvoice,
-      newTx.amount,
-      'Refund'
-    );
-    const auditEntry = createAuditLogEntry({
-      actor: currentUser.displayName,
-      actorRole: currentUser.role,
-      deviceId: deviceIdRef.current,
-      entityType: 'payment',
-      entityId: newTx.id,
-      action: 'refund',
-      summary: `Offline ${payload.refundChannel} refund $${newTx.amount.toFixed(2)} (${receiptNum})`,
-      result: 'Success',
+    if (!currentUser.employeeId) throw new Error(locale === 'ar' ? 'يجب ربط حساب الموظف بملف موظف قبل طلب الاسترداد.' : 'This account must be linked to an employee before requesting a refund.');
+    const idemKey = payload.idempotencyKey ?? createEntityId(`idem-rfd-${payload.invoiceId}`);
+    const response = await apiFetch('/api/refund-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-device-id': deviceIdRef.current },
+      body: JSON.stringify({
+        invoiceId: payload.invoiceId, patientId: payload.patientId, amount: fromCents(refundCents),
+        refundChannel: payload.refundChannel, linkedPaymentId: payload.linkedPaymentId,
+        notes: payload.notes, idempotencyKey: idemKey, proofAttachment: payload.proofAttachment,
+      }),
     });
-    const pendingOp = createPendingOperation({
-      entityType: 'payment',
-      entityId: newTx.id,
-      operationType: 'create',
-      payload: {
-        transaction: newTx,
-        proofAttachment: payload.proofAttachment,
-      },
-      idempotencyKey: idemKey,
-      deviceId: deviceIdRef.current,
-    });
-
-    await atomicFinancialCommit({
-      payments: [newTx],
-      invoices: [nextInvoice],
-      custodyAccounts: updatedCustody ? [updatedCustody] : undefined,
-      attachments: newAttachment ? [newAttachment] : undefined,
-      auditLogs: [auditEntry],
-      pendingOperations: [pendingOp],
-    });
-
+    const data = await response.json() as { ok?: boolean; request?: RefundRequest; errorCode?: string; error?: string };
+    if (!response.ok || !data.ok || !data.request) throw new Error(data.error || data.errorCode || 'Refund request was rejected.');
     processedFinancialKeysRef.current.add(idemKey);
-    setTransactions((prev) => [newTx, ...prev]);
-    setInvoices((prev) =>
-      prev.map((inv) => (inv.id === nextInvoice.id ? nextInvoice : inv))
-    );
-    if (updatedCustody) {
-      setCustodyAccounts((prev) =>
-        prev.map((acc) =>
-          acc.id === updatedCustody!.id ? updatedCustody! : acc
-        )
-      );
-    }
-    if (newAttachment) {
-      setAttachments((prev) => [newAttachment!, ...prev]);
-    }
-    setAuditLogs((prev) => [auditEntry, ...prev]);
-    const nextOps = [pendingOp, ...pendingOpsRef.current];
-    pendingOpsRef.current = nextOps;
-    setPendingOperations(nextOps);
-
-    setReceiptModalTx(newTx);
-    return newTx;
+    await applyServerSnapshot(currentUser.role);
+    return data.request;
   };
 
   const handleRecordHandover = async (
@@ -4124,7 +3852,15 @@ export default function App() {
                   onOpenCustodyDrawer={handleOpenCustodyDrawer}
                   onPrintReceipt={(tx) => setReceiptModalTx(tx)}
                 />
-                <FinancialOperationsView currentRole={currentRole} transactions={transactions} auditLogs={auditLogs} />
+                <FinancialOperationsView
+                  currentRole={currentRole}
+                  transactions={transactions}
+                  auditLogs={auditLogs}
+                  onRefundProcessed={async (transaction) => {
+                    setReceiptModalTx(transaction);
+                    if (currentUser) await applyServerSnapshot(currentUser.role);
+                  }}
+                />
                 </>
               )}
 
