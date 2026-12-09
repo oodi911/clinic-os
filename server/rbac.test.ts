@@ -237,7 +237,7 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
     const cashierResults = db.pushSyncOperations({
       actor: cashier,
       deviceId: 'dev-1',
-      operations: cashierDeniedOps,
+      operations: cashierDeniedOps.map((op) => ({ ...op, actorUserId: cashier.id })),
     });
     assert.equal(cashierResults.length, cashierDeniedOps.length);
     for (const r of cashierResults) {
@@ -249,7 +249,9 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
     const therapistResults = db.pushSyncOperations({
       actor: therapist,
       deviceId: 'dev-2',
-      operations: [makeOp('op-t-pay', 'payment', 'tx-t-1', 'create', { id: 'tx-t-1' }, 'dev-2')],
+      operations: [
+        { ...makeOp('op-t-pay', 'payment', 'tx-t-1', 'create', { id: 'tx-t-1' }, 'dev-2'), actorUserId: therapist.id },
+      ],
     });
     assert.equal(therapistResults[0]?.status, 'rejected');
     assert.equal(therapistResults[0]?.error, 'ERR_FORBIDDEN_ROLE');
@@ -261,7 +263,8 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
       actor: receptionist,
       deviceId: 'dev-other',
       operations: [
-        makeOp(
+        {
+          ...makeOp(
           'op-r-override',
           'appointment',
           'apt-conflict-test',
@@ -275,7 +278,9 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
             },
           },
           'dev-other'
-        ),
+          ),
+          actorUserId: receptionist.id,
+        },
       ],
     });
     assert.equal(
@@ -289,7 +294,8 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
       actor: owner,
       deviceId: 'dev-owner',
       operations: [
-        makeOp(
+        {
+          ...makeOp(
           'op-o-override',
           'appointment',
           'apt-owner-override',
@@ -303,7 +309,9 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
             },
           },
           'dev-owner'
-        ),
+          ),
+          actorUserId: owner.id,
+        },
       ],
     });
     assert.equal(ownerOverrideRes[0]?.status, 'synced');
