@@ -2069,7 +2069,8 @@ export class ClinicDatabase {
       role === 'admin' ||
       role === 'cashier' ||
       role === 'receptionist' ||
-      role === 'accountant';
+      role === 'accountant' ||
+      role === 'doctor';
     const includeClinicalEmr =
       role === 'owner' ||
       role === 'admin' ||
