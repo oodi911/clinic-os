@@ -447,7 +447,7 @@ export function ReceiptPrintModal({
               </p>
             )}
 
-            {isRefund && transaction.refundChannel === 'InstaPay' && (
+            {isRefund && (
               <div className="rounded border border-line-strong bg-canvas p-2 space-y-1.5 text-[10px] text-ink-muted">
                 <div className="flex items-start gap-1.5">
                   <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
