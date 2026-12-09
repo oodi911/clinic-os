@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
-import type { AuditLogEntry, FinancialEvidence, FinancialMovement, FinancialPaymentMethod, PaymentSettlement, PaymentTransaction, PayrollRecord, UserRole } from '../types/clinic';
+import type { AuditLogEntry, FinancialEvidence, FinancialMovement, FinancialPaymentMethod, PaymentSettlement, PaymentTransaction, PayrollRecord, RefundRequest, UserRole } from '../types/clinic';
 import { apiFetch } from '../services/apiClient';
 import { useI18n } from '../i18n/I18nContext';
 
-type Props = { currentRole: UserRole; transactions: PaymentTransaction[]; auditLogs: AuditLogEntry[] };
-type Tab = 'movements' | 'payroll' | 'settlements';
+type Props = {
+  currentRole: UserRole;
+  transactions: PaymentTransaction[];
+  auditLogs: AuditLogEntry[];
+  onRefundProcessed: (transaction: PaymentTransaction) => Promise<void>;
+};
+type Tab = 'movements' | 'payroll' | 'settlements' | 'refunds';
 
 const methods: FinancialPaymentMethod[] = ['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'];
 const money = (n: number, currency: string, locale: string) =>
   new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-EG', { style: 'currency', currency, maximumFractionDigits: 2 }).format(n);
 
-export function FinancialOperationsView({ currentRole, transactions, auditLogs }: Props) {
+export function FinancialOperationsView({ currentRole, transactions, auditLogs, onRefundProcessed }: Props) {
   const { locale, tx } = useI18n();
   const [tab, setTab] = useState<Tab>('movements');
   const [movements, setMovements] = useState<FinancialMovement[]>([]);
   const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
   const [settlements, setSettlements] = useState<PaymentSettlement[]>([]);
+  const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
   const [showSettlement, setShowSettlement] = useState(false);
   const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });
   const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);
@@ -81,6 +87,7 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs }
         apiFetch('/api/financial-movements'),
         ['owner','admin','doctor','accountant','hr'].includes(currentRole) ? apiFetch('/api/payroll') : Promise.resolve(null),
         apiFetch('/api/payment-settlements'),
+        apiFetch('/api/refund-requests'),
       ]);
       for (const response of requests) if (response && !response.ok) throw new Error(tx('Could not load financial operations.', 'تعذر تحميل العمليات المالية.'));
       const movementData = await requests[0].json();
@@ -88,6 +95,8 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs }
       if (requests[1]) { const data = await requests[1].json(); setPayroll(data.payroll ?? []); }
       const settlementData = await requests[2].json();
       setSettlements(settlementData.settlements ?? []);
+      const refundData = await requests[3].json();
+      setRefundRequests(refundData.requests ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : tx('Loading failed.', 'فشل التحميل.')); }
     finally { setLoading(false); }
   }, [currentRole, tx]);
@@ -126,6 +135,39 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs }
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : tx('Status change failed.', 'تعذر تغيير الحالة.')); }
     finally { setBusy(false); }
+  };
+
+  const approveRefund = async (item: RefundRequest) => {
+    setBusy(true); setError('');
+    try {
+      const response = await apiFetch('/api/refund-requests/' + encodeURIComponent(item.id) + '/approve', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.transaction) throw new Error(data.error || data.errorCode || tx('Refund approval failed.', 'تعذر اعتماد الاسترداد.'));
+      await onRefundProcessed(data.transaction as PaymentTransaction);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : tx('Refund approval failed.', 'تعذر اعتماد الاسترداد.'));
+    } finally { setBusy(false); }
+  };
+
+  const rejectRefund = async (item: RefundRequest) => {
+    setBusy(true); setError('');
+    try {
+      const response = await apiFetch('/api/refund-requests/' + encodeURIComponent(item.id) + '/reject', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: tx('Rejected by reviewing doctor after review.', 'رفض الطبيب الطلب بعد المراجعة.') }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || data.errorCode || tx('Refund rejection failed.', 'تعذر رفض الاسترداد.'));
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : tx('Refund rejection failed.', 'تعذر رفض الاسترداد.'));
+    } finally { setBusy(false); }
   };
 
   const submitSettlement = async () => {
@@ -228,9 +270,29 @@ export function FinancialOperationsView({ currentRole, transactions, auditLogs }
       <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>
       {['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
       <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>
+      <button onClick={() => setTab('refunds')} className={`px-4 py-2 text-sm font-semibold ${tab === 'refunds' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Refund approvals', 'اعتمادات الاسترداد')} ({refundRequests.filter(item => item.status === 'pending').length})</button>
     </div>
     {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-    {tab === 'settlements' ? <div className="mt-4">
+    {tab === 'refunds' ? <div className="mt-4 space-y-3">
+      <p className="text-sm text-ink-muted">{tx('Front desk submits the request; only the Owner or Doctor can approve and issue the refund. The original cashier drawer is adjusted for cash refunds.', 'الاستقبال يرسل الطلب؛ المالك أو الطبيب فقط يعتمد وينفذ الاسترداد. ويُخصم الاسترداد النقدي من درج الموظف الذي طلبه.')}</p>
+      {loading ? <p className="py-8 text-center text-sm text-ink-muted">{tx('Loading…','جارٍ التحميل…')}</p> : refundRequests.length === 0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-ink-muted">{tx('No refund requests.','لا توجد طلبات استرداد.')}</p> : refundRequests.map(item => <article key={item.id} className="rounded-xl border border-line p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><div className="font-semibold text-ink">{item.id} · {item.invoiceId}</div>
+            <div className="mt-1 text-xs text-ink-muted">{tx('Requested by','طلبه')}: {item.requestedByName} · {item.refundChannel} · {new Date(item.requestedAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</div>
+            {item.notes && <p className="mt-2 text-sm text-ink-muted">{item.notes}</p>}
+            {item.proofAttachment && <p className="mt-1 text-xs text-ink-muted">{tx('Proof attached','تم إرفاق الإثبات')}: {item.proofAttachment.fileName}</p>}
+            {item.reviewedByName && <p className="mt-1 text-xs text-ink-muted">{tx('Reviewed by','راجعه')}: {item.reviewedByName}</p>}
+            {item.rejectionReason && <p className="mt-1 text-sm text-red-600">{item.rejectionReason}</p>}
+            {item.processedTransactionId && <p className="mt-1 text-xs text-ink-muted">{tx('Refund receipt','إيصال الاسترداد')}: {item.processedTransactionId}</p>}
+          </div>
+          <div className="text-end"><div className="font-bold tabular-nums text-ink">{money(item.amount,item.currency,locale)}</div><span className={`mt-1 inline-flex rounded-full px-2 py-1 text-xs ${statusClass(item.status === 'processed' ? 'paid' : item.status === 'rejected' ? 'rejected' : 'pending')}`}>{item.status}</span></div>
+        </div>
+        {canReview && item.status === 'pending' && <div className="mt-3 flex flex-wrap gap-2">
+          <button disabled={busy} onClick={() => void approveRefund(item)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"><CheckCircle2 size={14}/>{tx('Approve & issue refund','اعتماد وصرف الاسترداد')}</button>
+          <button disabled={busy} onClick={() => void rejectRefund(item)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs text-red-700"><XCircle size={14}/>{tx('Reject request','رفض الطلب')}</button>
+        </div>}
+      </article>)}
+    </div> : tab === 'settlements' ? <div className="mt-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-ink-muted">{tx('Paper / manual workflow only. No bank, InstaPay or POS API connection.', 'إجراء ورقي/يدوي فقط. لا يوجد ربط مع البنك أو InstaPay أو جهاز POS.')}</p><button onClick={()=>setShowSettlement(v=>!v)} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"><Plus size={16} className="inline"/> {tx('Record settlement','تسجيل تسوية')}</button></div>
       {showSettlement && <div className="mb-4 grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
         <label className="text-sm">{tx('Method','الطريقة')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.method} onChange={e=>{setSettlementForm(v=>({...v,method:e.target.value as PaymentSettlement['method']}));setSelectedSourceIds([]);setSelectedSourceAllocationRefs([]);}}><option value="InstaPay">InstaPay</option><option value="Card">Visa / POS</option></select></label>
