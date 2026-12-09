@@ -2754,6 +2754,9 @@ export class ClinicDatabase {
           a.status === 'Open' &&
           (a.currency ?? 'EGP') === targetCurrency
       );
+      if (!toDrawer) {
+        throw new Error('ERR_TARGET_DRAWER_CLOSED_OR_MISSING');
+      }
       if (toDrawer) {
         const updatedTo: CashCustodyAccount = {
           ...toDrawer,
