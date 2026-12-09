@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AuthUser } from '../src/types/clinic.ts';
+import type {
+  AuthUser,
+  FinancialMovement,
+  PayrollRecord,
+  PaymentSettlement,
+} from '../src/types/clinic.ts';
 import { ClinicDatabase, hashPassword } from './database.ts';
 import {
   buildProfessionalDemoDataset,
@@ -29,6 +34,9 @@ export interface DemoDatasetCounts {
   transactions: number;
   custodyAccounts: number;
   handovers: number;
+  financialMovements: number;
+  payrollRecords: number;
+  paymentSettlements: number;
 }
 
 export interface DemoStatusPayload {
@@ -55,6 +63,9 @@ const DEMO_TABLES_TO_CLEAR = [
   'sessions',
   'login_rate_limits',
   'idempotency_records',
+  'financial_movements',
+  'payroll_records',
+  'payment_settlements',
   'collection_requests',
   'body_annotations',
   'medical_attachments',
@@ -77,6 +88,221 @@ const DEMO_TABLES_TO_CLEAR = [
   'users',
   'schema_meta',
 ] as const;
+
+const DEMO_FINANCIAL_MOVEMENTS: FinancialMovement[] = [
+  {
+    id: 'fin-demo-expense-paid',
+    movementType: 'expense',
+    amount: 1850,
+    currency: 'EGP',
+    method: 'Cash',
+    category: 'Utilities',
+    description: 'Electricity bill — November',
+    status: 'paid',
+    requestedByUserId: 'usr-secretary',
+    requestedByName: 'Dina Samir',
+    requestedAt: '2026-11-12T09:10:00.000Z',
+    reviewedByUserId: 'usr-owner',
+    reviewedByName: 'Dr. Clara Chen',
+    reviewedAt: '2026-11-12T09:20:00.000Z',
+    paidAt: '2026-11-12T10:00:00.000Z',
+    paidByUserId: 'usr-secretary',
+    paidByName: 'Dina Samir',
+    recipientName: 'Electricity Company',
+    referenceNumber: 'ELEC-NOV-2026',
+    evidence: [],
+    notes: 'Paid after owner approval.',
+  },
+  {
+    id: 'fin-demo-withdrawal-pending',
+    movementType: 'withdrawal',
+    amount: 650,
+    currency: 'EGP',
+    method: 'Cash',
+    category: 'Petty Cash',
+    description: 'Emergency clinic supplies',
+    status: 'pending',
+    requestedByUserId: 'usr-secretary',
+    requestedByName: 'Dina Samir',
+    requestedAt: '2026-11-14T10:30:00.000Z',
+    evidence: [],
+    notes: 'Awaiting doctor approval.',
+  },
+  {
+    id: 'fin-demo-deposit-approved',
+    movementType: 'bank_deposit',
+    amount: 7200,
+    currency: 'EGP',
+    method: 'Bank Deposit',
+    category: 'Cash Deposit',
+    description: 'Daily cash safe deposit',
+    status: 'approved',
+    requestedByUserId: 'usr-cashier',
+    requestedByName: 'Karim Nabil',
+    requestedAt: '2026-11-13T17:40:00.000Z',
+    reviewedByUserId: 'usr-owner',
+    reviewedByName: 'Dr. Clara Chen',
+    reviewedAt: '2026-11-13T17:50:00.000Z',
+    recipientName: 'Clinic bank account',
+    referenceNumber: 'DEP-131126-01',
+    evidence: [],
+    notes: 'Approved; deposit confirmation pending.',
+  },
+];
+
+const DEMO_PAYROLL_RECORDS: PayrollRecord[] = [
+  {
+    id: 'payroll-demo-paid',
+    employeeId: 'emp-1',
+    employeeName: 'Layla Hassan',
+    periodStart: '2026-11-01',
+    periodEnd: '2026-11-30',
+    baseSalary: 9000,
+    allowances: 750,
+    deductions: 250,
+    netPay: 9500,
+    currency: 'EGP',
+    status: 'paid',
+    preparedByUserId: 'usr-hr',
+    preparedByName: 'Mariam Adel',
+    preparedAt: '2026-11-25T10:00:00.000Z',
+    approvedByUserId: 'usr-owner',
+    approvedByName: 'Dr. Clara Chen',
+    approvedAt: '2026-11-26T09:00:00.000Z',
+    paidByUserId: 'usr-owner',
+    paidByName: 'Dr. Clara Chen',
+    paidAt: '2026-11-27T12:00:00.000Z',
+    paymentMethod: 'Bank Transfer',
+    paymentReference: 'PAYROLL-NOV-LH',
+    evidence: [],
+    notes: 'Demo payroll: approved and paid.',
+  },
+  {
+    id: 'payroll-demo-approved',
+    employeeId: 'emp-5',
+    employeeName: 'Karim Nabil',
+    periodStart: '2026-12-01',
+    periodEnd: '2026-12-31',
+    baseSalary: 8000,
+    allowances: 500,
+    deductions: 0,
+    netPay: 8500,
+    currency: 'EGP',
+    status: 'approved',
+    preparedByUserId: 'usr-hr',
+    preparedByName: 'Mariam Adel',
+    preparedAt: '2026-12-05T10:00:00.000Z',
+    approvedByUserId: 'usr-owner',
+    approvedByName: 'Dr. Clara Chen',
+    approvedAt: '2026-12-06T09:00:00.000Z',
+    evidence: [],
+    notes: 'Approved; awaiting payout.',
+  },
+  {
+    id: 'payroll-demo-pending',
+    employeeId: 'emp-2',
+    employeeName: 'Omar Al-Mansoor',
+    periodStart: '2026-12-01',
+    periodEnd: '2026-12-31',
+    baseSalary: 7800,
+    allowances: 400,
+    deductions: 150,
+    netPay: 8050,
+    currency: 'EGP',
+    status: 'pending',
+    preparedByUserId: 'usr-hr',
+    preparedByName: 'Mariam Adel',
+    preparedAt: '2026-12-08T10:00:00.000Z',
+    evidence: [],
+    notes: 'Pending owner review.',
+  },
+];
+
+const DEMO_PAYMENT_SETTLEMENTS: PaymentSettlement[] = [
+  {
+    id: 'stl-demo-instapay-settled',
+    currency: 'EGP',
+    method: 'InstaPay',
+    sourceTransactionIds: ['pay-demo-03'],
+    sourceAllocationRefs: [],
+    grossAmount: 6800,
+    fees: 0,
+    netAmount: 6800,
+    receivedAmount: 6800,
+    status: 'settled',
+    requestedByUserId: 'usr-cashier',
+    requestedByName: 'Karim Nabil',
+    requestedAt: '2026-10-22T12:00:00.000Z',
+    recordedAt: '2026-10-22T12:05:00.000Z',
+    referenceNumber: 'IP-77319',
+    settlementDate: '2026-10-22',
+    receivedByEmployeeId: 'usr-owner',
+    receivedByName: 'Dr. Clara Chen',
+    receivedAt: '2026-10-23T09:00:00.000Z',
+    bankReference: 'BANK-IP-77319',
+    evidence: [],
+    notes: 'Fully reconciled InstaPay transfer.',
+  },
+  {
+    id: 'stl-demo-card-discrepancy',
+    currency: 'EGP',
+    method: 'Card',
+    sourceTransactionIds: ['pay-demo-02'],
+    sourceAllocationRefs: [],
+    grossAmount: 6800,
+    fees: 102,
+    netAmount: 6698,
+    receivedAmount: 6678,
+    status: 'discrepancy',
+    requestedByUserId: 'usr-cashier',
+    requestedByName: 'Karim Nabil',
+    requestedAt: '2026-10-20T11:00:00.000Z',
+    recordedAt: '2026-10-20T11:05:00.000Z',
+    batchNumber: 'POS-BATCH-449',
+    settlementDate: '2026-10-21',
+    receivedByEmployeeId: 'usr-owner',
+    receivedByName: 'Dr. Clara Chen',
+    receivedAt: '2026-10-22T09:00:00.000Z',
+    evidence: [],
+    notes: 'Demo discrepancy: received amount is 20 EGP below expected net.',
+  },
+  {
+    id: 'stl-demo-instapay-pending-split',
+    currency: 'EGP',
+    method: 'InstaPay',
+    sourceTransactionIds: [],
+    sourceAllocationRefs: [{ transactionId: 'pay-demo-08', method: 'InstaPay', amount: 4000 }],
+    grossAmount: 4000,
+    fees: 0,
+    netAmount: 4000,
+    status: 'pending',
+    requestedByUserId: 'usr-cashier',
+    requestedByName: 'Karim Nabil',
+    requestedAt: '2026-11-02T12:00:00.000Z',
+    referenceNumber: 'IP-80991',
+    settlementDate: '2026-11-03',
+    evidence: [],
+    notes: 'Split payment allocation awaiting settlement.',
+  },
+  {
+    id: 'stl-demo-card-pending-split',
+    currency: 'EGP',
+    method: 'Card',
+    sourceTransactionIds: [],
+    sourceAllocationRefs: [{ transactionId: 'pay-demo-13', method: 'Card', amount: 4000 }],
+    grossAmount: 4000,
+    fees: 60,
+    netAmount: 3940,
+    status: 'pending',
+    requestedByUserId: 'usr-cashier',
+    requestedByName: 'Karim Nabil',
+    requestedAt: '2026-11-07T12:00:00.000Z',
+    batchNumber: 'POS-BATCH-772',
+    settlementDate: '2026-11-08',
+    evidence: [],
+    notes: 'Card split allocation awaiting POS settlement.',
+  },
+];
 
 function isTruthyFlag(value: string | undefined): boolean {
   if (!value) return false;
@@ -332,6 +558,55 @@ export function seedIsolatedDemoDatabase(params: {
         insertHandover.run(h.id, `demo-hnd-${h.id}`, JSON.stringify(h), h.timestamp);
       }
 
+      // 7a. Financial operations: expenses, withdrawals, payroll and manual settlements
+      const insertMovement = rawDb.prepare(
+        `INSERT INTO financial_movements (id, status, movement_type, json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      );
+      for (const movement of DEMO_FINANCIAL_MOVEMENTS) {
+        insertMovement.run(
+          movement.id,
+          movement.status,
+          movement.movementType,
+          JSON.stringify(movement),
+          movement.requestedAt,
+          movement.reviewedAt ?? movement.requestedAt
+        );
+      }
+
+      const insertPayroll = rawDb.prepare(
+        `INSERT INTO payroll_records (id, employee_id, period_start, period_end, status, json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const payroll of DEMO_PAYROLL_RECORDS) {
+        insertPayroll.run(
+          payroll.id,
+          payroll.employeeId,
+          payroll.periodStart,
+          payroll.periodEnd,
+          payroll.status,
+          JSON.stringify(payroll),
+          payroll.preparedAt,
+          payroll.paidAt ?? payroll.approvedAt ?? payroll.preparedAt
+        );
+      }
+
+      const insertSettlement = rawDb.prepare(
+        `INSERT INTO payment_settlements (id, method, status, settlement_date, json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const settlement of DEMO_PAYMENT_SETTLEMENTS) {
+        insertSettlement.run(
+          settlement.id,
+          settlement.method,
+          settlement.status,
+          settlement.settlementDate ?? settlement.requestedAt.slice(0, 10),
+          JSON.stringify(settlement),
+          settlement.requestedAt,
+          settlement.receivedAt ?? settlement.recordedAt ?? settlement.requestedAt
+        );
+      }
+
       // 8. Collection Requests
       const insertCollectionReq = rawDb.prepare(
         `INSERT INTO collection_requests (id, session_id, status, json, created_at)
@@ -476,6 +751,9 @@ export function seedIsolatedDemoDatabase(params: {
       transactions: dataset.transactions.length,
       custodyAccounts: dataset.custodyAccounts.length,
       handovers: dataset.handovers.length,
+      financialMovements: DEMO_FINANCIAL_MOVEMENTS.length,
+      payrollRecords: DEMO_PAYROLL_RECORDS.length,
+      paymentSettlements: DEMO_PAYMENT_SETTLEMENTS.length,
     },
   };
 }
@@ -554,6 +832,9 @@ export class DemoModeController {
       transactions: countOf('payments'),
       custodyAccounts: countOf('cash_custody_accounts'),
       handovers: countOf('cash_handovers'),
+      financialMovements: countOf('financial_movements'),
+      payrollRecords: countOf('payroll_records'),
+      paymentSettlements: countOf('payment_settlements'),
     };
   }
 
