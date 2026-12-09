@@ -545,10 +545,15 @@ export interface PaymentSettlement {
   grossAmount: number;
   fees: number;
   netAmount: number;
+  receivedAmount?: number;
   status: 'pending' | 'requested' | 'partially_settled' | 'settled' | 'discrepancy';
   requestedByUserId: string;
   requestedByName: string;
   requestedAt: string;
+  recordedAt?: string;
+  referenceNumber?: string;
+  batchNumber?: string;
+  settlementDate?: string;
   receivedByEmployeeId?: string;
   receivedByName?: string;
   receivedAt?: string;
