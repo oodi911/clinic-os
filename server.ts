@@ -174,6 +174,14 @@ function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function isValidIsoCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 function hashLoginRateKey(clientIp: string, username: string): string {
   return crypto
     .createHash('sha256')
@@ -1784,7 +1792,7 @@ export function createClinicApp(
       !Number.isFinite(grossAmount) || grossAmount <= 0 ||
       !Number.isFinite(fees) || fees < 0 || fees > grossAmount ||
       !['EGP', 'USD'].includes(String(input.currency)) ||
-      !input.settlementDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.settlementDate) ||
+      !isValidIsoCalendarDate(input.settlementDate) ||
       !evidenceValid) {
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_MANUAL_SETTLEMENT' });
       return;
@@ -2033,7 +2041,7 @@ export function createClinicApp(
       }
       db.appendAuditLog({
         id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
-        deviceId: 'server-api', entityType: 'cash_custody', entityId: payroll.id,
+        deviceId: 'server-api', entityType: 'payroll', entityId: payroll.id,
         action: 'status_change', summary: `Payroll status changed to ${payroll.status}`,
         result: 'Success',
       });
