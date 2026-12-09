@@ -2313,7 +2313,10 @@ export class ClinicDatabase {
       const matchedMethod = configuredMethods.find(
         (m) => m.code.toLowerCase() === String(params.method).toLowerCase()
       );
-      if (matchedMethod && !matchedMethod.isActive) {
+      if (!matchedMethod) {
+        throw new Error('ERR_INVALID_PAYMENT_METHOD');
+      }
+      if (!matchedMethod.isActive) {
         throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
       }
 
@@ -2321,7 +2324,7 @@ export class ClinicDatabase {
       if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
       const collectorEmployeeId = params.actor.employeeId;
       let updatedCustody: CashCustodyAccount | null = null;
-      const isCashMethod = matchedMethod ? matchedMethod.isCash : params.method === 'Cash';
+      const isCashMethod = matchedMethod.isCash;
       if (isCashMethod) {
         const custRows = this.db
           .prepare('SELECT json FROM cash_custody_accounts')
@@ -3264,10 +3267,13 @@ export class ClinicDatabase {
           throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
         }
         const cfg = allMethodByCode.get(String(rawAlloc.methodCode ?? '').toLowerCase());
-        if (cfg && !cfg.isActive) {
+        if (!cfg) {
+          throw new Error('ERR_INVALID_PAYMENT_METHOD');
+        }
+        if (!cfg.isActive) {
           throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
         }
-        const isCash = cfg ? cfg.isCash : Boolean(rawAlloc.isCash || rawAlloc.methodCode === 'Cash');
+        const isCash = cfg.isCash;
         normalizedAllocations.push({
           methodCode: cfg ? cfg.code : rawAlloc.methodCode,
           methodNameEn: cfg ? cfg.nameEn : rawAlloc.methodNameEn || rawAlloc.methodCode,
