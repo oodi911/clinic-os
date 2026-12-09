@@ -333,7 +333,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
       <div><h2 className="text-lg font-bold text-ink">{tx('Financial operations', 'العمليات المالية')}</h2><p className="mt-1 text-sm text-ink-muted">{tx('Expenses, withdrawals and payroll with separate approval and payout steps.', 'المصروفات والسحوبات والرواتب مع فصل الاعتماد عن الصرف الفعلي.')}</p></div>
       <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm"><RefreshCw size={16}/>{tx('Refresh', 'تحديث')}</button>
     </div>
-    <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    {currentRole !== 'cashier' && <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {financialOverview.map(bucket=><article key={bucket.currency} className="rounded-xl border border-line p-3">
         <div className="mb-2 text-xs font-semibold text-ink-muted">{bucket.currency}</div>
         <div className="flex justify-between gap-2 text-sm"><span>{tx('Paid expenses','مصروفات مصروفة')}</span><b>{money(bucket.expenses,bucket.currency,locale)}</b></div>
@@ -341,7 +341,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
         <div className="mt-1 flex justify-between gap-2 text-sm"><span>{tx('Paid payroll','رواتب مصروفة')}</span><b>{money(bucket.payroll,bucket.currency,locale)}</b></div>
         <div className="mt-2 border-t border-line pt-2 text-xs text-ink-muted">{tx('Pending approvals','اعتمادات معلقة')}: {bucket.pendingApprovals} · {tx('Pending settlements','تسويات معلقة')}: {bucket.pendingSettlements}</div>
       </article>)}
-    </div>
+    </div>}
     <div className="mt-4 flex gap-2 border-b border-line">
       {currentRole !== 'cashier' && <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>}
       {['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
