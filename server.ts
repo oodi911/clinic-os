@@ -1783,7 +1783,7 @@ export function createClinicApp(
       !Number.isFinite(grossAmount) || grossAmount <= 0 ||
       !Number.isFinite(fees) || fees < 0 || fees > grossAmount ||
       !['EGP', 'USD'].includes(String(input.currency)) ||
-      !input.settlementDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(input.settlementDate) ||
+      !input.settlementDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.settlementDate) ||
       !evidenceValid) {
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_MANUAL_SETTLEMENT' });
       return;
