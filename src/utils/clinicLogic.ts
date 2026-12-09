@@ -260,7 +260,7 @@ export function canCreateInvoices(role: UserRole): boolean {
 }
 
 export function canIssueRefunds(role: UserRole): boolean {
-  return role === 'owner' || role === 'admin' || role === 'receptionist';
+  return role === 'owner' || role === 'admin' || role === 'cashier' || role === 'receptionist';
 }
 
 export function getTherapistAvailabilityConflictMessage(
