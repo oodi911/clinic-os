@@ -17,7 +17,8 @@ export function FinancialOperationsView({ currentRole }: Props) {
   const [movements, setMovements] = useState<FinancialMovement[]>([]);
   const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);\n  const [payMethod, setPayMethod] = useState<FinancialPaymentMethod>('Cash');
+  const [busy, setBusy] = useState(false);
+  const [payMethod, setPayMethod] = useState<FinancialPaymentMethod>('Cash');
   const [error, setError] = useState('');
   const [showMovement, setShowMovement] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
