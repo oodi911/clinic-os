@@ -2354,6 +2354,7 @@ export class ClinicDatabase {
       const newTx: PaymentTransaction = {
         id: txId,
         receiptNumber,
+        processedAt: new Date().toISOString(),
         invoiceId: invoice.id,
         patientId: params.patientId || invoice.patientId,
         amount: fromCents(amountCents),
@@ -2562,7 +2563,17 @@ export class ClinicDatabase {
 
       const txDate = params.date ?? TODAY_DATE;
       const now = new Date().toISOString();
-      const refundReceipt = this.nextSequenceNumber('RFD', txDate);
+      const linkedRefunds = (
+        this.db
+          .prepare('SELECT json FROM payments WHERE invoice_id = ?')
+          .all(invoice.id) as Array<{ json: string }>
+      )
+        .map((row) => JSON.parse(row.json) as PaymentTransaction)
+        .filter((transaction) => transaction.type === 'Refund' && transaction.linkedPaymentId === linkedPayment.id);
+      const refundReceiptBase = `RF${linkedPayment.receiptNumber}`;
+      const refundReceipt = linkedRefunds.length === 0
+        ? refundReceiptBase
+        : `${refundReceiptBase}-${String(linkedRefunds.length + 1).padStart(2, '0')}`;
       const txId = `tx-${crypto.randomUUID()}`;
 
       let attachment: MedicalAttachmentRecord | null = null;
@@ -2591,6 +2602,8 @@ export class ClinicDatabase {
       const newTx: PaymentTransaction = {
         id: txId,
         receiptNumber: refundReceipt,
+        originalReceiptNumber: linkedPayment.receiptNumber,
+        processedAt: now,
         invoiceId: invoice.id,
         patientId: params.patientId || invoice.patientId,
         amount: fromCents(refundCents),
