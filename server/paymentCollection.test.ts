@@ -455,3 +455,60 @@ test('refund receipt keeps the original collection code with RF prefix and uniqu
   assert.ok(second.transaction.processedAt);
 });
 
+
+
+test('cash handover creates an independent doctor custody ledger when no recipient drawer is open', (t) => {
+  const db = createDbFixture(t);
+  const source: CashCustodyAccount = {
+    id: 'cust-secretary',
+    employeeId: 'emp-1',
+    employeeName: 'Secretary',
+    role: 'Cashier',
+    date: '2026-12-09',
+    currency: 'EGP',
+    openingBalance: 500,
+    cashCollections: 1500,
+    cashRefunds: 0,
+    cashReceivedFromHandover: 0,
+    cashHandedOver: 0,
+    actualCountedCash: null,
+    status: 'Open',
+  };
+  db.db
+    .prepare('INSERT INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+    .run(source.id, JSON.stringify(source), now());
+
+  const result = db.recordHandoverAtomic({
+    actor,
+    deviceId: 'test-device',
+    idempotencyKey: 'handover-doctor-no-drawer',
+    handover: {
+      id: 'ho-doctor-no-drawer',
+      fromEmployeeId: 'emp-1',
+      fromEmployeeName: 'Secretary',
+      toEmployeeId: 'emp-doctor',
+      toEmployeeName: 'Clinic Doctor',
+      currency: 'EGP',
+      amount: 1200,
+      expectedAmount: 1200,
+      actualAmount: 1200,
+      variance: 0,
+      timestamp: now(),
+      date: '2026-12-09',
+      notes: 'Doctor received cash directly.',
+    },
+  });
+
+  assert.equal(result.duplicate, false);
+  assert.equal(result.updatedAccounts.length, 2);
+  const doctorCustody = result.updatedAccounts.find((account) => account.employeeId === 'emp-doctor');
+  assert.ok(doctorCustody);
+  assert.equal(doctorCustody.openingBalance, 0);
+  assert.equal(doctorCustody.cashReceivedFromHandover, 1200);
+  assert.equal(doctorCustody.role, 'Doctor custody recipient');
+
+  const storedSource = db.db
+    .prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get(source.id) as { json: string };
+  assert.equal((JSON.parse(storedSource.json) as CashCustodyAccount).cashHandedOver, 1200);
+});
