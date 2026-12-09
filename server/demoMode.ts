@@ -5,6 +5,7 @@ import type {
   FinancialMovement,
   PayrollRecord,
   PaymentSettlement,
+  RefundRequest,
 } from '../src/types/clinic.ts';
 import { ClinicDatabase, hashPassword } from './database.ts';
 import {
@@ -37,6 +38,7 @@ export interface DemoDatasetCounts {
   financialMovements: number;
   payrollRecords: number;
   paymentSettlements: number;
+  refundRequests: number;
 }
 
 export interface DemoStatusPayload {
@@ -66,6 +68,7 @@ const DEMO_TABLES_TO_CLEAR = [
   'financial_movements',
   'payroll_records',
   'payment_settlements',
+  'refund_requests',
   'collection_requests',
   'body_annotations',
   'medical_attachments',
@@ -301,6 +304,26 @@ const DEMO_PAYMENT_SETTLEMENTS: PaymentSettlement[] = [
     settlementDate: '2026-11-08',
     evidence: [],
     notes: 'Card split allocation awaiting POS settlement.',
+  },
+];
+
+const DEMO_REFUND_REQUESTS: RefundRequest[] = [
+  {
+    id: 'rfdreq-demo-pending-01',
+    invoiceId: 'inv-demo-24',
+    patientId: 'pat-demo-11',
+    amount: 250,
+    currency: 'EGP',
+    refundChannel: 'Cash',
+    linkedPaymentId: 'pay-demo-24',
+    notes: 'Patient cancelled one add-on service before treatment; partial refund requested.',
+    idempotencyKey: 'demo-refund-request-001',
+    status: 'pending',
+    requestedByUserId: 'usr-cashier',
+    requestedByName: 'Karim Nabil',
+    requestedByEmployeeId: 'emp-5',
+    requestedByRole: 'cashier',
+    requestedAt: '2026-11-14T11:35:00.000Z',
   },
 ];
 
@@ -607,6 +630,21 @@ export function seedIsolatedDemoDatabase(params: {
         );
       }
 
+      const insertRefundRequest = rawDb.prepare(
+        `INSERT INTO refund_requests (id, status, idempotency_key, json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      );
+      for (const refundRequest of DEMO_REFUND_REQUESTS) {
+        insertRefundRequest.run(
+          refundRequest.id,
+          refundRequest.status,
+          refundRequest.idempotencyKey,
+          JSON.stringify(refundRequest),
+          refundRequest.requestedAt,
+          refundRequest.requestedAt
+        );
+      }
+
       // 8. Collection Requests
       const insertCollectionReq = rawDb.prepare(
         `INSERT INTO collection_requests (id, session_id, status, json, created_at)
@@ -754,6 +792,7 @@ export function seedIsolatedDemoDatabase(params: {
       financialMovements: DEMO_FINANCIAL_MOVEMENTS.length,
       payrollRecords: DEMO_PAYROLL_RECORDS.length,
       paymentSettlements: DEMO_PAYMENT_SETTLEMENTS.length,
+      refundRequests: DEMO_REFUND_REQUESTS.length,
     },
   };
 }
@@ -835,6 +874,7 @@ export class DemoModeController {
       financialMovements: countOf('financial_movements'),
       payrollRecords: countOf('payroll_records'),
       paymentSettlements: countOf('payment_settlements'),
+      refundRequests: countOf('refund_requests'),
     };
   }
 
