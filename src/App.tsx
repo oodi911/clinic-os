@@ -3831,6 +3831,7 @@ export default function App() {
             {activeScreen === 'financials' &&
               canAccessScreen(currentRole, 'financials') && (
                 <>
+                {canAccessFinancials(currentRole) && (
                 <FinancialsView
                   currentRole={currentRole}
                   currentUserEmployeeId={currentUser.employeeId}
@@ -3852,10 +3853,13 @@ export default function App() {
                   onOpenCustodyDrawer={handleOpenCustodyDrawer}
                   onPrintReceipt={(tx) => setReceiptModalTx(tx)}
                 />
+                )}
                 <FinancialOperationsView
                   currentRole={currentRole}
                   transactions={transactions}
+                  invoices={invoices}
                   auditLogs={auditLogs}
+                  onCreateRefundRequest={handleIssueRefund}
                   onRefundProcessed={async (transaction) => {
                     setReceiptModalTx(transaction);
                     if (currentUser) await applyServerSnapshot(currentUser.role);
