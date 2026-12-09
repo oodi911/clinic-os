@@ -5,6 +5,7 @@ import {
   CashCustodyAccount,
   CashHandover,
   ClinicEmployee,
+  PaymentTransaction,
   CurrencyCode,
   UserRole,
 } from '../types/clinic';
@@ -32,6 +33,7 @@ interface CashCustodyViewProps {
   currentUser: AuthUser;
   accounts: CashCustodyAccount[];
   handovers: CashHandover[];
+  transactions: PaymentTransaction[];
   employees: ClinicEmployee[];
   activeCurrency?: CurrencyCode;
   onOpenCustodyDrawer: (
@@ -50,6 +52,7 @@ export function CashCustodyView({
   currentUser,
   accounts,
   handovers,
+  transactions,
   employees,
   activeCurrency = 'EGP',
   onOpenCustodyDrawer,
@@ -85,6 +88,27 @@ export function CashCustodyView({
     notes: '',
   });
   const [hoErrors, setHoErrors] = useState<ValidationErrors>({});
+
+  const dailyCollectionsByMethod = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const transaction of transactions) {
+      if (transaction.type !== 'Payment' || transaction.date !== TODAY_DATE) continue;
+      const allocations = transaction.allocations?.length
+        ? transaction.allocations
+        : [{ methodCode: String(transaction.method), amount: transaction.amount }];
+      for (const allocation of allocations) {
+        const key = allocation.methodCode || 'Other';
+        totals.set(key, (totals.get(key) ?? 0) + toCents(allocation.amount));
+      }
+    }
+    return [...totals.entries()]
+      .map(([method, cents]) => ({ method, amount: fromCents(cents) }))
+      .sort((left, right) => right.amount - left.amount);
+  }, [transactions]);
+
+  const dailyCollectionsTotal = fromCents(
+    dailyCollectionsByMethod.reduce((sum, item) => sum + toCents(item.amount), 0)
+  );
 
   const allowClose = canCloseCustody(currentRole);
 
@@ -364,6 +388,38 @@ export function CashCustodyView({
             </span>
           </div>
         </div>
+
+        <section className="rounded-xl border border-line bg-white p-4 dark:border-line dark:bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="typo-label font-semibold text-ink dark:text-ink">
+                {tx("Today's collections by payment method", 'تحصيلات اليوم حسب وسيلة الدفع')}
+              </h3>
+              <p className="typo-helper mt-1 text-ink-muted dark:text-ink-muted">
+                {tx('Payment totals are shown separately from cash physically held in the drawer.', 'تظهر التحصيلات منفصلة عن النقد الموجود فعليًا في درج العهدة.')}
+              </p>
+            </div>
+            <strong className="typo-kpi font-mono-data text-ink dark:text-ink">
+              {formatCurrency(dailyCollectionsTotal, activeCurrency, locale)}
+            </strong>
+          </div>
+          {dailyCollectionsByMethod.length > 0 ? (
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {dailyCollectionsByMethod.map((item) => (
+                <div key={item.method} className="rounded-lg bg-canvas px-3 py-2 dark:bg-canvas">
+                  <span className="typo-helper text-ink-muted dark:text-ink-muted">{item.method}</span>
+                  <div className="typo-label mt-1 font-semibold font-mono-data text-ink dark:text-ink">
+                    {formatCurrency(item.amount, activeCurrency, locale)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="typo-helper mt-3 text-ink-muted dark:text-ink-muted">
+              {tx('No collections recorded for today.', 'لا توجد تحصيلات مسجلة لهذا اليوم.')}
+            </p>
+          )}
+        </section>
 
         {/* Segregated Legacy USD Custody Strip (Never mixed into EGP totals) */}
         {usdSummary.drawerCount > 0 && (
