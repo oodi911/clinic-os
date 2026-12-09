@@ -1814,7 +1814,7 @@ export function createClinicApp(
       if (!transaction || transaction.type !== 'Payment' || transaction.method !== 'Split' ||
         ref.method !== expectedMethod || alreadyLinkedAllocations.has(key) ||
         (transaction.currency ?? 'EGP') !== input?.currency) return null;
-      const labelMatches = (allocation: PaymentTransaction['allocations'][number]) => {
+      const labelMatches = (allocation: NonNullable<PaymentTransaction['allocations']>[number]) => {
         const label = (allocation.methodNameEn + ' ' + allocation.methodNameAr + ' ' + allocation.methodCode).toLowerCase();
         return ref.method === 'Card'
           ? label.includes('card') || label.includes('visa')
