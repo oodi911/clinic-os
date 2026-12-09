@@ -523,6 +523,92 @@ export interface CashHandover {
   notes: string;
 }
 
+export type FinancialApprovalStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'paid' | 'cancelled';
+
+export type FinancialPaymentMethod = 'Cash' | 'InstaPay' | 'Card' | 'Bank Transfer' | 'Bank Deposit';
+
+export interface FinancialEvidence {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  dataUrl?: string;
+  uploadedAt: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+}
+
+export interface PaymentSettlement {
+  id: string;
+  currency: CurrencyCode;
+  method: 'InstaPay' | 'Card';
+  sourceTransactionIds: string[];
+  grossAmount: number;
+  fees: number;
+  netAmount: number;
+  status: 'pending' | 'requested' | 'partially_settled' | 'settled' | 'discrepancy';
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedAt: string;
+  receivedByEmployeeId?: string;
+  receivedByName?: string;
+  receivedAt?: string;
+  bankReference?: string;
+  evidence: FinancialEvidence[];
+  notes: string;
+}
+
+export interface FinancialMovement {
+  id: string;
+  movementType: 'expense' | 'withdrawal' | 'bank_deposit' | 'bank_transfer' | 'pos_settlement' | 'instapay_settlement';
+  amount: number;
+  currency: CurrencyCode;
+  method: FinancialPaymentMethod;
+  category: string;
+  description: string;
+  status: FinancialApprovalStatus;
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedAt: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  paidAt?: string;
+  paidByUserId?: string;
+  paidByName?: string;
+  recipientName?: string;
+  referenceNumber?: string;
+  evidence: FinancialEvidence[];
+  notes: string;
+}
+
+export interface PayrollRecord {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  periodStart: string;
+  periodEnd: string;
+  baseSalary: number;
+  allowances: number;
+  deductions: number;
+  netPay: number;
+  currency: CurrencyCode;
+  status: FinancialApprovalStatus;
+  preparedByUserId: string;
+  preparedByName: string;
+  preparedAt: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  paidByUserId?: string;
+  paidByName?: string;
+  paidAt?: string;
+  paymentMethod?: FinancialPaymentMethod;
+  paymentReference?: string;
+  evidence: FinancialEvidence[];
+  notes: string;
+}
+
 export interface TreatmentRoomRecord {
   id: TreatmentRoom;
   name: string;
