@@ -3687,6 +3687,24 @@ export class ClinicDatabase {
         continue;
       }
 
+      // Front-desk staff may only open a drawer assigned to their own employee account.
+      if (
+        op.entityType === 'cash_custody' &&
+        (params.actor.role === 'cashier' || params.actor.role === 'receptionist') &&
+        op.operationType === 'create'
+      ) {
+        const requestedEmployeeId =
+          (op.payload as { account?: { employeeId?: string } } | null)?.account?.employeeId;
+        if (!params.actor.employeeId || requestedEmployeeId !== params.actor.employeeId) {
+          results.push({
+            operationId: op.operationId,
+            status: 'rejected',
+            error: 'ERR_FORBIDDEN_DRAWER_OWNERSHIP',
+          });
+          continue;
+        }
+      }
+
       // Offline operations must be bound to the authenticated account.
       // Missing ownership metadata is rejected as well: otherwise a client could
       // replay an unowned legacy operation under a different user's session.
