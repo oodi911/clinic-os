@@ -12,6 +12,7 @@ import type {
   FinancialMovement,
   PaymentSettlement,
   PaymentTransaction,
+  RefundRequest,
   PayrollRecord,
   Patient,
   PaymentAllocation,
@@ -206,6 +207,22 @@ function mapDomainErrorStatus(code: string): number {
   }
   if (code === 'ERR_INVALID_CURRENT_PASSWORD') {
     return 401;
+  }
+  if ([
+    'ERR_REFUND_APPROVAL_REQUIRED',
+    'ERR_REFUND_APPROVAL_REQUIRES_DOCTOR',
+    'ERR_REFUND_SELF_APPROVAL_FORBIDDEN',
+    'ERR_REFUND_REQUEST_FORBIDDEN',
+  ].includes(code)) {
+    return 403;
+  }
+  if ([
+    'ERR_REFUND_REQUEST_NOT_PENDING',
+    'ERR_REFUND_REQUEST_ACTOR_MISMATCH',
+    'ERR_REFUND_REQUEST_PAYLOAD_MISMATCH',
+    'ERR_REFUND_REQUESTER_UNAVAILABLE',
+  ].includes(code)) {
+    return 409;
   }
   if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED') {
     return 409;
@@ -1076,63 +1093,146 @@ export function createClinicApp(
     }
   );
 
-  // Atomic Refund Settlement
-  app.post(
-    '/api/refunds',
-    ...requireActiveAuth,
-    requireRole('owner', 'admin', 'receptionist'),
-    (req: AuthenticatedRequest, res) => {
-      const user = req.clinicUser!;
-      const body = req.body as {
-        deviceId?: string;
-        invoiceId?: string;
-        patientId?: string;
-        amount?: number;
-        refundChannel?: RefundChannel;
-        notes?: string;
-        idempotencyKey?: string;
-        linkedPaymentId?: string;
-        proofAttachment?: {
-          id: string;
-          fileName: string;
-          mimeType: string;
-          dataUrl: string;
-          fileSize: string;
-        };
-      };
-
-      try {
-        const result = db.issueRefundAtomic({
-          actor: user,
-          deviceId: body.deviceId || 'web-client',
-          invoiceId: String(body.invoiceId ?? ''),
-          patientId: String(body.patientId ?? ''),
-          amount: Number(body.amount ?? 0),
-          refundChannel: body.refundChannel as RefundChannel,
-          notes: String(body.notes ?? ''),
-          idempotencyKey: String(body.idempotencyKey || '') || createId('idem-rfd'),
-          linkedPaymentId: body.linkedPaymentId,
-          proofAttachment: body.proofAttachment,
-        });
-        res.json({ ok: true, ...result });
-      } catch (err) {
-        const code = err instanceof Error ? err.message : 'ERR_REFUND_FAILED';
-        recordServerMonitoringIssue({
-          category: 'Financial',
-          severity: 'High',
-          module: 'POST /api/refunds',
-          description: `Refund atomic commit rejected: ${code}`,
-          errorCode: code,
-          deviceId: body.deviceId,
-        });
-        res.status(mapDomainErrorStatus(code)).json({
-          ok: false,
-          errorCode: code,
-          error: getPaymentErrorMessage(code, { locale: 'en' }),
-        });
-      }
+  // Refund requests are created by front desk staff and can only be executed after independent doctor approval.
+  app.get('/api/refund-requests', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
     }
-  );
+    res.json({ ok: true, requests: db.listRefundRequests() });
+  });
+
+  app.post('/api/refund-requests', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_REFUND_REQUEST_FORBIDDEN' });
+      return;
+    }
+    const body = req.body as {
+      invoiceId?: string; patientId?: string; amount?: number; refundChannel?: RefundChannel;
+      linkedPaymentId?: string; notes?: string; idempotencyKey?: string;
+      proofAttachment?: RefundRequest['proofAttachment'];
+    };
+    const amount = Number(body.amount);
+    const proof = body.proofAttachment;
+    const proofValid = !proof || (
+      typeof proof.fileName === 'string' &&
+      ['image/jpeg', 'image/png', 'image/webp'].includes(proof.mimeType) &&
+      typeof proof.dataUrl === 'string' &&
+      proof.dataUrl.length <= 4_200_000 &&
+      proof.dataUrl.startsWith(`data:${proof.mimeType};base64,`)
+    );
+    if (!body.invoiceId || !body.patientId || !Number.isFinite(amount) || amount <= 0 ||
+      !['Cash', 'InstaPay'].includes(String(body.refundChannel)) || !proofValid ||
+      (body.refundChannel === 'InstaPay' && !proof?.dataUrl)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_REFUND_REQUEST' });
+      return;
+    }
+    if (!user.employeeId) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_EMPLOYEE_LINK_REQUIRED' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const request: RefundRequest = {
+      id: createId('rfdreq'),
+      invoiceId: body.invoiceId,
+      patientId: body.patientId,
+      amount,
+      currency: db.getInvoice(body.invoiceId)?.currency ?? 'EGP',
+      refundChannel: body.refundChannel!,
+      linkedPaymentId: body.linkedPaymentId,
+      notes: sanitizeLogString(body.notes ?? ''),
+      idempotencyKey: sanitizeLogString(body.idempotencyKey || createId('idem-rfdreq')),
+      proofAttachment: proof ? { ...proof, fileName: sanitizeLogString(proof.fileName) } : undefined,
+      status: 'pending',
+      requestedByUserId: user.id,
+      requestedByName: user.displayName,
+      requestedByEmployeeId: user.employeeId,
+      requestedByRole: user.role,
+      requestedAt: now,
+    };
+    try {
+      const saved = db.createRefundRequestAtomic(request);
+      res.status(201).json({ ok: true, request: saved });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_REFUND_REQUEST_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code, error: code });
+    }
+  });
+
+  app.patch('/api/refund-requests/:id/reject', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { reason?: string };
+    try {
+      const request = db.rejectRefundRequestAtomic({
+        id: req.params.id,
+        actor: user,
+        reason: sanitizeLogString(body.reason ?? ''),
+        at: new Date().toISOString(),
+      });
+      if (!request) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_REFUND_REQUEST_NOT_FOUND' });
+        return;
+      }
+      res.json({ ok: true, request });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_REFUND_REJECTION_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code, error: code });
+    }
+  });
+
+  app.patch('/api/refund-requests/:id/approve', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const approver = req.clinicUser!;
+    if (!['owner', 'doctor'].includes(approver.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_REFUND_APPROVAL_REQUIRES_DOCTOR' });
+      return;
+    }
+    const request = db.getRefundRequest(req.params.id);
+    if (!request) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_REFUND_REQUEST_NOT_FOUND' });
+      return;
+    }
+    if (request.requestedByUserId === approver.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_REFUND_SELF_APPROVAL_FORBIDDEN' });
+      return;
+    }
+    const requesterRow = db.getUserById(request.requestedByUserId);
+    if (!requesterRow || requesterRow.is_active === 0 || !requesterRow.employee_id) {
+      res.status(409).json({ ok: false, errorCode: 'ERR_REFUND_REQUESTER_UNAVAILABLE' });
+      return;
+    }
+    const requester = db.mapUserRow(requesterRow);
+    try {
+      const result = db.issueRefundAtomic({
+        actor: requester,
+        approvedBy: approver,
+        refundRequestId: request.id,
+        deviceId: 'server-api',
+        invoiceId: request.invoiceId,
+        patientId: request.patientId,
+        amount: request.amount,
+        refundChannel: request.refundChannel,
+        notes: request.notes,
+        idempotencyKey: request.idempotencyKey,
+        linkedPaymentId: request.linkedPaymentId,
+        proofAttachment: request.proofAttachment,
+      });
+      res.json({ ok: true, request: db.getRefundRequest(request.id), ...result });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_REFUND_APPROVAL_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code, error: code });
+    }
+  });
+
+  // Legacy direct execution is intentionally disabled: every refund must pass through the approval queue.
+  app.post('/api/refunds', ...requireActiveAuth, (_req: AuthenticatedRequest, res) => {
+    res.status(403).json({
+      ok: false,
+      errorCode: 'ERR_REFUND_APPROVAL_REQUIRED',
+      error: 'Submit a refund request and obtain independent doctor approval before issuing the refund.',
+    });
+  });
 
   // Collection Hand-Off Requests (Therapist -> Front Desk / Cashier)
   app.get(
