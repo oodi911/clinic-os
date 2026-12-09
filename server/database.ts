@@ -2899,6 +2899,15 @@ export class ClinicDatabase {
       if (!linkedPayment) {
         throw new Error('ERR_LINKED_PAYMENT_NOT_FOUND');
       }
+      const alreadyRefundedAgainstPayment = (
+        this.db.prepare('SELECT json FROM payments WHERE invoice_id = ?').all(invoice.id) as Array<{ json: string }>
+      )
+        .map(row => JSON.parse(row.json) as PaymentTransaction)
+        .filter(transaction => transaction.type === 'Refund' && transaction.linkedPaymentId === linkedPayment.id)
+        .reduce((sum, transaction) => sum + toCents(transaction.amount), 0);
+      if (refundCents + alreadyRefundedAgainstPayment > toCents(linkedPayment.amount)) {
+        throw new Error('ERR_OVER_REFUND_REJECTED');
+      }
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
       if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
