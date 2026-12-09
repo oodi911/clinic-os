@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { FinancialMovement, PayrollRecord } from '../src/types/clinic.ts';
+import type { FinancialMovement, PaymentSettlement, PayrollRecord } from '../src/types/clinic.ts';
 import { ClinicDatabase } from './database.ts';
 
 const at = '2026-12-09T20:00:00.000Z';
@@ -161,4 +161,48 @@ test('manual InstaPay and Visa settlements require a doctor confirmation and pre
     receivedAmount: 4925,
     discrepancy: false,
   }), /ERR_SETTLEMENT_ALREADY_FINAL/);
+});
+
+
+test('manual settlement atomically prevents duplicate source transaction and split-allocation reconciliation', (t) => {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+  const base: PaymentSettlement = {
+    id: 'stl-unique-1',
+    currency: 'EGP',
+    method: 'InstaPay',
+    sourceTransactionIds: ['payment-original-1'],
+    sourceAllocationRefs: [],
+    grossAmount: 1000,
+    fees: 0,
+    netAmount: 1000,
+    status: 'pending',
+    requestedByUserId: 'cashier-1',
+    requestedByName: 'Cashier',
+    requestedAt: at,
+    settlementDate: '2026-12-09',
+    evidence: [],
+    notes: '',
+  };
+  db.createPaymentSettlement(base);
+  assert.throws(
+    () => db.createPaymentSettlement({ ...base, id: 'stl-unique-2' }),
+    /ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED/
+  );
+
+  const split: PaymentSettlement = {
+    ...base,
+    id: 'stl-split-1',
+    method: 'Card',
+    sourceTransactionIds: [],
+    sourceAllocationRefs: [{ transactionId: 'payment-split-1', method: 'Card', amount: 500 }],
+    grossAmount: 500,
+    netAmount: 500,
+  };
+  db.createPaymentSettlement(split);
+  assert.throws(
+    () => db.createPaymentSettlement({ ...split, id: 'stl-split-2' }),
+    /ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED/
+  );
+  assert.equal(db.listPaymentSettlements().length, 2);
 });
