@@ -4124,7 +4124,7 @@ export default function App() {
                   onOpenCustodyDrawer={handleOpenCustodyDrawer}
                   onPrintReceipt={(tx) => setReceiptModalTx(tx)}
                 />
-                <FinancialOperationsView currentRole={currentRole} transactions={transactions} />
+                <FinancialOperationsView currentRole={currentRole} transactions={transactions} auditLogs={auditLogs} />
                 </>
               )}
 
