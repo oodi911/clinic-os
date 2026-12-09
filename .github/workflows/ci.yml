@@ -20,6 +20,14 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - name: Reject tracked local databases and backup artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -E '\.(sqlite([0-9]*)?(-wal|-shm)?|db(-wal|-shm)?|bak|backup)$'; then
+            echo "::error::Local database or backup artifacts must not be tracked."
+            exit 1
+          fi
       - name: Install dependencies
         run: npm ci
       - name: Type check
