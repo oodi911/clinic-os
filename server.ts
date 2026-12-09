@@ -199,7 +199,7 @@ function mapDomainErrorStatus(code: string): number {
   if (code === 'ERR_INVALID_CURRENT_PASSWORD') {
     return 401;
   }
-  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER') {
+  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED') {
     return 409;
   }
   if (
