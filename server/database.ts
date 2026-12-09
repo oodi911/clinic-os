@@ -2681,13 +2681,18 @@ export class ClinicDatabase {
     return this.inTransaction(() => {
       const existing = this.db.prepare('SELECT json FROM refund_requests WHERE idempotency_key = ?')
         .get(request.idempotencyKey) as { json: string } | undefined;
-      if (existing) return JSON.parse(existing.json) as RefundRequest;
+      if (existing) {
+        const prior = JSON.parse(existing.json) as RefundRequest;
+        if (prior.requestedByUserId !== request.requestedByUserId) throw new Error('ERR_IDEMPOTENCY_KEY_CONFLICT');
+        return prior;
+      }
       const invoiceRow = this.db.prepare('SELECT json FROM invoices WHERE id = ?')
         .get(request.invoiceId) as { json: string } | undefined;
       if (!invoiceRow) throw new Error('ERR_INVOICE_NOT_FOUND');
       const invoice = JSON.parse(invoiceRow.json) as Invoice;
       if (invoice.patientId !== request.patientId) throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
       if (request.amount <= 0) throw new Error('ERR_INVALID_REFUND_AMOUNT');
+      if (!request.notes.trim()) throw new Error('ERR_REFUND_REASON_REQUIRED');
       if (request.refundChannel === 'InstaPay' && !request.proofAttachment?.dataUrl) {
         throw new Error('ERR_INSTAPAY_PROOF_REQUIRED');
       }
@@ -2705,6 +2710,20 @@ export class ClinicDatabase {
           .get(request.linkedPaymentId, request.invoiceId) as { json: string } | undefined;
         if (!linked || (JSON.parse(linked.json) as PaymentTransaction).type !== 'Payment') {
           throw new Error('ERR_LINKED_PAYMENT_NOT_FOUND');
+        }
+        const linkedPayment = JSON.parse(linked.json) as PaymentTransaction;
+        const allInvoicePayments = this.db.prepare('SELECT json FROM payments WHERE invoice_id = ?')
+          .all(request.invoiceId) as Array<{ json: string }>;
+        const refundedCents = allInvoicePayments
+          .map(row => JSON.parse(row.json) as PaymentTransaction)
+          .filter(item => item.type === 'Refund' && item.linkedPaymentId === linkedPayment.id)
+          .reduce((sum, item) => sum + toCents(item.amount), 0);
+        const pendingLinkedCents = pendingRows
+          .map(row => JSON.parse(row.json) as RefundRequest)
+          .filter(item => item.linkedPaymentId === linkedPayment.id)
+          .reduce((sum, item) => sum + toCents(item.amount), 0);
+        if (toCents(request.amount) + refundedCents + pendingLinkedCents > toCents(linkedPayment.amount)) {
+          throw new Error('ERR_OVER_REFUND_REJECTED');
         }
       }
       this.db.prepare(
