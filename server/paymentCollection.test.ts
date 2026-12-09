@@ -380,6 +380,12 @@ test('refund rejects a missing or unrelated explicitly linked original payment',
 
 test('refund rejects an invoice with no recorded original payment', (t) => {
   const db = createDbFixture(t);
+  const invoiceRow = db.db.prepare('SELECT json FROM invoices WHERE id = ?').get('inv-legacy') as { json: string };
+  const invoice = JSON.parse(invoiceRow.json) as Invoice;
+  db.db.prepare('UPDATE invoices SET json = ? WHERE id = ?').run(
+    JSON.stringify({ ...invoice, paidAmount: 100, status: 'Paid' }),
+    'inv-legacy'
+  );
   assert.throws(
     () => db.issueRefundAtomic({
       ...paymentBase,
