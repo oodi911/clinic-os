@@ -438,6 +438,9 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     const sourceDrawerId = ok.updatedAccounts.find((account) => account.employeeId === 'emp-1')?.id;
     assert.ok(sourceDrawerId, 'successful handover returns the actual source drawer');
     db.db.prepare('DELETE FROM cash_custody_accounts WHERE id = ?').run('cust-egp-2');
+    const sourceBeforeRejectedHandover = JSON.parse(
+      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get(sourceDrawerId) as { json: string }).json
+    );
     assert.throws(
       () => db.recordHandoverAtomic({
         actor: cashierEmp1,
@@ -464,7 +467,7 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     const sourceAfterRejectedHandover = JSON.parse(
       (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get(sourceDrawerId) as { json: string }).json
     );
-    assert.equal(sourceAfterRejectedHandover.cashHandedOver, 300);
+    assert.equal(sourceAfterRejectedHandover.cashHandedOver, sourceBeforeRejectedHandover.cashHandedOver);
     assert.equal(
       (db.db.prepare('SELECT COUNT(*) AS count FROM cash_handovers WHERE id = ?').get('ho-no-target-drawer') as { count: number }).count,
       0
