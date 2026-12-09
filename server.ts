@@ -1687,7 +1687,7 @@ export function createClinicApp(
       db.createFinancialMovement(movement);
       db.appendAuditLog({
         id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
-        deviceId: 'server-api', entityType: 'cash_custody', entityId: movement.id,
+        deviceId: 'server-api', entityType: 'financial_movement', entityId: movement.id,
         action: 'create', summary: `Financial ${movement.movementType} request created: ${movement.amount} ${movement.currency}`,
         result: 'Success',
       });
@@ -1805,14 +1805,14 @@ export function createClinicApp(
       referenceNumber: sanitizeLogString(input.referenceNumber ?? ''),
       batchNumber: sanitizeLogString(input.batchNumber ?? ''),
       settlementDate: input.settlementDate,
-      evidence: evidence as PaymentSettlement['evidence'],
+      evidence: evidence.map(item => ({ ...item, id: createId('evi'), uploadedAt: now, uploadedByUserId: user.id, uploadedByName: user.displayName, fileName: sanitizeLogString(item.fileName) })) as PaymentSettlement['evidence'],
       notes: sanitizeLogString(input.notes ?? ''),
     };
     try {
       db.createPaymentSettlement(settlement);
       db.appendAuditLog({
         id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
-        deviceId: 'server-api', entityType: 'cash_custody', entityId: settlement.id,
+        deviceId: 'server-api', entityType: 'payment_settlement', entityId: settlement.id,
         action: 'create', summary: `Manual ${settlement.method} settlement recorded: ${settlement.netAmount} ${settlement.currency}`,
         result: 'Success',
       });
@@ -1827,6 +1827,15 @@ export function createClinicApp(
     const user = req.clinicUser!;
     if (!['owner', 'doctor'].includes(user.role)) {
       res.status(403).json({ ok: false, errorCode: 'ERR_SETTLEMENT_CONFIRM_REQUIRES_DOCTOR' });
+      return;
+    }
+    const currentSettlement = db.listPaymentSettlements().find(item => item.id === req.params.id);
+    if (!currentSettlement) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_SETTLEMENT_NOT_FOUND' });
+      return;
+    }
+    if (currentSettlement.requestedByUserId === user.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_SETTLEMENT_SELF_CONFIRMATION_FORBIDDEN' });
       return;
     }
     const body = req.body as { receivedAmount?: number; bankReference?: string; notes?: string; discrepancy?: boolean; evidence?: PaymentSettlement['evidence'] };
@@ -1851,7 +1860,7 @@ export function createClinicApp(
         receivedAmount,
         bankReference: sanitizeLogString(body.bankReference ?? ''),
         notes: sanitizeLogString(body.notes ?? ''),
-        evidence: evidence as PaymentSettlement['evidence'] | undefined,
+        evidence: evidence?.map(item => ({ ...item, id: createId('evi'), uploadedAt: now, uploadedByUserId: user.id, uploadedByName: user.displayName, fileName: sanitizeLogString(item.fileName) })) as PaymentSettlement['evidence'] | undefined,
         discrepancy: body.discrepancy === true,
       });
       if (!settlement) {
@@ -1914,7 +1923,7 @@ export function createClinicApp(
       db.createPayrollRecord(payroll);
       db.appendAuditLog({
         id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
-        deviceId: 'server-api', entityType: 'cash_custody', entityId: payroll.id,
+        deviceId: 'server-api', entityType: 'payroll', entityId: payroll.id,
         action: 'create', summary: `Payroll prepared for ${payroll.employeeName}: ${payroll.netPay} ${payroll.currency}`,
         result: 'Success',
       });
