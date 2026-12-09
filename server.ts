@@ -199,6 +199,7 @@ function mapDomainErrorStatus(code: string): number {
     code === 'ERR_PAYMENT_METHOD_NOT_FOUND' ||
     code === 'ERR_USER_NOT_FOUND' ||
     code === 'ERR_COLLECTION_REQUEST_NOT_FOUND' ||
+    code === 'ERR_REFUND_REQUEST_NOT_FOUND' ||
     code === 'ERR_SESSION_NOT_FOUND' ||
     code === 'ERR_BACKUP_NOT_FOUND' ||
     code === 'ERR_PATIENT_NOT_FOUND' ||
@@ -225,7 +226,7 @@ function mapDomainErrorStatus(code: string): number {
   ].includes(code)) {
     return 409;
   }
-  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED') {
+  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT') {
     return 409;
   }
   if (
