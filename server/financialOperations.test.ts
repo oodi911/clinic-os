@@ -111,3 +111,48 @@ test('payroll approval and actual payout are separate persisted transitions', (t
   assert.equal(paid?.paymentReference, 'TRX-123');
   assert.equal(db.listPayrollRecords().length, 1);
 });
+
+test('manual InstaPay and Visa settlements require a doctor confirmation and preserve discrepancies', (t) => {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+  const settlement = db.createPaymentSettlement({
+    id: 'stl-test-1',
+    currency: 'EGP',
+    method: 'Card',
+    sourceTransactionIds: [],
+    grossAmount: 5000,
+    fees: 75,
+    netAmount: 4925,
+    status: 'pending',
+    requestedByUserId: 'cashier-1',
+    requestedByName: 'Cashier',
+    requestedAt: at,
+    recordedAt: at,
+    referenceNumber: 'POS-445',
+    batchNumber: 'BATCH-9',
+    settlementDate: '2026-12-09',
+    evidence: [],
+    notes: 'Paper POS report',
+  });
+  assert.equal(db.listPaymentSettlements().length, 1);
+  const confirmed = db.confirmPaymentSettlement({
+    id: settlement.id,
+    actorUserId: 'doctor-1',
+    actorName: 'Doctor',
+    at,
+    receivedAmount: 4900,
+    discrepancy: false,
+    notes: 'Bank statement shows lower amount',
+  });
+  assert.equal(confirmed?.status, 'discrepancy');
+  assert.equal(confirmed?.receivedAmount, 4900);
+  assert.equal(confirmed?.receivedByEmployeeId, 'doctor-1');
+  assert.throws(() => db.confirmPaymentSettlement({
+    id: settlement.id,
+    actorUserId: 'doctor-1',
+    actorName: 'Doctor',
+    at,
+    receivedAmount: 4925,
+    discrepancy: false,
+  }), /ERR_SETTLEMENT_ALREADY_FINAL/);
+});
