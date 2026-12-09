@@ -132,7 +132,15 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     assert.equal(statusRes.status, 200);
     const statusBody = (await statusRes.json()) as {
       demoMode: boolean;
-      counts?: { patients: number; appointments: number; sessions: number; invoices: number };
+      counts?: {
+        patients: number;
+        appointments: number;
+        sessions: number;
+        invoices: number;
+        financialMovements: number;
+        payrollRecords: number;
+        paymentSettlements: number;
+      };
     };
     assert.equal(statusBody.demoMode, true);
     assert.equal(statusBody.counts?.patients, 25);
