@@ -29,6 +29,7 @@ import {
   PaymentMethodConfig,
   PaymentTransaction,
   RefundChannel,
+  RefundRequest,
   TreatmentPackage,
   UserRole,
 } from '../types/clinic';
@@ -131,7 +132,7 @@ interface FinancialsViewProps {
       dataUrl: string;
       fileSize: string;
     };
-  }) => Promise<PaymentTransaction | null>;
+  }) => Promise<RefundRequest | null>;
   onCreateInvoice: (invoice: Invoice) => Promise<void> | void;
   onOpenCustodyDrawer?: (openingBalance: number, currency?: CurrencyCode) => Promise<void>;
   onPrintReceipt: (transaction: PaymentTransaction) => void;
@@ -201,6 +202,7 @@ export function FinancialsView({
 
   // Refund Channel & Proof State
   const [refundChannel, setRefundChannel] = useState<RefundChannel>('Cash');
+  const [refundSuccess, setRefundSuccess] = useState<string | null>(null);
   const [refundProof, setRefundProof] = useState<{
     id: string;
     fileName: string;
@@ -702,9 +704,10 @@ export function FinancialsView({
     submittingRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
+    setRefundSuccess(null);
 
     try {
-      const tx = await onIssueRefund({
+      const request = await onIssueRefund({
         invoiceId: refundTarget.id,
         patientId: refundTarget.patientId,
         amount: fromCents(toCents(payAmount)),
@@ -714,17 +717,15 @@ export function FinancialsView({
         idempotencyKey: submissionKey || undefined,
         proofAttachment: refundChannel === 'InstaPay' ? refundProof ?? undefined : undefined,
       });
-      if (tx) {
+      if (request) {
         setRefundTarget(null);
         setRefundProof(null);
-        onPrintReceipt(tx);
+        setRefundSuccess(i18nTx(
+          `Refund request ${request.id} submitted. Waiting for doctor approval before payout.`,
+          `تم إرسال طلب الاسترداد ${request.id}. بانتظار اعتماد الطبيب قبل صرف المبلغ.`
+        ));
       } else {
-        setSubmitError(
-          i18nTx(
-            'Refund was not committed. Verify drawer cash or InstaPay proof and retry.',
-            'لم يتم حفظ الاسترداد. تحقق من رصيد الدرج أو مرفق إثبات InstaPay.'
-          )
-        );
+        setSubmitError(i18nTx('Refund request was not saved. Please retry.', 'لم يتم حفظ طلب الاسترداد. حاول مرة أخرى.'));
       }
     } catch (err) {
       setSubmitError(
@@ -762,6 +763,11 @@ export function FinancialsView({
 
   return (
     <div className="space-y-6">
+      {refundSuccess && (
+        <div role="status" className="rounded-xl border border-success-line bg-success-bg px-4 py-3 text-sm text-success-text">
+          {refundSuccess}
+        </div>
+      )}
       {/* Currency-Segregated Active EGP Financial KPIs */}
       <section
         aria-label={i18nTx('Active EGP financial summary', 'المؤشرات المالية النشطة بالجنيه المصري')}
