@@ -92,19 +92,27 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     setLoading(true); setError('');
     try {
       const requests = await Promise.all([
-        apiFetch('/api/financial-movements'),
+        currentRole === 'cashier' ? Promise.resolve(null) : apiFetch('/api/financial-movements'),
         ['owner','admin','doctor','accountant','hr'].includes(currentRole) ? apiFetch('/api/payroll') : Promise.resolve(null),
-        apiFetch('/api/payment-settlements'),
+        ['hr'].includes(currentRole) ? Promise.resolve(null) : apiFetch('/api/payment-settlements'),
         ['owner','admin','doctor','cashier','receptionist'].includes(currentRole)
           ? apiFetch('/api/refund-requests')
           : Promise.resolve(null),
       ]);
       for (const response of requests) if (response && !response.ok) throw new Error(tx('Could not load financial operations.', 'تعذر تحميل العمليات المالية.'));
-      const movementData = await requests[0].json();
-      setMovements(movementData.movements ?? []);
+      if (requests[0]) {
+        const movementData = await requests[0].json();
+        setMovements(movementData.movements ?? []);
+      } else {
+        setMovements([]);
+      }
       if (requests[1]) { const data = await requests[1].json(); setPayroll(data.payroll ?? []); }
-      const settlementData = await requests[2].json();
-      setSettlements(settlementData.settlements ?? []);
+      if (requests[2]) {
+        const settlementData = await requests[2].json();
+        setSettlements(settlementData.settlements ?? []);
+      } else {
+        setSettlements([]);
+      }
       if (requests[3]) {
         const refundData = await requests[3].json();
         setRefundRequests(refundData.requests ?? []);
@@ -329,9 +337,9 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     </div>
     <div className="mt-4 flex gap-2 border-b border-line">
       {currentRole !== 'cashier' && <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>}
-      {currentRole !== 'cashier' && ['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
-      {currentRole !== 'cashier' && <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>
-      <button onClick={() => setTab('refunds')} className={`px-4 py-2 text-sm font-semibold ${tab === 'refunds' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Refund approvals', 'اعتمادات الاسترداد')} ({refundRequests.filter(item => item.status === 'pending').length})</button>
+      {['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
+      {['owner','admin','doctor','accountant','cashier','receptionist'].includes(currentRole) && <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>}
+      {['owner','admin','doctor','cashier','receptionist'].includes(currentRole) && <button onClick={() => setTab('refunds')} className={`px-4 py-2 text-sm font-semibold ${tab === 'refunds' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Refund approvals', 'اعتمادات الاسترداد')} ({refundRequests.filter(item => item.status === 'pending').length})</button>
     </div>
     {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     {tab === 'refunds' ? <div className="mt-4 space-y-3">
