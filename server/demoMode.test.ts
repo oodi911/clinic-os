@@ -4,6 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ClinicDatabase } from './database.ts';
 import { createClinicApp } from '../server.ts';
+import type { PaymentTransaction, RefundRequest } from '../src/types/clinic.ts';
 import {
   DemoModeController,
   isDemoModeAllowed,
