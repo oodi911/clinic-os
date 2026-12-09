@@ -47,7 +47,7 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
     !linkedSourceIds.has(transaction.id) &&
     (transaction.currency ?? 'EGP') === settlementForm.currency &&
     settlementAmountFor(transaction, settlementForm.method) > 0
-  ), [transactions, linkedSourceIds, settlementForm.currency, settlementForm.method]);
+  ), [transactions, linkedSourceIds, settlementForm.currency, settlementForm.method, settlementAmountFor]);
   const selectedSourceGross = eligibleSourceTransactions
     .filter(transaction => selectedSourceIds.includes(transaction.id))
     .reduce((sum, transaction) => sum + settlementAmountFor(transaction, settlementForm.method), 0);
@@ -159,6 +159,7 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
       <div class="row"><span>${safe(tx('Recorded by','سجلها'))}</span><b>${safe(item.requestedByName)}</b></div>
       <div class="row"><span>${safe(tx('Confirmed by','أكدها'))}</span><b>${safe(item.receivedByName || '—')}</b></div>
       <div class="row"><span>${safe(tx('Evidence','المرفقات'))}</span><b>${item.evidence?.length || 0}</b></div>
+      <div class="row"><span>${safe(tx('Linked receipts','إيصالات التحصيل المرتبطة'))}</span><b>${safe((item.sourceTransactionIds ?? []).join(', ') || '—')}</b></div>
       ${item.notes ? '<div class="line"></div><div>' + safe(item.notes) + '</div>' : ''}
       <div class="line"></div><div class="foot">${safe(tx('Printed copy — does not itself confirm receipt or bank deposit.','نسخة مطبوعة — لا تُعد بذاتها تأكيد استلام أو إيداع بنكي.'))}</div>
       <script>window.onload=()=>{window.print();};<\/script></body></html>`);
