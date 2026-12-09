@@ -2332,10 +2332,40 @@ export class ClinicDatabase {
   }
 
   public createPaymentSettlement(settlement: PaymentSettlement): PaymentSettlement {
-    this.db.prepare(
-      'INSERT INTO payment_settlements (id, method, status, settlement_date, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(settlement.id, settlement.method, settlement.status, settlement.settlementDate ?? settlement.requestedAt.slice(0, 10), JSON.stringify(settlement), settlement.requestedAt, settlement.requestedAt);
-    return settlement;
+    return this.inTransaction(() => {
+      // Serialize the check-and-insert so two concurrent requests cannot reconcile
+      // the same collection (or split allocation) into separate settlements.
+      const existingRows = this.db.prepare(
+        'SELECT json FROM payment_settlements'
+      ).all() as Array<{ json: string }>;
+      const usedTransactions = new Set<string>();
+      const usedAllocations = new Set<string>();
+      for (const row of existingRows) {
+        const existing = JSON.parse(row.json) as PaymentSettlement;
+        for (const id of existing.sourceTransactionIds ?? []) usedTransactions.add(id);
+        for (const ref of existing.sourceAllocationRefs ?? []) {
+          usedAllocations.add(`${ref.transactionId}:${ref.method}`);
+        }
+      }
+
+      const sourceIds = settlement.sourceTransactionIds ?? [];
+      const allocationRefs = settlement.sourceAllocationRefs ?? [];
+      const allocationKeys = allocationRefs.map(ref => `${ref.transactionId}:${ref.method}`);
+      if (
+        new Set(sourceIds).size !== sourceIds.length ||
+        new Set(allocationKeys).size !== allocationKeys.length ||
+        sourceIds.some(id => usedTransactions.has(id)) ||
+        allocationKeys.some(key => usedAllocations.has(key)) ||
+        sourceIds.some(id => allocationRefs.some(ref => ref.transactionId === id))
+      ) {
+        throw new Error('ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED');
+      }
+
+      this.db.prepare(
+        'INSERT INTO payment_settlements (id, method, status, settlement_date, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(settlement.id, settlement.method, settlement.status, settlement.settlementDate ?? settlement.requestedAt.slice(0, 10), JSON.stringify(settlement), settlement.requestedAt, settlement.requestedAt);
+      return settlement;
+    });
   }
 
   public confirmPaymentSettlement(params: {
