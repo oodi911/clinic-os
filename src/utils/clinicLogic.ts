@@ -82,6 +82,7 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'appointments' ||
       screen === 'patients' ||
       screen === 'users' ||
+      screen === 'financials' ||
       screen === 'audit' ||
       screen === 'settings'
     );
@@ -102,6 +103,7 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'patients' ||
       screen === 'doctor-workspace' ||
       screen === 'sessions' ||
+      (role === 'doctor' && screen === 'financials') ||
       screen === 'settings'
     );
   }
