@@ -120,6 +120,7 @@ test('manual InstaPay and Visa settlements require a doctor confirmation and pre
     currency: 'EGP',
     method: 'Card',
     sourceTransactionIds: [],
+    sourceAllocationRefs: [{ transactionId: 'tx-split-1', method: 'Card', amount: 1500 }],
     grossAmount: 5000,
     fees: 75,
     netAmount: 4925,
@@ -135,6 +136,7 @@ test('manual InstaPay and Visa settlements require a doctor confirmation and pre
     notes: 'Paper POS report',
   });
   assert.equal(db.listPaymentSettlements().length, 1);
+  assert.deepEqual(db.listPaymentSettlements()[0]?.sourceAllocationRefs, [{ transactionId: 'tx-split-1', method: 'Card', amount: 1500 }]);
   const confirmed = db.confirmPaymentSettlement({
     id: settlement.id,
     actorUserId: 'doctor-1',
@@ -142,11 +144,13 @@ test('manual InstaPay and Visa settlements require a doctor confirmation and pre
     at,
     receivedAmount: 4900,
     discrepancy: false,
+    evidence: [{ id: 'evi-test', fileName: 'bank-proof.png', mimeType: 'image/png', uploadedAt: at, uploadedByUserId: 'doctor-1', uploadedByName: 'Doctor' }],
     notes: 'Bank statement shows lower amount',
   });
   assert.equal(confirmed?.status, 'discrepancy');
   assert.equal(confirmed?.receivedAmount, 4900);
   assert.equal(confirmed?.receivedByEmployeeId, 'doctor-1');
+  assert.equal(confirmed?.evidence[0]?.fileName, 'bank-proof.png');
   assert.throws(() => db.confirmPaymentSettlement({
     id: settlement.id,
     actorUserId: 'doctor-1',
