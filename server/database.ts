@@ -3605,8 +3605,10 @@ export class ClinicDatabase {
     for (const op of params.operations) {
       if (!op || !op.operationId) continue;
 
-      // Cross-account offline replay protection
-      if (op.actorUserId && op.actorUserId !== params.actor.id) {
+      // Offline operations must be bound to the authenticated account.
+      // Missing ownership metadata is rejected as well: otherwise a client could
+      // replay an unowned legacy operation under a different user's session.
+      if (!op.actorUserId || op.actorUserId !== params.actor.id) {
         results.push({
           operationId: op.operationId,
           status: 'rejected',
