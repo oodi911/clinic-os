@@ -4090,6 +4090,7 @@ export default function App() {
                   currentUser={currentUser}
                   accounts={custodyAccounts}
                   handovers={handovers}
+                  transactions={transactions}
                   employees={CLINIC_EMPLOYEES}
                   activeCurrency={clinicSettings.activeCurrency ?? 'EGP'}
                   onOpenCustodyDrawer={handleOpenCustodyDrawer}
