@@ -2315,7 +2315,8 @@ export class ClinicDatabase {
       }
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
-      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
+      if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
+      const collectorEmployeeId = params.actor.employeeId;
       let updatedCustody: CashCustodyAccount | null = null;
       const isCashMethod = matchedMethod ? matchedMethod.isCash : params.method === 'Cash';
       if (isCashMethod) {
@@ -2508,7 +2509,8 @@ export class ClinicDatabase {
           : undefined) ?? originalPayments[0];
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
-      const actorEmployeeId = params.actor.employeeId || 'emp-1';
+      if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
+      const actorEmployeeId = params.actor.employeeId;
       let updatedCustody: CashCustodyAccount | null = null;
 
       if (params.refundChannel === 'Cash') {
@@ -3276,7 +3278,8 @@ export class ClinicDatabase {
       const cashDelta = computeCustodyDeltaFromAllocations(normalizedAllocations);
       const cashCents = toCents(cashDelta);
 
-      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
+      if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
+      const collectorEmployeeId = params.actor.employeeId;
       let updatedCustody: CashCustodyAccount | null = null;
       if (cashCents > 0) {
         const custRows = this.db
