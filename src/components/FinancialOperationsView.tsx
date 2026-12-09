@@ -21,6 +21,7 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
   const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });
   const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
+  const [selectedSourceAllocationRefs, setSelectedSourceAllocationRefs] = useState<Array<{ transactionId: string; method: 'InstaPay' | 'Card'; amount: number }>>([]);
   const [receivedAmounts, setReceivedAmounts] = useState<Record<string,string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -31,6 +32,9 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
   const [movement, setMovement] = useState({ movementType: 'expense' as FinancialMovement['movementType'], amount: '', currency: 'EGP', method: 'Cash' as FinancialPaymentMethod, category: '', description: '', notes: '' });
   const [salary, setSalary] = useState({ employeeId: '', employeeName: '', periodStart: new Date().toISOString().slice(0, 10), periodEnd: new Date().toISOString().slice(0, 10), baseSalary: '', allowances: '0', deductions: '0', currency: 'EGP', notes: '' });
   const linkedSourceIds = useMemo(() => new Set(settlements.flatMap(item => item.sourceTransactionIds ?? [])), [settlements]);
+  const linkedAllocationKeys = useMemo(() => new Set(settlements.flatMap(item =>
+    (item.sourceAllocationRefs ?? []).map(ref => `${ref.transactionId}:${ref.method}`)
+  )), [settlements]);
   const settlementAmountFor = (transaction: PaymentTransaction, method: PaymentSettlement['method']) => {
     if (transaction.type !== 'Payment') return 0;
     if (transaction.method === method) return transaction.amount;
@@ -42,15 +46,20 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
         : label.includes('instapay') || label.includes('إنستاباي');
     }).reduce((sum, allocation) => sum + allocation.amount, 0);
   };
-  const eligibleSourceTransactions = useMemo(() => transactions.filter(transaction =>
-    transaction.type === 'Payment' &&
-    !linkedSourceIds.has(transaction.id) &&
-    (transaction.currency ?? 'EGP') === settlementForm.currency &&
-    settlementAmountFor(transaction, settlementForm.method) > 0
-  ), [transactions, linkedSourceIds, settlementForm.currency, settlementForm.method, settlementAmountFor]);
-  const selectedSourceGross = eligibleSourceTransactions
-    .filter(transaction => selectedSourceIds.includes(transaction.id))
-    .reduce((sum, transaction) => sum + settlementAmountFor(transaction, settlementForm.method), 0);
+  const eligibleSourceTransactions = useMemo(() => transactions.filter(transaction => {
+    if (transaction.type !== 'Payment' || (transaction.currency ?? 'EGP') !== settlementForm.currency) return false;
+    if (transaction.method === settlementForm.method) return !linkedSourceIds.has(transaction.id);
+    if (transaction.method === 'Split') return !linkedAllocationKeys.has(`${transaction.id}:${settlementForm.method}`) &&
+      settlementAmountFor(transaction, settlementForm.method) > 0;
+    return false;
+  }), [transactions, linkedSourceIds, linkedAllocationKeys, settlementForm.currency, settlementForm.method]);
+  const selectedSourceGross = eligibleSourceTransactions.reduce((sum, transaction) => {
+    if (transaction.method === 'Split') {
+      const selected = selectedSourceAllocationRefs.find(ref => ref.transactionId === transaction.id && ref.method === settlementForm.method);
+      return sum + (selected?.amount ?? 0);
+    }
+    return sum + (selectedSourceIds.includes(transaction.id) ? transaction.amount : 0);
+  }, 0);
   const canReview = currentRole === 'owner' || currentRole === 'doctor';
   const canPay = canReview || currentRole === 'accountant';
   const canPreparePayroll = ['owner', 'admin', 'hr'].includes(currentRole);
@@ -112,10 +121,10 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
   const submitSettlement = async () => {
     setBusy(true); setError('');
     try {
-      const response = await apiFetch('/api/payment-settlements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settlement: { ...settlementForm, grossAmount: Number(settlementForm.grossAmount), fees: Number(settlementForm.fees), evidence: settlementEvidence, sourceTransactionIds: selectedSourceIds } }) });
+      const response = await apiFetch('/api/payment-settlements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settlement: { ...settlementForm, grossAmount: Number(settlementForm.grossAmount), fees: Number(settlementForm.fees), evidence: settlementEvidence, sourceTransactionIds: selectedSourceIds, sourceAllocationRefs: selectedSourceAllocationRefs } }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.errorCode ?? tx('Could not save manual settlement.', 'تعذر حفظ التسوية اليدوية.'));
-      setShowSettlement(false); setSettlementEvidence([]); setSelectedSourceIds([]); setSettlementForm({ method: 'InstaPay', currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' }); await load();
+      setShowSettlement(false); setSettlementEvidence([]); setSelectedSourceIds([]); setSelectedSourceAllocationRefs([]); setSettlementForm({ method: 'InstaPay', currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' }); await load();
     } catch (e) { setError(e instanceof Error ? e.message : tx('Settlement save failed.', 'فشل حفظ التسوية.')); }
     finally { setBusy(false); }
   };
@@ -195,7 +204,7 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
     {tab === 'settlements' ? <div className="mt-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-ink-muted">{tx('Paper / manual workflow only. No bank, InstaPay or POS API connection.', 'إجراء ورقي/يدوي فقط. لا يوجد ربط مع البنك أو InstaPay أو جهاز POS.')}</p><button onClick={()=>setShowSettlement(v=>!v)} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"><Plus size={16} className="inline"/> {tx('Record settlement','تسجيل تسوية')}</button></div>
       {showSettlement && <div className="mb-4 grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
-        <label className="text-sm">{tx('Method','الطريقة')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.method} onChange={e=>{setSettlementForm(v=>({...v,method:e.target.value as PaymentSettlement['method']}));setSelectedSourceIds([]);}}><option value="InstaPay">InstaPay</option><option value="Card">Visa / POS</option></select></label>
+        <label className="text-sm">{tx('Method','الطريقة')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.method} onChange={e=>{setSettlementForm(v=>({...v,method:e.target.value as PaymentSettlement['method']}));setSelectedSourceIds([]);setSelectedSourceAllocationRefs([]);}}><option value="InstaPay">InstaPay</option><option value="Card">Visa / POS</option></select></label>
         <label className="text-sm">{tx('Collection date','تاريخ التحصيل / التسوية')}<input type="date" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.settlementDate} onChange={e=>setSettlementForm(v=>({...v,settlementDate:e.target.value}))}/></label>
         <label className="text-sm">{tx('Gross amount','إجمالي المبلغ')}<input type="number" min="0.01" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.grossAmount} onChange={e=>setSettlementForm(v=>({...v,grossAmount:e.target.value}))}/></label>
         <label className="text-sm">{tx('Fees (if any)','الرسوم (إن وجدت)')}<input type="number" min="0" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.fees} onChange={e=>setSettlementForm(v=>({...v,fees:e.target.value}))}/></label>
@@ -207,9 +216,9 @@ export function FinancialOperationsView({ currentRole, transactions }: Props) {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{tx('Link original collections (optional)','ربط عمليات التحصيل الأصلية (اختياري)')}</b><span className="text-xs text-ink-muted">{tx('Selected total','إجمالي المحدد')}: {money(selectedSourceGross,settlementForm.currency,locale)}</span></div>
           <p className="mb-2 text-xs text-ink-muted">{tx('Select payments received by this method. Refunds and already reconciled payments are excluded. If you select transactions, their total must equal the gross settlement amount.','حدد المدفوعات التي استلمت بهذه الوسيلة. تُستبعد المرتجعات والمدفوعات التي تمت تسويتها سابقًا. عند الاختيار يجب أن يساوي مجموعها إجمالي التسوية.')}</p>
           <div className="max-h-44 space-y-2 overflow-y-auto">
-            {eligibleSourceTransactions.length === 0 ? <p className="text-xs text-ink-muted">{tx('No unlinked matching collections. You can still enter a paper-only manual record.','لا توجد عمليات تحصيل مطابقة غير مرتبطة. يمكنك تسجيل التسوية الورقية يدويًا دون ربط.')}</p> : eligibleSourceTransactions.map(transaction => <label key={transaction.id} className="flex items-center justify-between gap-3 text-xs"><span className="flex min-w-0 items-center gap-2"><input type="checkbox" checked={selectedSourceIds.includes(transaction.id)} onChange={e=>setSelectedSourceIds(ids=>e.target.checked?[...ids,transaction.id]:ids.filter(id=>id!==transaction.id))}/><span className="truncate">{transaction.receiptNumber} · {transaction.date}</span></span><b>{money(settlementAmountFor(transaction,settlementForm.method),settlementForm.currency,locale)}</b></label>)}
+            {eligibleSourceTransactions.length === 0 ? <p className="text-xs text-ink-muted">{tx('No unlinked matching collections. You can still enter a paper-only manual record.','لا توجد عمليات تحصيل مطابقة غير مرتبطة. يمكنك تسجيل التسوية الورقية يدويًا دون ربط.')}</p> : eligibleSourceTransactions.map(transaction => <label key={transaction.id} className="flex items-center justify-between gap-3 text-xs"><span className="flex min-w-0 items-center gap-2"><input type="checkbox" checked={transaction.method === 'Split' ? selectedSourceAllocationRefs.some(ref=>ref.transactionId===transaction.id && ref.method===settlementForm.method) : selectedSourceIds.includes(transaction.id)} onChange={e=>{if(transaction.method==='Split'){const amount=settlementAmountFor(transaction,settlementForm.method);setSelectedSourceAllocationRefs(refs=>e.target.checked?[...refs,{transactionId:transaction.id,method:settlementForm.method,amount}]:refs.filter(ref=>!(ref.transactionId===transaction.id && ref.method===settlementForm.method)));}else{setSelectedSourceIds(ids=>e.target.checked?[...ids,transaction.id]:ids.filter(id=>id!==transaction.id));}}}/><span className="truncate">{transaction.receiptNumber} · {transaction.date}</span></span><b>{money(settlementAmountFor(transaction,settlementForm.method),settlementForm.currency,locale)}</b></label>)}
           </div>
-          {selectedSourceIds.length>0 && <button type="button" onClick={()=>setSettlementForm(v=>({...v,grossAmount:String(selectedSourceGross)}))} className="mt-2 rounded-lg border border-line px-3 py-1.5 text-xs">{tx('Use selected total as gross amount','استخدام إجمالي المحدد كإجمالي التحصيل')}</button>}
+          {(selectedSourceIds.length>0 || selectedSourceAllocationRefs.length>0) && <button type="button" onClick={()=>setSettlementForm(v=>({...v,grossAmount:String(selectedSourceGross)}))} className="mt-2 rounded-lg border border-line px-3 py-1.5 text-xs">{tx('Use selected total as gross amount','استخدام إجمالي المحدد كإجمالي التحصيل')}</button>}
         </div>
         <label className="text-sm sm:col-span-2">{tx('Notes','ملاحظات')}<input className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.notes} onChange={e=>setSettlementForm(v=>({...v,notes:e.target.value}))}/></label>
         <div className="sm:col-span-2 flex items-center justify-between text-sm"><span>{tx('Expected net settlement','صافي التسوية المتوقع')}: <b>{money(Math.max(0,Number(settlementForm.grossAmount||0)-Number(settlementForm.fees||0)),settlementForm.currency,locale)}</b></span><button disabled={busy || Number(settlementForm.grossAmount)<=0 || Number(settlementForm.fees)<0 || Number(settlementForm.fees)>Number(settlementForm.grossAmount)} onClick={()=>void submitSettlement()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{tx('Save manual record','حفظ السجل اليدوي')}</button></div>
