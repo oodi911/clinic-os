@@ -132,7 +132,7 @@ test('manual InstaPay and Visa settlements require a doctor confirmation and pre
     referenceNumber: 'POS-445',
     batchNumber: 'BATCH-9',
     settlementDate: '2026-12-09',
-    evidence: [],
+    evidence: [{ id: 'evi-original', fileName: 'pos-slip.png', mimeType: 'image/png', uploadedAt: at, uploadedByUserId: 'cashier-1', uploadedByName: 'Cashier' }],
     notes: 'Paper POS report',
   });
   assert.equal(db.listPaymentSettlements().length, 1);
@@ -150,7 +150,9 @@ test('manual InstaPay and Visa settlements require a doctor confirmation and pre
   assert.equal(confirmed?.status, 'discrepancy');
   assert.equal(confirmed?.receivedAmount, 4900);
   assert.equal(confirmed?.receivedByEmployeeId, 'doctor-1');
-  assert.equal(confirmed?.evidence[0]?.fileName, 'bank-proof.png');
+  assert.equal(confirmed?.evidence.length, 2);
+  assert.equal(confirmed?.evidence[0]?.fileName, 'pos-slip.png');
+  assert.equal(confirmed?.evidence[1]?.fileName, 'bank-proof.png');
   assert.throws(() => db.confirmPaymentSettlement({
     id: settlement.id,
     actorUserId: 'doctor-1',
