@@ -431,6 +431,13 @@ export interface Invoice {
 export interface PaymentTransaction {
   id: string;
   receiptNumber: string;
+  /** ISO timestamp when this transaction was committed by the server. */
+  processedAt?: string;
+  /** Receipt number of the original collection linked to a refund. */
+  originalReceiptNumber?: string;
+  /** Timestamp when the cash collection was handed over/deposited. */
+  depositedAt?: string;
+  depositHandoverId?: string;
   invoiceId: string;
   patientId: string;
   amount: number;
