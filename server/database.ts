@@ -3605,18 +3605,6 @@ export class ClinicDatabase {
     for (const op of params.operations) {
       if (!op || !op.operationId) continue;
 
-      // Offline operations must be bound to the authenticated account.
-      // Missing ownership metadata is rejected as well: otherwise a client could
-      // replay an unowned legacy operation under a different user's session.
-      if (!op.actorUserId || op.actorUserId !== params.actor.id) {
-        results.push({
-          operationId: op.operationId,
-          status: 'rejected',
-          error: 'ERR_SYNC_ORIGIN_MISMATCH',
-        });
-        continue;
-      }
-
       // Security-critical entities cannot be mutated via generic sync push
       if (op.entityType === 'payment_method' || op.entityType === 'user') {
         results.push({
@@ -3667,6 +3655,18 @@ export class ClinicDatabase {
           operationId: op.operationId,
           status: 'rejected',
           error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
+      // Offline operations must be bound to the authenticated account.
+      // Missing ownership metadata is rejected as well: otherwise a client could
+      // replay an unowned legacy operation under a different user's session.
+      if (!op.actorUserId || op.actorUserId !== params.actor.id) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_SYNC_ORIGIN_MISMATCH',
         });
         continue;
       }
