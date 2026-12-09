@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Clock3, Plus, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock3, Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
 import type { FinancialMovement, FinancialPaymentMethod, PaymentSettlement, PayrollRecord, UserRole } from '../types/clinic';
 import { apiFetch } from '../services/apiClient';
 import { useI18n } from '../i18n/I18nContext';
@@ -39,11 +39,14 @@ export function FinancialOperationsView({ currentRole }: Props) {
       const requests = await Promise.all([
         apiFetch('/api/financial-movements'),
         ['owner','admin','doctor','accountant','hr'].includes(currentRole) ? apiFetch('/api/payroll') : Promise.resolve(null),
+        apiFetch('/api/payment-settlements'),
       ]);
       for (const response of requests) if (response && !response.ok) throw new Error(tx('Could not load financial operations.', 'تعذر تحميل العمليات المالية.'));
       const movementData = await requests[0].json();
       setMovements(movementData.movements ?? []);
       if (requests[1]) { const data = await requests[1].json(); setPayroll(data.payroll ?? []); }
+      const settlementData = await requests[2].json();
+      setSettlements(settlementData.settlements ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : tx('Loading failed.', 'فشل التحميل.')); }
     finally { setLoading(false); }
   }, [currentRole, tx]);
@@ -108,6 +111,38 @@ export function FinancialOperationsView({ currentRole }: Props) {
     finally { setBusy(false); }
   };
 
+  const printSettlement = (item: PaymentSettlement) => {
+    const popup = window.open('', '_blank', 'width=420,height=720');
+    if (!popup) { setError(tx('Allow pop-ups to print the 80mm report.', 'اسمح بالنوافذ المنبثقة لطباعة تقرير 80mm.')); return; }
+    const safe = (value: unknown) => String(value ?? '').replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch] ?? ch));
+    const method = item.method === 'Card' ? 'Visa / POS' : 'InstaPay';
+    const status = item.status === 'settled' ? tx('Settled','تمت التسوية') : item.status === 'discrepancy' ? tx('Discrepancy','يوجد فرق') : tx('Awaiting confirmation','بانتظار التأكيد');
+    popup.document.write(`<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${safe(tx('Settlement report','تقرير تسوية'))}</title><style>
+      @page{size:80mm auto;margin:3mm}*{box-sizing:border-box}body{width:74mm;margin:0 auto;font:12px/1.55 Arial,sans-serif;color:#111}
+      h1{font-size:16px;text-align:center;margin:0 0 8px}.muted{text-align:center;color:#555;font-size:10px}
+      .line{border-top:1px dashed #555;margin:8px 0}.row{display:flex;justify-content:space-between;gap:8px;margin:4px 0}
+      .row span:first-child{color:#444}.strong{font-weight:bold;font-size:14px}.foot{text-align:center;font-size:10px;margin-top:10px}
+      </style></head><body><h1>${safe(tx('Settlement report','تقرير تسوية'))}</h1><div class="muted">Clinic OS · 80mm</div><div class="line"></div>
+      <div class="row"><span>${safe(tx('Method','الطريقة'))}</span><b>${safe(method)}</b></div>
+      <div class="row"><span>${safe(tx('Date','التاريخ'))}</span><b>${safe(item.settlementDate)}</b></div>
+      <div class="row"><span>${safe(tx('Record ID','رقم السجل'))}</span><b>${safe(item.id)}</b></div>
+      <div class="row"><span>${safe(tx('Reference','المرجع'))}</span><b>${safe(item.referenceNumber || '—')}</b></div>
+      <div class="row"><span>${safe(tx('POS batch','دفعة POS'))}</span><b>${safe(item.batchNumber || '—')}</b></div>
+      <div class="line"></div><div class="row"><span>${safe(tx('Gross collection','إجمالي التحصيل'))}</span><b>${safe(money(item.grossAmount,item.currency,locale))}</b></div>
+      <div class="row"><span>${safe(tx('Fees','الرسوم'))}</span><b>${safe(money(item.fees,item.currency,locale))}</b></div>
+      <div class="row strong"><span>${safe(tx('Expected net','الصافي المتوقع'))}</span><b>${safe(money(item.netAmount,item.currency,locale))}</b></div>
+      <div class="line"></div><div class="row"><span>${safe(tx('Actually received','المبلغ المستلم فعليًا'))}</span><b>${item.receivedAmount === undefined ? '—' : safe(money(item.receivedAmount,item.currency,locale))}</b></div>
+      <div class="row"><span>${safe(tx('Difference','الفرق'))}</span><b>${item.receivedAmount === undefined ? '—' : safe(money(item.receivedAmount-item.netAmount,item.currency,locale))}</b></div>
+      <div class="row"><span>${safe(tx('Status','الحالة'))}</span><b>${safe(status)}</b></div>
+      <div class="row"><span>${safe(tx('Recorded by','سجلها'))}</span><b>${safe(item.requestedByName)}</b></div>
+      <div class="row"><span>${safe(tx('Confirmed by','أكدها'))}</span><b>${safe(item.receivedByName || '—')}</b></div>
+      <div class="row"><span>${safe(tx('Evidence','المرفقات'))}</span><b>${item.evidence?.length || 0}</b></div>
+      ${item.notes ? '<div class="line"></div><div>' + safe(item.notes) + '</div>' : ''}
+      <div class="line"></div><div class="foot">${safe(tx('Printed copy — does not itself confirm receipt or bank deposit.','نسخة مطبوعة — لا تُعد بذاتها تأكيد استلام أو إيداع بنكي.'))}</div>
+      <script>window.onload=()=>{window.print();};<\/script></body></html>`);
+    popup.document.close();
+  };
+
   const addSettlementEvidence = async (file?: File) => {
     if (!file) return;
     if (!['image/jpeg','image/png','application/pdf'].includes(file.type) || file.size > 2 * 1024 * 1024) {
@@ -148,7 +183,7 @@ export function FinancialOperationsView({ currentRole }: Props) {
         <label className="text-sm sm:col-span-2">{tx('Notes','ملاحظات')}<input className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.notes} onChange={e=>setSettlementForm(v=>({...v,notes:e.target.value}))}/></label>
         <div className="sm:col-span-2 flex items-center justify-between text-sm"><span>{tx('Expected net settlement','صافي التسوية المتوقع')}: <b>{money(Math.max(0,Number(settlementForm.grossAmount||0)-Number(settlementForm.fees||0)),settlementForm.currency,locale)}</b></span><button disabled={busy || Number(settlementForm.grossAmount)<=0 || Number(settlementForm.fees)<0 || Number(settlementForm.fees)>Number(settlementForm.grossAmount)} onClick={()=>void submitSettlement()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{tx('Save manual record','حفظ السجل اليدوي')}</button></div>
       </div>}
-      {loading ? <p className="py-8 text-center text-sm text-ink-muted">{tx('Loading…','جارٍ التحميل…')}</p> : settlements.length===0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-ink-muted">{tx('No manual settlements recorded.','لا توجد تسويات يدوية مسجلة.')}</p> : <div className="space-y-3">{settlements.map(item=><article key={item.id} className="rounded-xl border border-line p-4"><div className="flex flex-wrap justify-between gap-3"><div><b>{item.method==='Card'?'Visa / POS':'InstaPay'}</b><div className="mt-1 text-xs text-ink-muted">{item.settlementDate} · {item.requestedByName} · {item.referenceNumber || item.batchNumber || tx('No reference','بلا مرجع')}</div><div className="mt-1 text-xs text-ink-muted">{tx('Gross','الإجمالي')}: {money(item.grossAmount,item.currency,locale)} · {tx('Fees','الرسوم')}: {money(item.fees,item.currency,locale)} · {tx('Net expected','الصافي المتوقع')}: {money(item.netAmount,item.currency,locale)}</div>{item.evidence.length>0 && <div className="mt-1 text-xs text-emerald-700">{tx('Evidence attached','تم إرفاق الإثبات')}: {item.evidence.map(x=>x.fileName).join('، ')}</div>}</div><div className="text-end"><b>{item.status==='settled'?tx('Settled','تمت التسوية'):item.status==='discrepancy'?tx('Discrepancy','يوجد فرق'):tx('Awaiting doctor confirmation','بانتظار تأكيد الطبيب')}</b>{item.receivedAmount!==undefined && <div className="text-sm">{tx('Received','المستلم')}: {money(item.receivedAmount,item.currency,locale)}</div>}</div></div>{canReview && ['pending','requested','partially_settled'].includes(item.status) && <div className="mt-3 flex flex-wrap items-center gap-2"><input aria-label={tx('Received amount','المبلغ المستلم')} type="number" min="0" step="0.01" className="w-36 rounded-lg border border-line bg-canvas p-2 text-sm" value={receivedAmounts[item.id] ?? String(item.netAmount)} onChange={e=>setReceivedAmounts(v=>({...v,[item.id]:e.target.value}))}/><button disabled={busy} onClick={()=>void confirmSettlement(item)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">{tx('Confirm received amount','تأكيد المبلغ المستلم')}</button></div>}</article>)}</div>}
+      {loading ? <p className="py-8 text-center text-sm text-ink-muted">{tx('Loading…','جارٍ التحميل…')}</p> : settlements.length===0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-ink-muted">{tx('No manual settlements recorded.','لا توجد تسويات يدوية مسجلة.')}</p> : <div className="space-y-3">{settlements.map(item=><article key={item.id} className="rounded-xl border border-line p-4"><div className="flex flex-wrap justify-between gap-3"><div><b>{item.method==='Card'?'Visa / POS':'InstaPay'}</b><div className="mt-1 text-xs text-ink-muted">{item.settlementDate} · {item.requestedByName} · {item.referenceNumber || item.batchNumber || tx('No reference','بلا مرجع')}</div><div className="mt-1 text-xs text-ink-muted">{tx('Gross','الإجمالي')}: {money(item.grossAmount,item.currency,locale)} · {tx('Fees','الرسوم')}: {money(item.fees,item.currency,locale)} · {tx('Net expected','الصافي المتوقع')}: {money(item.netAmount,item.currency,locale)}</div>{item.evidence.length>0 && <div className="mt-1 text-xs text-emerald-700">{tx('Evidence attached','تم إرفاق الإثبات')}: {item.evidence.map(x=>x.fileName).join('، ')}</div>}</div><div className="text-end"><b>{item.status==='settled'?tx('Settled','تمت التسوية'):item.status==='discrepancy'?tx('Discrepancy','يوجد فرق'):tx('Awaiting doctor confirmation','بانتظار تأكيد الطبيب')}</b>{item.receivedAmount!==undefined && <div className="text-sm">{tx('Received','المستلم')}: {money(item.receivedAmount,item.currency,locale)}</div>}<button onClick={()=>printSettlement(item)} className="mt-2 rounded-lg border border-line px-3 py-1.5 text-xs"><Printer size={14} className="inline"/> {tx('Print 80mm','طباعة 80mm')}</button></div></div>{canReview && ['pending','requested','partially_settled'].includes(item.status) && <div className="mt-3 flex flex-wrap items-center gap-2"><input aria-label={tx('Received amount','المبلغ المستلم')} type="number" min="0" step="0.01" className="w-36 rounded-lg border border-line bg-canvas p-2 text-sm" value={receivedAmounts[item.id] ?? String(item.netAmount)} onChange={e=>setReceivedAmounts(v=>({...v,[item.id]:e.target.value}))}/><button disabled={busy} onClick={()=>void confirmSettlement(item)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">{tx('Confirm received amount','تأكيد المبلغ المستلم')}</button></div>}</article>)}</div>}
     </div> : tab === 'movements' ? <div className="mt-4">
       <div className="mb-3 flex justify-end"><button onClick={() => setShowMovement(v => !v)} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"><Plus size={16}/>{tx('New expense / withdrawal', 'طلب مصروف / سحب')}</button></div>
       {showMovement && <div className="mb-4 grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
