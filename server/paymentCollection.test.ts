@@ -331,3 +331,11 @@ test('payments and refunds cannot be attached to a patient other than the invoic
   assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 1);
   assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM medical_attachments WHERE id = ?').get('proof-wrong-patient') as { count: number }).count, 0);
 });
+
+
+test('server rejects payment methods that are not configured instead of treating them as non-cash', (t) => {
+  const db = createDbFixture(t);
+  assert.throws(() => db.recordPaymentAtomic({ ...paymentBase, amount: 20, method: 'UnconfiguredGateway' as any, idempotencyKey: 'idem-unknown-method' }), /ERR_INVALID_PAYMENT_METHOD/);
+  assert.throws(() => db.recordSplitPaymentAtomic({ ...paymentBase, allocations: [{ methodCode: 'UnconfiguredGateway', methodNameEn: 'Unknown', methodNameAr: 'غير معروف', isCash: false, amount: 20 }], idempotencyKey: 'idem-unknown-split-method' }), /ERR_INVALID_PAYMENT_METHOD/);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 0);
+});
