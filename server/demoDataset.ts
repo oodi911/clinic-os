@@ -40,7 +40,7 @@ import {
 } from '../src/utils/clinicLogic.ts';
 import { fromCents, toCents } from '../src/utils/money.ts';
 
-export const DEMO_DATASET_VERSION = 'demo-2026.11-v1';
+export const DEMO_DATASET_VERSION = 'demo-2026.12-v2';
 
 export interface DemoStaffAccountSeed {
   id: string;
@@ -235,6 +235,32 @@ export const DEMO_STAFF_ACCOUNTS: DemoStaffAccountSeed[] = [
     therapistId: null,
     title: 'Clinic Cashier & Billing Desk',
     initials: 'KN',
+    avatarUrl: null,
+    isActive: true,
+  },
+  {
+    id: 'usr-hr',
+    username: 'mariam.hr',
+    password: 'ClinicHR!2026',
+    role: 'hr',
+    displayName: 'Mariam Adel',
+    employeeId: 'emp-6',
+    therapistId: null,
+    title: 'Human Resources Officer',
+    initials: 'MA',
+    avatarUrl: null,
+    isActive: true,
+  },
+  {
+    id: 'usr-secretary',
+    username: 'dina.secretary',
+    password: 'ClinicDesk!2026',
+    role: 'receptionist',
+    displayName: 'Dina Samir',
+    employeeId: 'emp-7',
+    therapistId: null,
+    title: 'Clinic Secretary',
+    initials: 'DS',
     avatarUrl: null,
     isActive: true,
   },
