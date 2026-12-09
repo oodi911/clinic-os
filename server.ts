@@ -1130,6 +1130,7 @@ export function createClinicApp(
     );
     if (!body.invoiceId || !body.patientId || !Number.isFinite(amount) || amount <= 0 ||
       !['Cash', 'InstaPay'].includes(String(body.refundChannel)) || !proofValid ||
+      !body.notes?.trim() ||
       (body.refundChannel === 'InstaPay' && !proof?.dataUrl)) {
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_REFUND_REQUEST' });
       return;
