@@ -13,6 +13,8 @@ import type {
   CollectionRequest,
   CurrencyCode,
   Invoice,
+  FinancialMovement,
+  PayrollRecord,
   MedicalAttachmentRecord,
   Patient,
   PaymentAllocation,
@@ -348,6 +350,32 @@ export class ClinicDatabase {
         json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS financial_movements (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        movement_type TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_financial_movements_status_created
+        ON financial_movements (status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS payroll_records (
+        id TEXT PRIMARY KEY,
+        employee_id TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        status TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_payroll_employee_period
+        ON payroll_records (employee_id, period_start, period_end);
 
       CREATE TABLE IF NOT EXISTS medical_attachments (
         id TEXT PRIMARY KEY,
@@ -2228,6 +2256,106 @@ export class ClinicDatabase {
         : [],
       settings: this.getClinicSettingsForRole(role),
     };
+  }
+
+  public listFinancialMovements(): FinancialMovement[] {
+    return this.readAllJson<FinancialMovement>('financial_movements', 'created_at DESC');
+  }
+
+  public createFinancialMovement(movement: FinancialMovement): FinancialMovement {
+    this.db.prepare(
+      'INSERT INTO financial_movements (id, status, movement_type, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(movement.id, movement.status, movement.movementType, JSON.stringify(movement), movement.requestedAt, movement.requestedAt);
+    return movement;
+  }
+
+  public transitionFinancialMovement(params: {
+    id: string;
+    nextStatus: FinancialMovement['status'];
+    actorUserId: string;
+    actorName: string;
+    at: string;
+    rejectionReason?: string;
+    paidAt?: string;
+    paidByName?: string;
+  }): FinancialMovement | null {
+    return this.inTransaction(() => {
+      const row = this.db.prepare('SELECT json FROM financial_movements WHERE id = ?').get(params.id) as { json: string } | undefined;
+      if (!row) return null;
+      const current = JSON.parse(row.json) as FinancialMovement;
+      const allowed: Record<FinancialMovement['status'], FinancialMovement['status'][]> = {
+        draft: ['pending', 'cancelled'],
+        pending: ['approved', 'rejected', 'cancelled'],
+        approved: ['paid', 'cancelled'],
+        rejected: [],
+        paid: [],
+        cancelled: [],
+      };
+      if (!allowed[current.status].includes(params.nextStatus)) throw new Error('ERR_INVALID_FINANCIAL_TRANSITION');
+      const updated: FinancialMovement = {
+        ...current,
+        status: params.nextStatus,
+        ...(params.nextStatus === 'approved' || params.nextStatus === 'rejected'
+          ? { reviewedByUserId: params.actorUserId, reviewedByName: params.actorName, reviewedAt: params.at }
+          : {}),
+        ...(params.nextStatus === 'rejected' ? { rejectionReason: params.rejectionReason ?? '' } : {}),
+        ...(params.nextStatus === 'paid'
+          ? { paidAt: params.paidAt ?? params.at, paidByUserId: params.actorUserId, paidByName: params.paidByName ?? params.actorName }
+          : {}),
+      };
+      this.db.prepare('UPDATE financial_movements SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, params.id);
+      return updated;
+    });
+  }
+
+  public listPayrollRecords(): PayrollRecord[] {
+    return this.readAllJson<PayrollRecord>('payroll_records', 'created_at DESC');
+  }
+
+  public createPayrollRecord(record: PayrollRecord): PayrollRecord {
+    this.db.prepare(
+      'INSERT INTO payroll_records (id, employee_id, period_start, period_end, status, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(record.id, record.employeeId, record.periodStart, record.periodEnd, record.status, JSON.stringify(record), record.preparedAt, record.preparedAt);
+    return record;
+  }
+
+  public transitionPayrollRecord(params: {
+    id: string;
+    nextStatus: PayrollRecord['status'];
+    actorUserId: string;
+    actorName: string;
+    at: string;
+    paymentMethod?: PayrollRecord['paymentMethod'];
+    paymentReference?: string;
+  }): PayrollRecord | null {
+    return this.inTransaction(() => {
+      const row = this.db.prepare('SELECT json FROM payroll_records WHERE id = ?').get(params.id) as { json: string } | undefined;
+      if (!row) return null;
+      const current = JSON.parse(row.json) as PayrollRecord;
+      const allowed: Record<PayrollRecord['status'], PayrollRecord['status'][]> = {
+        draft: ['pending', 'cancelled'],
+        pending: ['approved', 'rejected', 'cancelled'],
+        approved: ['paid', 'cancelled'],
+        rejected: [],
+        paid: [],
+        cancelled: [],
+      };
+      if (!allowed[current.status].includes(params.nextStatus)) throw new Error('ERR_INVALID_PAYROLL_TRANSITION');
+      const updated: PayrollRecord = {
+        ...current,
+        status: params.nextStatus,
+        ...(params.nextStatus === 'approved' || params.nextStatus === 'rejected'
+          ? { approvedByUserId: params.actorUserId, approvedByName: params.actorName, approvedAt: params.at }
+          : {}),
+        ...(params.nextStatus === 'paid'
+          ? { paidByUserId: params.actorUserId, paidByName: params.actorName, paidAt: params.at, paymentMethod: params.paymentMethod, paymentReference: params.paymentReference }
+          : {}),
+      };
+      this.db.prepare('UPDATE payroll_records SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, params.id);
+      return updated;
+    });
   }
 
   public appendAuditLog(entry: AuditLogEntry): void {
