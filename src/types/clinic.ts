@@ -461,6 +461,10 @@ export interface PaymentTransaction {
   proofFileName?: string;
   authorizedByEmployeeId?: string;
   authorizedByName?: string;
+  refundRequestId?: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
 }
 
 export type CollectionRequestStatus = 'pending' | 'fulfilled' | 'cancelled';
@@ -563,6 +567,36 @@ export interface PaymentSettlement {
   notes: string;
 }
 
+export interface RefundRequest {
+  id: string;
+  invoiceId: string;
+  patientId: string;
+  amount: number;
+  currency: CurrencyCode;
+  refundChannel: RefundChannel;
+  linkedPaymentId?: string;
+  notes: string;
+  idempotencyKey: string;
+  proofAttachment?: {
+    id: string;
+    fileName: string;
+    mimeType: string;
+    dataUrl: string;
+    fileSize: string;
+  };
+  status: 'pending' | 'rejected' | 'processed';
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedByEmployeeId: string;
+  requestedByRole: UserRole;
+  requestedAt: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  processedTransactionId?: string;
+}
+
 export interface FinancialMovement {
   id: string;
   movementType: 'expense' | 'withdrawal' | 'bank_deposit' | 'bank_transfer' | 'pos_settlement' | 'instapay_settlement';
@@ -648,6 +682,7 @@ export type AuditEntityType =
   | 'financial_movement'
   | 'payroll'
   | 'payment_settlement'
+  | 'refund_request'
   | 'collection_request'
   | 'sync'
   | 'auth'
