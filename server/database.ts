@@ -2647,36 +2647,10 @@ export class ClinicDatabase {
       };
       this.appendAuditLog(auditEntry);
 
-      if (refundRequest && params.approvedBy) {
-        const processedRequest: RefundRequest = {
-          ...refundRequest,
-          status: 'processed',
-          reviewedByUserId: params.approvedBy.id,
-          reviewedByName: params.approvedBy.displayName,
-          reviewedAt: now,
-          processedTransactionId: newTx.id,
-        };
-        this.db.prepare('UPDATE refund_requests SET status = ?, json = ?, updated_at = ? WHERE id = ?')
-          .run(processedRequest.status, JSON.stringify(processedRequest), now, processedRequest.id);
-        this.appendAuditLog({
-          id: `aud-${crypto.randomUUID()}`,
-          timestamp: now,
-          actor: params.approvedBy.displayName,
-          actorRole: params.approvedBy.role,
-          deviceId: params.deviceId,
-          entityType: 'refund_request',
-          entityId: processedRequest.id,
-          action: 'status_change',
-          summary: `Approved and issued refund request ${processedRequest.id} as ${refundReceipt}`,
-          result: 'Success',
-        });
-      }
-
       const resultPayload = {
         transaction: newTx,
         invoice: nextInvoice,
         updatedCustody,
-        attachment,
       };
       this.db
         .prepare(
@@ -3052,6 +3026,31 @@ export class ClinicDatabase {
         result: 'Success',
       };
       this.appendAuditLog(auditEntry);
+
+      if (refundRequest && params.approvedBy) {
+        const processedRequest: RefundRequest = {
+          ...refundRequest,
+          status: 'processed',
+          reviewedByUserId: params.approvedBy.id,
+          reviewedByName: params.approvedBy.displayName,
+          reviewedAt: now,
+          processedTransactionId: newTx.id,
+        };
+        this.db.prepare('UPDATE refund_requests SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+          .run(processedRequest.status, JSON.stringify(processedRequest), now, processedRequest.id);
+        this.appendAuditLog({
+          id: `aud-${crypto.randomUUID()}`,
+          timestamp: now,
+          actor: params.approvedBy.displayName,
+          actorRole: params.approvedBy.role,
+          deviceId: params.deviceId,
+          entityType: 'refund_request',
+          entityId: processedRequest.id,
+          action: 'status_change',
+          summary: `Approved and issued refund request ${processedRequest.id} as ${refundReceipt}`,
+          result: 'Success',
+        });
+      }
 
       const resultPayload = {
         transaction: newTx,
