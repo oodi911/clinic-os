@@ -9,6 +9,7 @@ type Props = {
   transactions: PaymentTransaction[];
   invoices: Invoice[];
   auditLogs: AuditLogEntry[];
+  refreshKey: number;
   onCreateRefundRequest: (payload: {
     invoiceId: string; patientId: string; amount: number; refundChannel: RefundChannel;
     linkedPaymentId?: string; notes: string; idempotencyKey?: string;
@@ -22,7 +23,7 @@ const methods: FinancialPaymentMethod[] = ['Cash', 'InstaPay', 'Card', 'Bank Tra
 const money = (n: number, currency: string, locale: string) =>
   new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-EG', { style: 'currency', currency, maximumFractionDigits: 2 }).format(n);
 
-export function FinancialOperationsView({ currentRole, transactions, invoices, auditLogs, onCreateRefundRequest, onRefundProcessed }: Props) {
+export function FinancialOperationsView({ currentRole, transactions, invoices, auditLogs, refreshKey, onCreateRefundRequest, onRefundProcessed }: Props) {
   const { locale, tx } = useI18n();
   const [tab, setTab] = useState<Tab>(currentRole === 'cashier' ? 'refunds' : 'movements');
   const [movements, setMovements] = useState<FinancialMovement[]>([]);
@@ -129,7 +130,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     finally { setLoading(false); }
   }, [currentRole, tx]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
   const submitMovement = async () => {
     setBusy(true); setError('');
@@ -349,7 +350,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     </div>
     {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     {tab === 'refunds' ? <div className="mt-4 space-y-3">
-      {['owner','admin','cashier','receptionist'].includes(currentRole) && <div className="rounded-xl border border-line p-4 space-y-3">
+      {currentRole === 'cashier' && <div className="rounded-xl border border-line p-4 space-y-3">
         <h3 className="font-semibold text-ink">{tx('Submit refund request','إرسال طلب استرداد')}</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm">{tx('Invoice','الفاتورة')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={refundDraft.invoiceId} onChange={e=>setRefundDraft(v=>({...v,invoiceId:e.target.value}))}>
