@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, Plus, RefreshCw, XCircle } from 'lucide-react';
-import type { FinancialMovement, FinancialPaymentMethod, PayrollRecord, UserRole } from '../types/clinic';
+import type { FinancialMovement, FinancialPaymentMethod, PaymentSettlement, PayrollRecord, UserRole } from '../types/clinic';
 import { apiFetch } from '../services/apiClient';
 import { useI18n } from '../i18n/I18nContext';
 
 type Props = { currentRole: UserRole };
-type Tab = 'movements' | 'payroll';
+type Tab = 'movements' | 'payroll' | 'settlements';
 
 const methods: FinancialPaymentMethod[] = ['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'];
 const money = (n: number, currency: string, locale: string) =>
@@ -15,7 +15,7 @@ export function FinancialOperationsView({ currentRole }: Props) {
   const { locale, tx } = useI18n();
   const [tab, setTab] = useState<Tab>('movements');
   const [movements, setMovements] = useState<FinancialMovement[]>([]);
-  const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
+  const [payroll, setPayroll] = useState<PayrollRecord[]>([]);\n  const [settlements, setSettlements] = useState<PaymentSettlement[]>([]);\n  const [showSettlement, setShowSettlement] = useState(false);\n  const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });\n  const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);\n  const [receivedAmounts, setReceivedAmounts] = useState<Record<string,string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [payMethod, setPayMethod] = useState<FinancialPaymentMethod>('Cash');
@@ -79,6 +79,39 @@ export function FinancialOperationsView({ currentRole }: Props) {
     finally { setBusy(false); }
   };
 
+  const submitSettlement = async () => {
+    setBusy(true); setError('');
+    try {
+      const response = await apiFetch('/api/payment-settlements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settlement: { ...settlementForm, grossAmount: Number(settlementForm.grossAmount), fees: Number(settlementForm.fees), evidence: settlementEvidence, sourceTransactionIds: [] } }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.errorCode ?? tx('Could not save manual settlement.', 'تعذر حفظ التسوية اليدوية.'));
+      setShowSettlement(false); setSettlementEvidence([]); setSettlementForm({ method: 'InstaPay', currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' }); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : tx('Settlement save failed.', 'فشل حفظ التسوية.')); }
+    finally { setBusy(false); }
+  };
+
+  const confirmSettlement = async (item: PaymentSettlement) => {
+    const receivedAmount = Number(receivedAmounts[item.id] ?? item.netAmount);
+    if (!Number.isFinite(receivedAmount) || receivedAmount < 0) { setError(tx('Enter a valid received amount.', 'أدخل المبلغ المستلم بشكل صحيح.')); return; }
+    setBusy(true); setError('');
+    try {
+      const response = await apiFetch('/api/payment-settlements/' + encodeURIComponent(item.id) + '/confirm', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ receivedAmount, discrepancy: Math.abs(receivedAmount-item.netAmount)>0.009, bankReference: item.bankReference ?? item.referenceNumber, notes: item.notes }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.errorCode ?? tx('Could not confirm settlement.', 'تعذر تأكيد التسوية.'));
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : tx('Settlement confirmation failed.', 'فشل تأكيد التسوية.')); }
+    finally { setBusy(false); }
+  };
+
+  const addSettlementEvidence = async (file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg','image/png','application/pdf'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      setError(tx('Use JPG, PNG or PDF files up to 2 MB.', 'استخدم JPG أو PNG أو PDF بحجم لا يتجاوز 2 ميجابايت.')); return;
+    }
+    const dataUrl = await new Promise<string>((resolve,reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file); });
+    setSettlementEvidence(items => [...items, { id: crypto.randomUUID(), fileName: file.name, mimeType: file.type, dataUrl, uploadedAt: new Date().toISOString(), uploadedByUserId: '', uploadedByName: '' }].slice(0,5));
+  };
+
   const statusLabel = (status: string) => ({ pending: tx('Awaiting approval', 'بانتظار الاعتماد'), approved: tx('Approved – awaiting payout', 'معتمد – بانتظار الصرف'), paid: tx('Paid', 'تم الصرف'), rejected: tx('Rejected', 'مرفوض'), cancelled: tx('Cancelled', 'ملغي'), draft: tx('Draft', 'مسودة') }[status] ?? status);
   const statusClass = (status: string) => status === 'approved' || status === 'paid' ? 'text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/40' : status === 'rejected' || status === 'cancelled' ? 'text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-950/40' : 'text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40';
   const netPay = Math.max(0, Number(salary.baseSalary || 0) + Number(salary.allowances || 0) - Number(salary.deductions || 0));
@@ -93,9 +126,25 @@ export function FinancialOperationsView({ currentRole }: Props) {
     <div className="mt-4 flex gap-2 border-b border-line">
       <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>
       {['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
+      <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>
     </div>
     {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-    {tab === 'movements' ? <div className="mt-4">
+    {tab === 'settlements' ? <div className="mt-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-ink-muted">{tx('Paper / manual workflow only. No bank, InstaPay or POS API connection.', 'إجراء ورقي/يدوي فقط. لا يوجد ربط مع البنك أو InstaPay أو جهاز POS.')}</p><button onClick={()=>setShowSettlement(v=>!v)} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"><Plus size={16} className="inline"/> {tx('Record settlement','تسجيل تسوية')}</button></div>
+      {showSettlement && <div className="mb-4 grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
+        <label className="text-sm">{tx('Method','الطريقة')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.method} onChange={e=>setSettlementForm(v=>({...v,method:e.target.value as PaymentSettlement['method']}))}><option value="InstaPay">InstaPay</option><option value="Card">Visa / POS</option></select></label>
+        <label className="text-sm">{tx('Collection date','تاريخ التحصيل / التسوية')}<input type="date" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.settlementDate} onChange={e=>setSettlementForm(v=>({...v,settlementDate:e.target.value}))}/></label>
+        <label className="text-sm">{tx('Gross amount','إجمالي المبلغ')}<input type="number" min="0.01" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.grossAmount} onChange={e=>setSettlementForm(v=>({...v,grossAmount:e.target.value}))}/></label>
+        <label className="text-sm">{tx('Fees (if any)','الرسوم (إن وجدت)')}<input type="number" min="0" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.fees} onChange={e=>setSettlementForm(v=>({...v,fees:e.target.value}))}/></label>
+        <label className="text-sm">{tx('Transfer / POS reference','مرجع التحويل / عملية POS')}<input className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.referenceNumber} onChange={e=>setSettlementForm(v=>({...v,referenceNumber:e.target.value}))}/></label>
+        <label className="text-sm">{tx('POS batch number','رقم دفعة جهاز POS')}<input className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.batchNumber} onChange={e=>setSettlementForm(v=>({...v,batchNumber:e.target.value}))}/></label>
+        <label className="text-sm">{tx('Currency','العملة')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.currency} onChange={e=>setSettlementForm(v=>({...v,currency:e.target.value}))}><option>EGP</option><option>USD</option></select></label>
+        <label className="text-sm">{tx('Evidence (paper receipt / POS report)','الإثبات (إيصال ورقي / تقرير POS)')}<input type="file" accept="image/jpeg,image/png,application/pdf" className="mt-1 block w-full text-xs" onChange={e=>void addSettlementEvidence(e.target.files?.[0])}/><span className="text-xs text-ink-muted">{settlementEvidence.map(x=>x.fileName).join('، ')}</span></label>
+        <label className="text-sm sm:col-span-2">{tx('Notes','ملاحظات')}<input className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={settlementForm.notes} onChange={e=>setSettlementForm(v=>({...v,notes:e.target.value}))}/></label>
+        <div className="sm:col-span-2 flex items-center justify-between text-sm"><span>{tx('Expected net settlement','صافي التسوية المتوقع')}: <b>{money(Math.max(0,Number(settlementForm.grossAmount||0)-Number(settlementForm.fees||0)),settlementForm.currency,locale)}</b></span><button disabled={busy || Number(settlementForm.grossAmount)<=0 || Number(settlementForm.fees)<0 || Number(settlementForm.fees)>Number(settlementForm.grossAmount)} onClick={()=>void submitSettlement()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{tx('Save manual record','حفظ السجل اليدوي')}</button></div>
+      </div>}
+      {loading ? <p className="py-8 text-center text-sm text-ink-muted">{tx('Loading…','جارٍ التحميل…')}</p> : settlements.length===0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-ink-muted">{tx('No manual settlements recorded.','لا توجد تسويات يدوية مسجلة.')}</p> : <div className="space-y-3">{settlements.map(item=><article key={item.id} className="rounded-xl border border-line p-4"><div className="flex flex-wrap justify-between gap-3"><div><b>{item.method==='Card'?'Visa / POS':'InstaPay'}</b><div className="mt-1 text-xs text-ink-muted">{item.settlementDate} · {item.requestedByName} · {item.referenceNumber || item.batchNumber || tx('No reference','بلا مرجع')}</div><div className="mt-1 text-xs text-ink-muted">{tx('Gross','الإجمالي')}: {money(item.grossAmount,item.currency,locale)} · {tx('Fees','الرسوم')}: {money(item.fees,item.currency,locale)} · {tx('Net expected','الصافي المتوقع')}: {money(item.netAmount,item.currency,locale)}</div>{item.evidence.length>0 && <div className="mt-1 text-xs text-emerald-700">{tx('Evidence attached','تم إرفاق الإثبات')}: {item.evidence.map(x=>x.fileName).join('، ')}</div>}</div><div className="text-end"><b>{item.status==='settled'?tx('Settled','تمت التسوية'):item.status==='discrepancy'?tx('Discrepancy','يوجد فرق'):tx('Awaiting doctor confirmation','بانتظار تأكيد الطبيب')}</b>{item.receivedAmount!==undefined && <div className="text-sm">{tx('Received','المستلم')}: {money(item.receivedAmount,item.currency,locale)}</div>}</div></div>{canReview && ['pending','requested','partially_settled'].includes(item.status) && <div className="mt-3 flex flex-wrap items-center gap-2"><input aria-label={tx('Received amount','المبلغ المستلم')} type="number" min="0" step="0.01" className="w-36 rounded-lg border border-line bg-canvas p-2 text-sm" value={receivedAmounts[item.id] ?? String(item.netAmount)} onChange={e=>setReceivedAmounts(v=>({...v,[item.id]:e.target.value}))}/><button disabled={busy} onClick={()=>void confirmSettlement(item)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">{tx('Confirm received amount','تأكيد المبلغ المستلم')}</button></div>}</article>)}</div>}
+    </div> : tab === 'movements' ? <div className="mt-4">
       <div className="mb-3 flex justify-end"><button onClick={() => setShowMovement(v => !v)} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"><Plus size={16}/>{tx('New expense / withdrawal', 'طلب مصروف / سحب')}</button></div>
       {showMovement && <div className="mb-4 grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
         <label className="text-sm">{tx('Type', 'النوع')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={movement.movementType} onChange={e=>setMovement(v=>({...v,movementType:e.target.value as typeof v.movementType}))}><option value="expense">{tx('Expense', 'مصروف')}</option><option value="withdrawal">{tx('Withdrawal', 'سحب')}</option></select></label>
