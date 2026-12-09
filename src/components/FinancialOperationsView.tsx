@@ -31,6 +31,12 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
   const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
   const [refundDraft, setRefundDraft] = useState({ invoiceId: invoices.find(item => item.paidAmount > 0 && item.status !== 'Refunded')?.id ?? '', amount: '', refundChannel: 'Cash' as RefundChannel, notes: '' });
   const [refundProof, setRefundProof] = useState<RefundRequest['proofAttachment']>();
+  useEffect(() => {
+    if (!refundDraft.invoiceId) {
+      const firstRefundable = invoices.find(item => item.paidAmount > 0 && item.status !== 'Refunded');
+      if (firstRefundable) setRefundDraft(current => ({ ...current, invoiceId: firstRefundable.id }));
+    }
+  }, [invoices, refundDraft.invoiceId]);
   const [showSettlement, setShowSettlement] = useState(false);
   const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });
   const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);
@@ -94,7 +100,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
       const requests = await Promise.all([
         currentRole === 'cashier' ? Promise.resolve(null) : apiFetch('/api/financial-movements'),
         ['owner','admin','doctor','accountant','hr'].includes(currentRole) ? apiFetch('/api/payroll') : Promise.resolve(null),
-        ['hr'].includes(currentRole) ? Promise.resolve(null) : apiFetch('/api/payment-settlements'),
+        ['hr','cashier'].includes(currentRole) ? Promise.resolve(null) : apiFetch('/api/payment-settlements'),
         ['owner','admin','doctor','cashier','receptionist'].includes(currentRole)
           ? apiFetch('/api/refund-requests')
           : Promise.resolve(null),
@@ -338,7 +344,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     <div className="mt-4 flex gap-2 border-b border-line">
       {currentRole !== 'cashier' && <button onClick={() => setTab('movements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'movements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Expenses & withdrawals', 'المصروفات والسحوبات')}</button>}
       {['owner','admin','doctor','accountant','hr'].includes(currentRole) && <button onClick={() => setTab('payroll')} className={`px-4 py-2 text-sm font-semibold ${tab === 'payroll' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Payroll', 'الرواتب')}</button>}
-      {['owner','admin','doctor','accountant','cashier','receptionist'].includes(currentRole) && <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>}
+      {['owner','admin','doctor','accountant','receptionist'].includes(currentRole) && <button onClick={() => setTab('settlements')} className={`px-4 py-2 text-sm font-semibold ${tab === 'settlements' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('InstaPay & Visa (manual)', 'InstaPay وVisa (يدوي)')}</button>}
       {['owner','admin','doctor','cashier','receptionist'].includes(currentRole) && <button onClick={() => setTab('refunds')} className={`px-4 py-2 text-sm font-semibold ${tab === 'refunds' ? 'border-b-2 border-primary text-primary' : 'text-ink-muted'}`}>{tx('Refund approvals', 'اعتمادات الاسترداد')} ({refundRequests.filter(item => item.status === 'pending').length})</button>
     </div>
     {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
