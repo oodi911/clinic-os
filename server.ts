@@ -10,6 +10,7 @@ import type {
   ClinicSettings,
   CurrencyCode,
   FinancialMovement,
+  Invoice,
   PaymentSettlement,
   PaymentTransaction,
   RefundRequest,
