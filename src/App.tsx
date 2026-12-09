@@ -4102,6 +4102,7 @@ export default function App() {
 
             {activeScreen === 'financials' &&
               canAccessScreen(currentRole, 'financials') && (
+                <>
                 <FinancialsView
                   currentRole={currentRole}
                   currentUserEmployeeId={currentUser.employeeId}
@@ -4124,6 +4125,7 @@ export default function App() {
                   onPrintReceipt={(tx) => setReceiptModalTx(tx)}
                 />
                 <FinancialOperationsView currentRole={currentRole} />
+                </>
               )}
 
             {activeScreen === 'users' &&
