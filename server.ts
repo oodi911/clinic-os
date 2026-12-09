@@ -1100,7 +1100,11 @@ export function createClinicApp(
       res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
       return;
     }
-    res.json({ ok: true, requests: db.listRefundRequests() });
+    const requests = db.listRefundRequests();
+    const visibleRequests = ['owner', 'admin', 'doctor'].includes(user.role)
+      ? requests
+      : requests.filter(item => item.requestedByUserId === user.id);
+    res.json({ ok: true, requests: visibleRequests });
   });
 
   app.post('/api/refund-requests', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
@@ -1208,6 +1212,13 @@ export function createClinicApp(
       return;
     }
     const requester = db.mapUserRow(requesterRow);
+    if (
+      requester.employeeId !== request.requestedByEmployeeId ||
+      !['owner', 'admin', 'cashier', 'receptionist'].includes(requester.role)
+    ) {
+      res.status(409).json({ ok: false, errorCode: 'ERR_REFUND_REQUESTER_UNAVAILABLE' });
+      return;
+    }
     try {
       const result = db.issueRefundAtomic({
         actor: requester,
