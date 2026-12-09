@@ -2676,6 +2676,7 @@ export class ClinicDatabase {
         transaction: newTx,
         invoice: nextInvoice,
         updatedCustody,
+        attachment,
       };
       this.db
         .prepare(
