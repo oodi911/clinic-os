@@ -15,7 +15,12 @@ export function FinancialOperationsView({ currentRole }: Props) {
   const { locale, tx } = useI18n();
   const [tab, setTab] = useState<Tab>('movements');
   const [movements, setMovements] = useState<FinancialMovement[]>([]);
-  const [payroll, setPayroll] = useState<PayrollRecord[]>([]);\n  const [settlements, setSettlements] = useState<PaymentSettlement[]>([]);\n  const [showSettlement, setShowSettlement] = useState(false);\n  const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });\n  const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);\n  const [receivedAmounts, setReceivedAmounts] = useState<Record<string,string>>({});
+  const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
+  const [settlements, setSettlements] = useState<PaymentSettlement[]>([]);
+  const [showSettlement, setShowSettlement] = useState(false);
+  const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });
+  const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);
+  const [receivedAmounts, setReceivedAmounts] = useState<Record<string,string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [payMethod, setPayMethod] = useState<FinancialPaymentMethod>('Cash');
