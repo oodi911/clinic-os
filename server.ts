@@ -1703,12 +1703,25 @@ export function createClinicApp(
     const nextStatus = body.status;
     const canReview = ['owner', 'doctor'].includes(user.role);
     const canPay = ['owner', 'doctor', 'accountant'].includes(user.role);
+    const currentMovement = db.listFinancialMovements().find(item => item.id === req.params.id);
+    if (!currentMovement) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_FINANCIAL_MOVEMENT_NOT_FOUND' });
+      return;
+    }
     if ((nextStatus === 'approved' || nextStatus === 'rejected') && !canReview) {
       res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_APPROVAL_REQUIRES_DOCTOR' });
       return;
     }
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && currentMovement.requestedByUserId === user.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_SELF_APPROVAL_FORBIDDEN' });
+      return;
+    }
     if (nextStatus === 'paid' && !canPay) {
       res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_PAYOUT_FORBIDDEN' });
+      return;
+    }
+    if (nextStatus === 'cancelled' && currentMovement.requestedByUserId !== user.id && !['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_CANCELLATION_FORBIDDEN' });
       return;
     }
     if (!nextStatus || !['approved', 'rejected', 'paid', 'cancelled'].includes(nextStatus)) {
@@ -1796,8 +1809,21 @@ export function createClinicApp(
     const user = req.clinicUser!;
     const body = req.body as { status?: PayrollRecord['status']; paymentMethod?: PayrollRecord['paymentMethod']; paymentReference?: string };
     const nextStatus = body.status;
+    const currentPayroll = db.listPayrollRecords().find(item => item.id === req.params.id);
+    if (!currentPayroll) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_PAYROLL_NOT_FOUND' });
+      return;
+    }
     if ((nextStatus === 'approved' || nextStatus === 'rejected') && !['owner', 'doctor'].includes(user.role)) {
       res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_APPROVAL_REQUIRES_DOCTOR' });
+      return;
+    }
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && currentPayroll.preparedByUserId === user.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_SELF_APPROVAL_FORBIDDEN' });
+      return;
+    }
+    if (nextStatus === 'cancelled' && currentPayroll.preparedByUserId !== user.id && !['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_CANCELLATION_FORBIDDEN' });
       return;
     }
     if (nextStatus === 'paid' && !['owner', 'doctor', 'accountant'].includes(user.role)) {
