@@ -1742,7 +1742,7 @@ export function createClinicApp(
       }
       db.appendAuditLog({
         id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
-        deviceId: 'server-api', entityType: 'cash_custody', entityId: movement.id,
+        deviceId: 'server-api', entityType: 'financial_movement', entityId: movement.id,
         action: 'status_change', summary: `Financial movement status changed to ${movement.status}`,
         result: 'Success',
       });
