@@ -222,6 +222,37 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     const invalidSettlementBody = (await invalidSettlementDate.json()) as { errorCode: string };
     assert.equal(invalidSettlementBody.errorCode, 'ERR_INVALID_MANUAL_SETTLEMENT');
 
+    const directRefund = await fetch(`${srv.baseUrl}/api/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({ invoiceId: 'inv-demo-24', patientId: 'pat-demo-11', amount: 250, refundChannel: 'Cash' }),
+    });
+    assert.equal(directRefund.status, 403);
+
+    const cashierCookie = await loginAs(srv.baseUrl, 'karim.cashier', 'ClinicCash!2026');
+    const selfRoleApproval = await fetch(`${srv.baseUrl}/api/refund-requests/rfdreq-demo-pending-01/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cashierCookie },
+      body: JSON.stringify({}),
+    });
+    assert.equal(selfRoleApproval.status, 403);
+
+    const approvedRefund = await fetch(`${srv.baseUrl}/api/refund-requests/rfdreq-demo-pending-01/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({}),
+    });
+    assert.equal(approvedRefund.status, 200);
+    const approvedRefundBody = await approvedRefund.json() as {
+      transaction: PaymentTransaction;
+      request: RefundRequest;
+    };
+    assert.equal(approvedRefundBody.transaction.type, 'Refund');
+    assert.equal(approvedRefundBody.transaction.collectedByEmployeeId, 'emp-5');
+    assert.equal(approvedRefundBody.transaction.approvedByUserId, 'usr-owner');
+    assert.equal(approvedRefundBody.request.status, 'processed');
+    assert.equal(approvedRefundBody.transaction.receiptNumber.startsWith('RF'), true);
+
     const badPhrase = await fetch(`${srv.baseUrl}/api/demo/reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
