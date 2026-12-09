@@ -413,3 +413,45 @@ test('refund rejects an invoice with no recorded original payment', (t) => {
   );
 });
 
+test('refund receipt keeps the original collection code with RF prefix and unique partial-refund suffixes', (t) => {
+  const db = createDbFixture(t);
+  const collection = db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 40,
+    method: 'Card',
+    idempotencyKey: 'idem-refund-receipt-source',
+  });
+  const makeProof = (id: string) => ({
+    id,
+    fileName: 'refund-proof.png',
+    mimeType: 'image/png',
+    dataUrl: 'data:image/png;base64,dGVzdA==',
+    fileSize: '1 KB',
+  });
+  const first = db.issueRefundAtomic({
+    ...paymentBase,
+    amount: 10,
+    refundChannel: 'InstaPay',
+    notes: 'First partial refund',
+    idempotencyKey: 'idem-refund-receipt-first',
+    linkedPaymentId: collection.transaction.id,
+    proofAttachment: makeProof('proof-refund-first'),
+  });
+  const second = db.issueRefundAtomic({
+    ...paymentBase,
+    amount: 10,
+    refundChannel: 'InstaPay',
+    notes: 'Second partial refund',
+    idempotencyKey: 'idem-refund-receipt-second',
+    linkedPaymentId: collection.transaction.id,
+    proofAttachment: makeProof('proof-refund-second'),
+  });
+
+  assert.equal(first.transaction.receiptNumber, `RF${collection.transaction.receiptNumber}`);
+  assert.equal(first.transaction.originalReceiptNumber, collection.transaction.receiptNumber);
+  assert.equal(second.transaction.receiptNumber, `RF${collection.transaction.receiptNumber}-02`);
+  assert.equal(first.transaction.linkedPaymentId, collection.transaction.id);
+  assert.ok(first.transaction.processedAt);
+  assert.ok(second.transaction.processedAt);
+});
+
