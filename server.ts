@@ -9,6 +9,8 @@ import type {
   CashHandover,
   ClinicSettings,
   CurrencyCode,
+  FinancialMovement,
+  PayrollRecord,
   Patient,
   PaymentAllocation,
   PaymentMethod,
@@ -1636,6 +1638,202 @@ export function createClinicApp(
       }
     }
   );
+
+  // Financial movements: requests, approvals and actual payouts are separate transitions.
+  app.get('/api/financial-movements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const allowed = ['owner', 'admin', 'doctor', 'accountant', 'hr', 'cashier', 'receptionist'].includes(user.role);
+    if (!allowed) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    res.json({ ok: true, movements: db.listFinancialMovements() });
+  });
+
+  app.post('/api/financial-movements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { movement?: Partial<FinancialMovement> };
+    const input = body?.movement;
+    const canRequest = ['owner', 'admin', 'doctor', 'accountant', 'hr', 'cashier', 'receptionist'].includes(user.role);
+    if (!canRequest) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    if (!input || !['expense', 'withdrawal', 'bank_deposit', 'bank_transfer', 'pos_settlement', 'instapay_settlement'].includes(String(input.movementType)) ||
+      !Number.isFinite(input.amount) || Number(input.amount) <= 0 || !input.category?.trim() || !input.description?.trim() ||
+      !['EGP', 'USD'].includes(String(input.currency)) ||
+      !['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'].includes(String(input.method))) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_MOVEMENT' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const movement: FinancialMovement = {
+      id: createId('fin'),
+      movementType: input.movementType!,
+      amount: Number(input.amount),
+      currency: input.currency!,
+      method: input.method!,
+      category: sanitizeLogString(input.category),
+      description: sanitizeLogString(input.description),
+      status: 'pending',
+      requestedByUserId: user.id,
+      requestedByName: user.displayName,
+      requestedAt: now,
+      evidence: Array.isArray(input.evidence) ? input.evidence.slice(0, 10) as FinancialMovement['evidence'] : [],
+      notes: sanitizeLogString(input.notes ?? ''),
+    };
+    try {
+      db.createFinancialMovement(movement);
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'cash_custody', entityId: movement.id,
+        action: 'create', summary: `Financial ${movement.movementType} request created: ${movement.amount} ${movement.currency}`,
+        result: 'Success',
+      });
+      res.status(201).json({ ok: true, movement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_FINANCIAL_MOVEMENT_CREATE_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  app.patch('/api/financial-movements/:id/status', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { status?: FinancialMovement['status']; rejectionReason?: string };
+    const nextStatus = body.status;
+    const canReview = ['owner', 'doctor'].includes(user.role);
+    const canPay = ['owner', 'doctor', 'accountant'].includes(user.role);
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && !canReview) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_APPROVAL_REQUIRES_DOCTOR' });
+      return;
+    }
+    if (nextStatus === 'paid' && !canPay) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_PAYOUT_FORBIDDEN' });
+      return;
+    }
+    if (!nextStatus || !['approved', 'rejected', 'paid', 'cancelled'].includes(nextStatus)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_STATUS' });
+      return;
+    }
+    const now = new Date().toISOString();
+    try {
+      const movement = db.transitionFinancialMovement({
+        id: req.params.id, nextStatus, actorUserId: user.id, actorName: user.displayName, at: now,
+        rejectionReason: sanitizeLogString(body.rejectionReason ?? ''),
+      });
+      if (!movement) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_FINANCIAL_MOVEMENT_NOT_FOUND' });
+        return;
+      }
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'cash_custody', entityId: movement.id,
+        action: 'status_change', summary: `Financial movement status changed to ${movement.status}`,
+        result: 'Success',
+      });
+      res.json({ ok: true, movement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_FINANCIAL_MOVEMENT_TRANSITION_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  // Payroll: HR prepares; doctor approves; payout is a distinct, recorded action.
+  app.get('/api/payroll', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'accountant', 'hr'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    res.json({ ok: true, payroll: db.listPayrollRecords() });
+  });
+
+  app.post('/api/payroll', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'hr'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_PREPARATION_FORBIDDEN' });
+      return;
+    }
+    const input = (req.body as { payroll?: Partial<PayrollRecord> })?.payroll;
+    if (!input?.employeeId || !input.employeeName?.trim() || !input.periodStart || !input.periodEnd ||
+      ![input.baseSalary, input.allowances, input.deductions].every(v => Number.isFinite(v) && Number(v) >= 0) ||
+      !['EGP', 'USD'].includes(String(input.currency)) ||
+      new Date(input.periodStart) > new Date(input.periodEnd)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_PAYROLL_RECORD' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const payroll: PayrollRecord = {
+      id: createId('pay'), employeeId: input.employeeId, employeeName: sanitizeLogString(input.employeeName),
+      periodStart: input.periodStart, periodEnd: input.periodEnd,
+      baseSalary: Number(input.baseSalary), allowances: Number(input.allowances), deductions: Number(input.deductions),
+      netPay: Number(input.baseSalary) + Number(input.allowances) - Number(input.deductions),
+      currency: input.currency!, status: 'pending',
+      preparedByUserId: user.id, preparedByName: user.displayName, preparedAt: now,
+      evidence: Array.isArray(input.evidence) ? input.evidence.slice(0, 10) as PayrollRecord['evidence'] : [],
+      notes: sanitizeLogString(input.notes ?? ''),
+    };
+    if (payroll.netPay < 0) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_NEGATIVE_PAYROLL_NET' });
+      return;
+    }
+    try {
+      db.createPayrollRecord(payroll);
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'cash_custody', entityId: payroll.id,
+        action: 'create', summary: `Payroll prepared for ${payroll.employeeName}: ${payroll.netPay} ${payroll.currency}`,
+        result: 'Success',
+      });
+      res.status(201).json({ ok: true, payroll });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_PAYROLL_CREATE_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  app.patch('/api/payroll/:id/status', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { status?: PayrollRecord['status']; paymentMethod?: PayrollRecord['paymentMethod']; paymentReference?: string };
+    const nextStatus = body.status;
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && !['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_APPROVAL_REQUIRES_DOCTOR' });
+      return;
+    }
+    if (nextStatus === 'paid' && !['owner', 'doctor', 'accountant'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_PAYOUT_FORBIDDEN' });
+      return;
+    }
+    if (!nextStatus || !['approved', 'rejected', 'paid', 'cancelled'].includes(nextStatus)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_PAYROLL_STATUS' });
+      return;
+    }
+    if (nextStatus === 'paid' && !body.paymentMethod) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_PAYROLL_PAYMENT_METHOD_REQUIRED' });
+      return;
+    }
+    const now = new Date().toISOString();
+    try {
+      const payroll = db.transitionPayrollRecord({
+        id: req.params.id, nextStatus, actorUserId: user.id, actorName: user.displayName, at: now,
+        paymentMethod: body.paymentMethod, paymentReference: sanitizeLogString(body.paymentReference ?? ''),
+      });
+      if (!payroll) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_PAYROLL_NOT_FOUND' });
+        return;
+      }
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'cash_custody', entityId: payroll.id,
+        action: 'status_change', summary: `Payroll status changed to ${payroll.status}`,
+        result: 'Success',
+      });
+      res.json({ ok: true, payroll });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_PAYROLL_TRANSITION_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
 
   // Audit Logs Endpoint
   app.get('/api/audit-logs', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
