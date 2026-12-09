@@ -139,6 +139,9 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     assert.equal(statusBody.counts?.appointments, 52);
     assert.equal(statusBody.counts?.sessions, 35);
     assert.equal(statusBody.counts?.invoices, 33);
+    assert.equal(statusBody.counts?.financialMovements, 3);
+    assert.equal(statusBody.counts?.payrollRecords, 3);
+    assert.equal(statusBody.counts?.paymentSettlements, 4);
 
     // 1. Non-admin roles (cashier, receptionist, therapist) are strictly blocked from seed/reset/toggle
     const nonAdminAccounts: Array<[string, string]> = [
@@ -207,6 +210,9 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     });
     assert.equal(adminReset.status, 200);
     assert.equal(getPatientIds(demoDb).length, 25);
+    assert.equal((demoDb.db.prepare('SELECT COUNT(*) AS n FROM financial_movements').get() as { n: number }).n, 3);
+    assert.equal((demoDb.db.prepare('SELECT COUNT(*) AS n FROM payroll_records').get() as { n: number }).n, 3);
+    assert.equal((demoDb.db.prepare('SELECT COUNT(*) AS n FROM payment_settlements').get() as { n: number }).n, 4);
 
     // Admin session remains valid immediately after reset
     const stateRes = await fetch(`${srv.baseUrl}/api/sync/state`, {
