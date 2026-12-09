@@ -200,6 +200,26 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
 
     // 3. Owner requires explicit RESET DEMO phrase
     const ownerCookie = await loginAs(srv.baseUrl, 'clara.chen', 'ClinicOwner!2026');
+    const invalidSettlementDate = await fetch(`${srv.baseUrl}/api/payment-settlements`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        settlement: {
+          method: 'InstaPay',
+          currency: 'EGP',
+          grossAmount: 100,
+          fees: 0,
+          settlementDate: '2026-99-99',
+          sourceTransactionIds: [],
+          sourceAllocationRefs: [],
+          evidence: [],
+        },
+      }),
+    });
+    assert.equal(invalidSettlementDate.status, 400);
+    const invalidSettlementBody = (await invalidSettlementDate.json()) as { errorCode: string };
+    assert.equal(invalidSettlementBody.errorCode, 'ERR_INVALID_MANUAL_SETTLEMENT');
+
     const badPhrase = await fetch(`${srv.baseUrl}/api/demo/reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
