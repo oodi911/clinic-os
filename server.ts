@@ -1791,29 +1791,48 @@ export function createClinicApp(
     const sourceTransactionIds = Array.isArray(input?.sourceTransactionIds)
       ? [...new Set(input!.sourceTransactionIds.filter((id): id is string => typeof id === 'string' && id.length > 0))]
       : [];
+    const sourceAllocationRefs = Array.isArray(input?.sourceAllocationRefs)
+      ? input!.sourceAllocationRefs.filter(ref => ref && typeof ref.transactionId === 'string' &&
+          (ref.method === 'InstaPay' || ref.method === 'Card') && Number.isFinite(ref.amount))
+      : [];
     const existingSettlements = db.listPaymentSettlements();
     const alreadyLinked = new Set(existingSettlements.flatMap(item => item.sourceTransactionIds ?? []));
+    const alreadyLinkedAllocations = new Set(existingSettlements.flatMap(item =>
+      (item.sourceAllocationRefs ?? []).map(ref => `${ref.transactionId}:${ref.method}`)
+    ));
     const sourceTransactions = db.listPaymentTransactions();
     const expectedMethod = method === 'Card' ? 'Card' : 'InstaPay';
     const linkedTransactions = sourceTransactionIds.map(id => sourceTransactions.find(tx => tx.id === id));
     const linkedAmounts = linkedTransactions.map(tx => {
-      if (!tx || tx.type !== 'Payment' || alreadyLinked.has(tx.id) || (tx.currency ?? 'EGP') !== input?.currency) return null;
-      if (tx.method === expectedMethod) return tx.amount;
-      if (tx.method === 'Split' && Array.isArray(tx.allocations)) {
-        return tx.allocations.filter(allocation => {
-          const label = (allocation.methodNameEn + ' ' + allocation.methodNameAr + ' ' + allocation.methodCode).toLowerCase();
-          return expectedMethod === 'Card'
-            ? label.includes('card') || label.includes('visa')
-            : label.includes('instapay') || label.includes('إنستاباي');
-        }).reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0);
-      }
-      return null;
+      if (!tx || tx.type !== 'Payment' || tx.method !== expectedMethod ||
+        alreadyLinked.has(tx.id) || (tx.currency ?? 'EGP') !== input?.currency) return null;
+      return tx.amount;
     });
-    const linkedGross = linkedAmounts.every(value => value !== null)
-      ? linkedAmounts.reduce((sum, value) => sum + Number(value), 0)
+    const allocationAmounts = sourceAllocationRefs.map(ref => {
+      const transaction = sourceTransactions.find(tx => tx.id === ref.transactionId);
+      const key = `${ref.transactionId}:${ref.method}`;
+      if (!transaction || transaction.type !== 'Payment' || transaction.method !== 'Split' ||
+        ref.method !== expectedMethod || alreadyLinkedAllocations.has(key) ||
+        (transaction.currency ?? 'EGP') !== input?.currency) return null;
+      const labelMatches = (allocation: PaymentTransaction['allocations'][number]) => {
+        const label = (allocation.methodNameEn + ' ' + allocation.methodNameAr + ' ' + allocation.methodCode).toLowerCase();
+        return ref.method === 'Card'
+          ? label.includes('card') || label.includes('visa')
+          : label.includes('instapay') || label.includes('إنستاباي');
+      };
+      const actualAmount = (transaction.allocations ?? []).filter(labelMatches)
+        .reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0);
+      return Math.abs(actualAmount - ref.amount) <= 0.009 ? actualAmount : null;
+    });
+    const linkedAmountsAll = [...linkedAmounts, ...allocationAmounts];
+    const linkedGross = linkedAmountsAll.length > 0 && linkedAmountsAll.every(value => value !== null)
+      ? linkedAmountsAll.reduce((sum, value) => sum + Number(value), 0)
       : null;
-    if (sourceTransactionIds.length > 0 &&
-      (sourceTransactionIds.length > 100 || linkedGross === null || Math.abs(linkedGross - grossAmount) > 0.009)) {
+    if (sourceTransactionIds.length + sourceAllocationRefs.length > 100 ||
+      new Set(sourceAllocationRefs.map(ref => `${ref.transactionId}:${ref.method}`)).size !== sourceAllocationRefs.length ||
+      sourceTransactionIds.some(id => sourceAllocationRefs.some(ref => ref.transactionId === id)) ||
+      (sourceTransactionIds.length + sourceAllocationRefs.length > 0 &&
+        (linkedGross === null || Math.abs(linkedGross - grossAmount) > 0.009))) {
       res.status(400).json({ ok: false, errorCode: 'ERR_SETTLEMENT_SOURCE_TRANSACTIONS_MISMATCH' });
       return;
     }
@@ -1823,6 +1842,7 @@ export function createClinicApp(
       currency: input.currency!,
       method: method as PaymentSettlement['method'],
       sourceTransactionIds,
+      sourceAllocationRefs,
       grossAmount,
       fees,
       netAmount: grossAmount - fees,
