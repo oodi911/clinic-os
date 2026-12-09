@@ -3673,6 +3673,20 @@ export class ClinicDatabase {
         continue;
       }
 
+      // Cashiers may manage their own open drawer, but cannot close a drawer via generic sync.
+      if (
+        op.entityType === 'cash_custody' &&
+        params.actor.role === 'cashier' &&
+        (op.payload as { account?: { status?: string } } | null)?.account?.status === 'Closed'
+      ) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
       // Offline operations must be bound to the authenticated account.
       // Missing ownership metadata is rejected as well: otherwise a client could
       // replay an unowned legacy operation under a different user's session.
