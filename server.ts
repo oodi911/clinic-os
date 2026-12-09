@@ -11,6 +11,7 @@ import type {
   CurrencyCode,
   FinancialMovement,
   PaymentSettlement,
+  PaymentTransaction,
   PayrollRecord,
   Patient,
   PaymentAllocation,
