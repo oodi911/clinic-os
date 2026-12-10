@@ -511,8 +511,9 @@ export default function App() {
           // Bind active account BEFORE opening account-scoped encrypted IndexedDB
           setActiveAccountId(session.user.id);
           setAuthSession(session);
+          // Every role starts on Overview; its content is filtered by role permissions.
           if (!canAccessScreen(session.user.role, activeScreen)) {
-            setActiveScreen(getDefaultScreenForRole(session.user.role));
+            setActiveScreen('overview');
           }
 
           let snapshot: Awaited<ReturnType<typeof bootstrapClinicDatabase>> | null =
@@ -1436,7 +1437,7 @@ export default function App() {
         description: `Blocked unauthorized navigation to '${screen}' by role '${currentRole}'`,
         errorCode: 'ERR_RBAC_NAVIGATION',
       });
-      setActiveScreen('reception');
+      setActiveScreen('overview');
       return;
     }
     setActiveScreen(screen);
