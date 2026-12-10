@@ -14,15 +14,35 @@ import type {
   TreatmentSession,
 } from '../types/clinic';
 
-export const TODAY_DATE = '2026-11-14';
+const toLocalISODate = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
-export const WEEK_DAYS: Array<{ date: string; label: string; shortDay: string }> = [
-  { date: '2026-11-14', label: 'Sat, Nov 14 (Today)', shortDay: 'Sat 14' },
-  { date: '2026-11-15', label: 'Sun, Nov 15', shortDay: 'Sun 15' },
-  { date: '2026-11-16', label: 'Mon, Nov 16', shortDay: 'Mon 16' },
-  { date: '2026-11-17', label: 'Tue, Nov 17', shortDay: 'Tue 17' },
-  { date: '2026-11-18', label: 'Wed, Nov 18', shortDay: 'Wed 18' },
-];
+const dateAtOffset = (offset: number): Date => {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + offset);
+  return date;
+};
+
+export const TODAY_DATE = toLocalISODate(new Date());
+
+export const WEEK_DAYS: Array<{ date: string; label: string; shortDay: string }> =
+  Array.from({ length: 5 }, (_, offset) => {
+    const date = dateAtOffset(offset);
+    const isoDate = toLocalISODate(date);
+    const weekday = date.toLocaleDateString('en-US', { weekday: 'short' });
+    const monthDay = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const shortDay = date.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
+    return {
+      date: isoDate,
+      label: `${weekday}, ${monthDay}${offset === 0 ? ' (Today)' : ''}`,
+      shortDay,
+    };
+  });
 
 export const CLINIC_LOCATIONS: ClinicLocation[] = [
   'Main Physiotherapy Clinic',
@@ -666,7 +686,7 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
     patientId: 'pat-1',
     therapistId: 'ther-1',
     treatmentPlanId: 'plan-1',
-    date: '2026-11-16',
+    date: toLocalISODate(dateAtOffset(2)),
     startHour: 9.5,
     durationMinutes: 45,
     visitType: 'In-Clinic',
@@ -679,7 +699,7 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
     patientId: 'pat-2',
     therapistId: 'ther-2',
     treatmentPlanId: 'plan-2',
-    date: '2026-11-17',
+    date: toLocalISODate(dateAtOffset(3)),
     startHour: 10,
     durationMinutes: 45,
     visitType: 'In-Clinic',
