@@ -972,6 +972,13 @@ export function AppointmentsView({
             {formatCalendarRangeLabel(view, anchorDate, locale)}
           </span>
           <span className="typo-helper text-accent-text" aria-hidden="true">·</span>
+          <details className="min-w-0">
+            <summary className="inline-flex h-8 cursor-pointer list-none items-center gap-2 rounded-lg border border-line bg-white px-3 typo-label font-medium text-ink hover:border-primary dark:bg-surface">
+              <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+              {tx('Filters', 'عوامل التصفية')}
+              {activeFilterCount > 0 && <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] text-white">{activeFilterCount}</span>}
+            </summary>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-white p-2 shadow-sm dark:bg-surface">
           <select
             aria-label={tx('Filter by therapist', 'تصفية حسب الأخصائي')}
             value={therapistFilter}
@@ -1031,6 +1038,8 @@ export function AppointmentsView({
               {tx(`Clear (${activeFilterCount})`, `مسح (${activeFilterCount})`)}
             </button>
           ) : null}
+            </div>
+          </details>
           {!isOnline ? (
             <StatusPill
               tone="warning"
