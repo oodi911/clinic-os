@@ -226,7 +226,7 @@ function mapDomainErrorStatus(code: string): number {
   ].includes(code)) {
     return 409;
   }
-  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT') {
+  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_PAYROLL_PERIOD_ALREADY_EXISTS' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT') {
     return 409;
   }
   if (
@@ -2078,10 +2078,11 @@ export function createClinicApp(
       return;
     }
     const input = (req.body as { payroll?: Partial<PayrollRecord> })?.payroll;
-    if (!input?.employeeId || !input.employeeName?.trim() || !input.periodStart || !input.periodEnd ||
+    if (!input?.employeeId || !input.employeeName?.trim() ||
+      !isValidIsoCalendarDate(input.periodStart) || !isValidIsoCalendarDate(input.periodEnd) ||
       ![input.baseSalary, input.allowances, input.deductions].every(v => Number.isFinite(v) && Number(v) >= 0) ||
       !['EGP', 'USD'].includes(String(input.currency)) ||
-      new Date(input.periodStart) > new Date(input.periodEnd)) {
+      input.periodStart > input.periodEnd) {
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_PAYROLL_RECORD' });
       return;
     }
