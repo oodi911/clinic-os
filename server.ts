@@ -275,6 +275,11 @@ export function createClinicApp(
     });
   } else if (demoProxySecret) {
     app.use('/api', (req, res, next) => {
+      // Render's platform health probe must remain reachable without proxy credentials.
+      if (req.path === '/health') {
+        next();
+        return;
+      }
       const supplied = req.header('x-clinic-demo-proxy-secret') ?? '';
       const expectedBuffer = Buffer.from(demoProxySecret);
       const suppliedBuffer = Buffer.from(supplied);
