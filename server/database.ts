@@ -4987,6 +4987,8 @@ export class ClinicDatabase {
       adverseResponse: doc.adverseResponse?.trim().slice(0, 1500) || undefined,
       responseObservations: doc.responseObservations?.trim().slice(0, 2000) || undefined,
       homeExercises: doc.homeExercises?.trim().slice(0, 2000) || undefined,
+      exerciseFollowUpAt: doc.exerciseFollowUpAt?.trim() || undefined,
+      exerciseFollowUpCompleted: Boolean(doc.exerciseFollowUpAt?.trim() && doc.exerciseFollowUpCompleted),
       followUpRecommendation: (doc.followUpRecommendation ?? '').trim().slice(0, 2000),
       nextSessionPlan: doc.nextSessionPlan?.trim().slice(0, 2000) || undefined,
       additionalRecommendations:
