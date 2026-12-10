@@ -194,7 +194,15 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
       assert.ok(seededUsers.has(movement.requestedByUserId));
     }
     assert.equal(demoBankDeposit?.custodyAccountId, 'cus-demo-01');
-    assert.ok(demoDb.db.prepare('SELECT id FROM cash_custody_accounts WHERE id = ?').get('cus-demo-01'));
+    const demoCashExpense = seededMovements.map(row => JSON.parse(row.json) as { movementType: string; custodyAccountId?: string })
+      .find(movement => movement.movementType === 'expense');
+    const demoCashWithdrawal = seededMovements.map(row => JSON.parse(row.json) as { movementType: string; custodyAccountId?: string })
+      .find(movement => movement.movementType === 'withdrawal');
+    assert.equal(demoCashExpense?.custodyAccountId, 'cus-demo-01');
+    assert.equal(demoCashWithdrawal?.custodyAccountId, 'cus-demo-01');
+    const demoDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cus-demo-01') as { json: string };
+    const demoDrawer = JSON.parse(demoDrawerRow.json) as { cashOtherOutflows?: number };
+    assert.equal(demoDrawer.cashOtherOutflows, 1850);
     const seededPayroll = demoDb.db.prepare('SELECT json FROM payroll_records').all() as Array<{ json: string }>;
     for (const row of seededPayroll) {
       const payroll = JSON.parse(row.json) as { preparedByUserId: string; periodStart: string; periodEnd: string };
