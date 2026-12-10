@@ -1810,6 +1810,8 @@ export function createClinicApp(
       requestedByUserId: user.id,
       requestedByName: user.displayName,
       requestedAt: now,
+      recipientName: input.recipientName?.trim() ? sanitizeLogString(input.recipientName) : undefined,
+      referenceNumber: input.referenceNumber?.trim() ? sanitizeLogString(input.referenceNumber) : undefined,
       // Payout proof is accepted only on the authenticated paid transition, never from the requester payload.
       evidence: [],
       notes: sanitizeLogString(input.notes ?? ''),
