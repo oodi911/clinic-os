@@ -206,3 +206,33 @@ test('manual settlement atomically prevents duplicate source transaction and spl
   );
   assert.equal(db.listPaymentSettlements().length, 2);
 });
+
+test('payroll demo fixtures reject duplicate active payroll for the same employee and period', (t) => {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+  const payroll: PayrollRecord = {
+    id: 'pay-demo-therapist-dec-2026',
+    employeeId: 'emp-demo-therapist',
+    employeeName: 'Mariam Hassan',
+    periodStart: '2026-12-01',
+    periodEnd: '2026-12-31',
+    baseSalary: 18000,
+    allowances: 1500,
+    deductions: 750,
+    netPay: 18750,
+    currency: 'EGP',
+    status: 'pending',
+    preparedByUserId: 'hr-demo',
+    preparedByName: 'Demo HR',
+    preparedAt: at,
+    evidence: [],
+    notes: 'Synthetic QA fixture — not a real payroll record.',
+  };
+  db.createPayrollRecord(payroll);
+  assert.throws(
+    () => db.createPayrollRecord({ ...payroll, id: 'pay-demo-duplicate' }),
+    /ERR_PAYROLL_PERIOD_ALREADY_EXISTS/
+  );
+  assert.equal(db.listPayrollRecords().length, 1);
+  assert.equal(db.listPayrollRecords()[0]?.netPay, 18750);
+});
