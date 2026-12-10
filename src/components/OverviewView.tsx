@@ -1143,10 +1143,6 @@ export function OverviewView(props: OverviewViewProps) {
               <UserPlus className="h-4 w-4" />
               {tx('Register Patient', 'تسجيل مريض')}
             </Button>
-            <Button size="sm" variant="secondary" onClick={onWalkIn}>
-              <CalendarClock className="h-4 w-4" />
-              {tx('Walk-In', 'استقبال فوري')}
-            </Button>
           </div>
         </div>
 
