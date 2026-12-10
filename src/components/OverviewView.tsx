@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarCheck,
-  CalendarClock,
   CheckCircle2,
   CircleDollarSign,
   ClipboardList,
@@ -265,6 +264,12 @@ export function OverviewView(props: OverviewViewProps) {
   } = props;
 
   const { locale, tx } = useI18n();
+  const [currentTimestamp, setCurrentTimestamp] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTimestamp(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Synchronized dashboard filters driving EVERY section consistently.
   // Always defaults to the actual current system date rather than a hardcoded demo date.
@@ -843,7 +848,7 @@ export function OverviewView(props: OverviewViewProps) {
               {exerciseFollowUps.slice(0, 6).map((session) => {
                 const patient = patientsById.get(session.patientId);
                 const dueAt = new Date(session.exerciseFollowUpAt ?? '');
-                const isDue = dueAt.getTime() <= Date.now();
+                const isDue = dueAt.getTime() <= currentTimestamp;
                 return (
                   <button
                     key={session.id}
