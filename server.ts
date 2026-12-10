@@ -1859,9 +1859,10 @@ export function createClinicApp(
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_STATUS' });
       return;
     }
-    const evidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 5) : [];
-    const evidenceValid = evidence.every(item =>
-      item && typeof item.fileName === 'string' &&
+    const rawEvidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 5) : [];
+    const evidenceValid = rawEvidence.every(item =>
+      item && typeof item.fileName === 'string' && item.fileName.trim().length > 0 &&
+      item.fileName.length <= 180 &&
       ['image/jpeg', 'image/png', 'application/pdf'].includes(item.mimeType) &&
       typeof item.dataUrl === 'string' &&
       item.dataUrl.length <= 2_800_000 &&
@@ -1874,6 +1875,13 @@ export function createClinicApp(
       return;
     }
     const now = new Date().toISOString();
+    const evidence: FinancialMovement['evidence'] = rawEvidence.map(item => ({
+      ...item,
+      fileName: sanitizeLogString(item.fileName),
+      uploadedAt: now,
+      uploadedByUserId: user.id,
+      uploadedByName: user.displayName,
+    }));
     try {
       const movement = db.transitionFinancialMovement({
         id: req.params.id, nextStatus, actorUserId: user.id, actorName: user.displayName, at: now,
