@@ -126,7 +126,6 @@ export interface OverviewViewProps {
   liveStatus: TherapistStatus;
   onNavigate: (screen: ScreenId) => void;
   onQuickRegister: () => void;
-  onWalkIn: () => void;
   onOpenSession: (sessionId: string) => void;
   onJumpToPatient: (patientId: string) => void;
   onChangeLiveStatus: (status: TherapistStatus) => void;
@@ -256,7 +255,6 @@ export function OverviewView(props: OverviewViewProps) {
     summary,
     onNavigate,
     onQuickRegister,
-    onWalkIn,
     onOpenSession,
     onJumpToPatient,
     onOpenAppointment,
@@ -458,16 +456,10 @@ export function OverviewView(props: OverviewViewProps) {
           showFinancialSummaryOverride={canViewFinancialReports}
           demoMode={demoMode}
           quickActions={
-            <div className="flex items-center gap-1.5">
-              <Button size="sm" onClick={onQuickRegister}>
-                <UserPlus className="h-3.5 w-3.5" />
-                {tx('Register Patient', 'تسجيل مريض')}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={onWalkIn}>
-                <CalendarClock className="h-3.5 w-3.5" />
-                {tx('Walk-In', 'استقبال فوري')}
-              </Button>
-            </div>
+            <Button size="sm" onClick={onQuickRegister}>
+              <UserPlus className="h-3.5 w-3.5" />
+              {tx('Register Patient', 'تسجيل مريض / استقبال فوري')}
+            </Button>
           }
           therapists={therapists}
           sessions={sessions}
