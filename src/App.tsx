@@ -3635,9 +3635,6 @@ export default function App() {
                 onQuickRegister={() =>
                   setRegisterModal({ open: true, mode: 'quick' })
                 }
-                onWalkIn={() =>
-                  setRegisterModal({ open: true, mode: 'walk-in' })
-                }
                 onOpenSession={handleOpenSessionWorkspace}
                 onJumpToPatient={handleJumpToPatient}
                 onChangeLiveStatus={handleChangeLiveStatus}
@@ -3669,9 +3666,6 @@ export default function App() {
                   onChangeDensity={setDensity}
                   onOpenQuickRegister={() =>
                     setRegisterModal({ open: true, mode: 'quick' })
-                  }
-                  onOpenWalkIn={() =>
-                    setRegisterModal({ open: true, mode: 'walk-in' })
                   }
                   onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
                   onOpenPatientEmr={handleJumpToPatient}
