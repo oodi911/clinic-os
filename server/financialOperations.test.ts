@@ -377,6 +377,7 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   `);
   insertUser.run('usr-test-cashier', 'test.cashier', hashPassword('CashierTest!2026'), 'cashier', 'Test Cashier', 'emp-test-cashier', 'Clinic Cashier', 'TC');
   insertUser.run('usr-test-doctor', 'test.doctor', hashPassword('DoctorTest!2026'), 'doctor', 'Test Doctor', 'emp-test-doctor', 'Clinic Doctor', 'TD');
+  insertUser.run('usr-test-hr', 'test.hr', hashPassword('HrTest!2026'), 'hr', 'Test HR', 'emp-test-hr', 'Human Resources', 'TH');
 
   const server = http.createServer(createClinicApp(db));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -397,6 +398,7 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   };
   const cashierCookie = await login('test.cashier', 'CashierTest!2026');
   const doctorCookie = await login('test.doctor', 'DoctorTest!2026');
+  const hrCookie = await login('test.hr', 'HrTest!2026');
 
   const createMovement = async (movement: Record<string, unknown>) => fetch(`${baseUrl}/api/financial-movements`, {
     method: 'POST',
@@ -447,4 +449,20 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   assert.equal(paidDeposit.movement.status, 'paid');
   assert.equal(paidDeposit.movement.evidence[0]?.uploadedByUserId, 'usr-test-cashier');
   assert.equal(paidDeposit.movement.evidence[0]?.uploadedByName, 'Test Cashier');
+
+  const payrollResponse = await fetch(`${baseUrl}/api/payroll`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: hrCookie },
+    body: JSON.stringify({
+      payroll: {
+        employeeId: 'emp-test-cashier', employeeName: 'Test Cashier',
+        periodStart: '2026-12-01', periodEnd: '2026-12-31',
+        baseSalary: 10000, allowances: 500, deductions: 250,
+        currency: 'EGP', evidence: proof,
+      },
+    }),
+  });
+  assert.equal(payrollResponse.status, 201);
+  const preparedPayroll = (await payrollResponse.json()) as { payroll: { evidence: unknown[] } };
+  assert.deepEqual(preparedPayroll.payroll.evidence, [], 'client-supplied payroll proof metadata must not be trusted at preparation time');
 });
