@@ -479,6 +479,7 @@ export function computeCustodyReconciliation(account: {
   cashRefunds?: number;
   cashReceivedFromHandover?: number;
   cashDepositedToBank?: number;
+  cashOtherOutflows?: number;
   cashHandedOver: number;
   actualCountedCash: number | null;
 }): {
@@ -492,6 +493,7 @@ export function computeCustodyReconciliation(account: {
     toCents(account.cashReceivedFromHandover ?? 0) -
     toCents(account.cashRefunds ?? 0) -
     toCents(account.cashDepositedToBank ?? 0) -
+    toCents(account.cashOtherOutflows ?? 0) -
     toCents(account.cashHandedOver);
   const expectedCash = fromCents(expectedCents);
 
@@ -524,6 +526,7 @@ export function computeTotalCustodyBalance(accounts: CashCustodyAccount[]): numb
       toCents(acc.cashReceivedFromHandover ?? 0) -
       toCents(acc.cashRefunds ?? 0) -
       toCents(acc.cashDepositedToBank ?? 0) -
+      toCents(acc.cashOtherOutflows ?? 0) -
       toCents(acc.cashHandedOver),
     0
   );
