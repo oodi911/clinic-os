@@ -52,6 +52,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
   const [showMovement, setShowMovement] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
   const [movement, setMovement] = useState({ movementType: 'expense' as FinancialMovement['movementType'], amount: '', currency: 'EGP', method: 'Cash' as FinancialPaymentMethod, category: '', description: '', notes: '' });
+  const [movementPayoutEvidence, setMovementPayoutEvidence] = useState<Record<string, FinancialEvidence[]>>({});
   const [salary, setSalary] = useState({ employeeId: '', employeeName: '', periodStart: new Date().toISOString().slice(0, 10), periodEnd: new Date().toISOString().slice(0, 10), baseSalary: '', allowances: '0', deductions: '0', currency: 'EGP', notes: '' });
   const linkedSourceIds = useMemo(() => new Set(settlements.flatMap(item => item.sourceTransactionIds ?? [])), [settlements]);
   const linkedAllocationKeys = useMemo(() => new Set(settlements.flatMap(item =>
@@ -133,10 +134,36 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
 
   useEffect(() => { void load(); }, [load, refreshKey]);
 
+  const addMovementPayoutEvidence = async (movementId: string, file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      setError(tx('Use JPG, PNG or PDF files up to 2 MB.', 'استخدم JPG أو PNG أو PDF بحجم لا يتجاوز 2 ميجابايت.'));
+      return;
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    setMovementPayoutEvidence(current => ({
+      ...current,
+      [movementId]: [...(current[movementId] ?? []), {
+        id: crypto.randomUUID(),
+        fileName: file.name,
+        mimeType: file.type,
+        dataUrl,
+        uploadedAt: new Date().toISOString(),
+        uploadedByUserId: '',
+        uploadedByName: '',
+      }].slice(0, 5),
+    }));
+  };
+
   const submitMovement = async () => {
     setBusy(true); setError('');
     try {
-      const response = await apiFetch('/api/financial-movements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ movement: { ...movement, amount: Number(movement.amount), evidence: [] } }) });
+      const response = await apiFetch('/api/financial-movements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ movement: { ...movement, method: movement.movementType === 'bank_deposit' ? 'Bank Deposit' : movement.movementType === 'bank_transfer' ? 'Bank Transfer' : movement.method, amount: Number(movement.amount), evidence: [] } }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? tx('Could not create request.', 'تعذر إنشاء الطلب.'));
       setShowMovement(false); setMovement({ movementType: 'expense', amount: '', currency: 'EGP', method: 'Cash', category: '', description: '', notes: '' }); await load();
@@ -155,11 +182,11 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     finally { setBusy(false); }
   };
 
-  const transition = async (kind: 'movement' | 'payroll', id: string, status: 'approved' | 'rejected' | 'paid', paymentMethod?: FinancialPaymentMethod) => {
+  const transition = async (kind: 'movement' | 'payroll', id: string, status: 'approved' | 'rejected' | 'paid', paymentMethod?: FinancialPaymentMethod, evidence?: FinancialEvidence[]) => {
     setBusy(true); setError('');
     try {
       const endpoint = kind === 'movement' ? '/api/financial-movements' : '/api/payroll';
-      const response = await apiFetch(endpoint + '/' + encodeURIComponent(id) + '/status', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status, ...(paymentMethod ? { paymentMethod } : {}) }) });
+      const response = await apiFetch(endpoint + '/' + encodeURIComponent(id) + '/status', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status, ...(paymentMethod ? { paymentMethod } : {}), ...(evidence?.length ? { evidence } : {}) }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? tx('Status change failed.', 'تعذر تغيير الحالة.'));
       await load();
@@ -410,7 +437,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     </div> : tab === 'movements' ? <div className="mt-4">
       <div className="mb-3 flex justify-end"><button onClick={() => setShowMovement(v => !v)} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"><Plus size={16}/>{tx('New expense / withdrawal', 'طلب مصروف / سحب')}</button></div>
       {showMovement && <div className="mb-4 grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
-        <label className="text-sm">{tx('Type', 'النوع')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={movement.movementType} onChange={e=>setMovement(v=>({...v,movementType:e.target.value as typeof v.movementType}))}><option value="expense">{tx('Expense', 'مصروف')}</option><option value="withdrawal">{tx('Withdrawal', 'سحب')}</option></select></label>
+        <label className="text-sm">{tx('Type', 'النوع')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={movement.movementType} onChange={e=>setMovement(v=>({...v,movementType:e.target.value as typeof v.movementType}))}><option value="expense">{tx('Expense', 'مصروف')}</option><option value="withdrawal">{tx('Withdrawal', 'سحب')}</option><option value="bank_deposit">{tx('Bank deposit', 'إيداع بنكي')}</option><option value="bank_transfer">{tx('Bank transfer', 'تحويل بنكي')}</option></select></label>
         <label className="text-sm">{tx('Amount', 'المبلغ')}<input type="number" min="0.01" step="0.01" className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={movement.amount} onChange={e=>setMovement(v=>({...v,amount:e.target.value}))}/></label>
         <label className="text-sm">{tx('Category', 'التصنيف')}<input className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={movement.category} onChange={e=>setMovement(v=>({...v,category:e.target.value}))} placeholder={tx('Electricity, supplies…','كهرباء، مستلزمات…')}/></label>
         <label className="text-sm">{tx('Payment method', 'طريقة الدفع')}<select className="mt-1 w-full rounded-lg border border-line bg-canvas p-2" value={movement.method} onChange={e=>setMovement(v=>({...v,method:e.target.value as FinancialPaymentMethod}))}>{methods.map(m=><option key={m} value={m}>{m}</option>)}</select></label>
@@ -421,7 +448,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
       </div>}
       {loading ? <p className="py-8 text-center text-sm text-ink-muted">{tx('Loading…','جارٍ التحميل…')}</p> : sortedMovements.length === 0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-ink-muted">{tx('No financial requests yet.','لا توجد طلبات مالية حتى الآن.')}</p> : <div className="space-y-3">{sortedMovements.map(item=><article key={item.id} className="rounded-xl border border-line p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="font-semibold text-ink">{item.category} · {item.description}</div><div className="mt-1 text-xs text-ink-muted">{item.movementType} · {item.method} · {tx('Requested by','طلبه')}: {item.requestedByName} · {new Date(item.requestedAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</div>
                   {item.reviewedAt && <div className="mt-1 text-xs text-ink-muted">{tx('Reviewed by','راجعه')}: {item.reviewedByName} · {new Date(item.reviewedAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</div>}
-                  {item.paidAt && <div className="mt-1 text-xs text-emerald-700">{tx('Paid by','صرفه')}: {item.paidByName} · {new Date(item.paidAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</div>}</div><div className="text-end"><div className="font-bold tabular-nums text-ink">{money(item.amount,item.currency,locale)}</div><span className={`mt-1 inline-flex rounded-full px-2 py-1 text-xs ${statusClass(item.status)}`}>{statusLabel(item.status)}</span></div></div>{item.rejectionReason && <p className="mt-2 text-sm text-red-600">{item.rejectionReason}</p>}<div className="mt-3 flex flex-wrap gap-2">{canReview && item.status==='pending' && <><button disabled={busy} onClick={()=>void transition('movement',item.id,'approved')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"><CheckCircle2 size={14}/>{tx('Approve','اعتماد')}</button><button disabled={busy} onClick={()=>void transition('movement',item.id,'rejected')} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs text-red-700"><XCircle size={14}/>{tx('Reject','رفض')}</button></>}{canPayMovement && item.status==='approved' && <button disabled={busy} onClick={()=>void transition('movement',item.id,'paid')} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white">{tx('Record actual payout','تسجيل الصرف الفعلي')}</button>}</div></article>)}</div>}
+                  {item.paidAt && <div className="mt-1 text-xs text-emerald-700">{tx('Paid by','صرفه')}: {item.paidByName} · {new Date(item.paidAt).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB')}</div>}</div><div className="text-end"><div className="font-bold tabular-nums text-ink">{money(item.amount,item.currency,locale)}</div><span className={`mt-1 inline-flex rounded-full px-2 py-1 text-xs ${statusClass(item.status)}`}>{statusLabel(item.status)}</span></div></div>{item.rejectionReason && <p className="mt-2 text-sm text-red-600">{item.rejectionReason}</p>}<div className="mt-3 flex flex-wrap gap-2">{canReview && item.status==='pending' && <><button disabled={busy} onClick={()=>void transition('movement',item.id,'approved')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"><CheckCircle2 size={14}/>{tx('Approve','اعتماد')}</button><button disabled={busy} onClick={()=>void transition('movement',item.id,'rejected')} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs text-red-700"><XCircle size={14}/>{tx('Reject','رفض')}</button></>}{canPayMovement && item.status==='approved' && <>{['bank_deposit','bank_transfer'].includes(item.movementType) && <label className="cursor-pointer rounded-lg border border-line px-3 py-2 text-xs">{tx('Attach bank proof (JPG/PNG/PDF)','إرفاق إثبات البنك (JPG/PNG/PDF)')}<input type="file" accept="image/jpeg,image/png,application/pdf" className="sr-only" onChange={e=>{void addMovementPayoutEvidence(item.id,e.target.files?.[0]);e.currentTarget.value='';}}/></label>}{(movementPayoutEvidence[item.id]?.length ?? 0)>0 && <span className="self-center text-xs text-ink-muted">{movementPayoutEvidence[item.id].length} {tx('proof file(s)','مرفق')}</span>}<button disabled={busy || (['bank_deposit','bank_transfer'].includes(item.movementType) && !(item.evidence?.length || movementPayoutEvidence[item.id]?.length))} onClick={()=>void transition('movement',item.id,'paid',undefined,movementPayoutEvidence[item.id])} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white">{tx('Record actual payout','تسجيل الصرف الفعلي')}</button></>}</div></article>)}</div>}
     </div> : <div className="mt-4">
       {canPreparePayroll && <div className="mb-3 flex justify-end"><button onClick={()=>setShowPayroll(v=>!v)} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"><Plus size={16}/>{tx('Prepare payroll','إعداد راتب')}</button></div>}
       {showPayroll && <div className="mb-4 grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
