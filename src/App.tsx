@@ -155,9 +155,7 @@ import { ReceptionBoard } from './components/ReceptionBoard';
 
 
 
-import {
-  PatientRegisterModal,
-} from './components/PatientRegisterModal';
+
 
 
 
@@ -176,6 +174,7 @@ import {
   SyncStatusDrawer,
 } from './components/SyncStatusDrawer';
 
+const PatientRegisterModal = lazy(() => import('./components/PatientRegisterModal').then((m) => ({ default: m.PatientRegisterModal })));
 const DoctorWorkspaceView = lazy(() => import('./components/DoctorWorkspaceView').then((m) => ({ default: m.DoctorWorkspaceView })));
 const UsersView = lazy(() => import('./components/UsersView').then((m) => ({ default: m.UsersView })));
 const AuditLogView = lazy(() => import('./components/AuditLogView').then((m) => ({ default: m.AuditLogView })));
@@ -4064,18 +4063,22 @@ export default function App() {
         </div>
 
         {/* Patient Quick Registration & Walk-In Modal */}
-        <PatientRegisterModal
-          open={registerModal.open}
-          mode={registerModal.mode}
-          role={currentRole}
-          existingPatientCodes={patients.map((p) => p.patientCode)}
-          onClose={() => setRegisterModal((m) => ({ ...m, open: false }))}
-          therapists={therapists}
-          appointments={appointments}
-          selectedBodyModelId={clinicSettings.selectedBodyModelId}
-          enableLifestyleIntake={clinicSettings.enableLifestyleIntake ?? false}
-          onRegister={handleRegisterPatient}
-        />
+        {registerModal.open && (
+          <Suspense fallback={<div className="fixed inset-0 z-[100] grid place-items-center bg-black/20 text-sm text-white">{locale === 'ar' ? 'جارٍ تحميل نموذج تسجيل المريض…' : 'Loading patient registration…'}</div>}>
+            <PatientRegisterModal
+              open
+              mode={registerModal.mode}
+              role={currentRole}
+              existingPatientCodes={patients.map((p) => p.patientCode)}
+              onClose={() => setRegisterModal((m) => ({ ...m, open: false }))}
+              therapists={therapists}
+              appointments={appointments}
+              selectedBodyModelId={clinicSettings.selectedBodyModelId}
+              enableLifestyleIntake={clinicSettings.enableLifestyleIntake ?? false}
+              onRegister={handleRegisterPatient}
+            />
+          </Suspense>
+        )}
 
         {/* Official Printable Payment & Refund Receipt Modal */}
         <ReceiptPrintModal
