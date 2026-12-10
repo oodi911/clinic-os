@@ -3875,6 +3875,7 @@ export default function App() {
                 )}
                 <FinancialOperationsView
                   currentRole={currentRole}
+                  currentUserEmployeeId={currentUser.employeeId}
                   transactions={transactions}
                   invoices={invoices}
                   auditLogs={auditLogs}
