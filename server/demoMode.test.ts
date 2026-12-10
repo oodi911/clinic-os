@@ -200,7 +200,7 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
       .find(movement => movement.movementType === 'withdrawal');
     assert.equal(demoCashExpense?.custodyAccountId, 'cus-demo-01');
     assert.equal(demoCashWithdrawal?.custodyAccountId, 'cus-demo-01');
-    const demoDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cus-demo-01') as { json: string };
+    const demoDrawerRow = demoDb.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cus-demo-01') as { json: string };
     const demoDrawer = JSON.parse(demoDrawerRow.json) as { cashOtherOutflows?: number };
     assert.equal(demoDrawer.cashOtherOutflows, 1850);
     const seededPayroll = demoDb.db.prepare('SELECT json FROM payroll_records').all() as Array<{ json: string }>;
