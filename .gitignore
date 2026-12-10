@@ -25,6 +25,9 @@ coverage/
 **/*.sqlite3*
 **/*.bak
 **/*.backup
+**/*.sqlite.meta.json
+**/*.db.meta.json
+**/*.backup.meta.json
 
 # Local runtime / generated files
 **/demo-mode-state.json
