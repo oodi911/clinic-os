@@ -7,7 +7,6 @@ import {
   Play,
   Search,
   SlidersHorizontal,
-  UserCheck,
   UserPlus,
   Users,
   X,
@@ -518,13 +517,6 @@ export function ReceptionBoard({
                   {tx('Clear Filters', 'مسح التصفية')}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onOpenWalkIn}
-                className="typo-btn typo-control h-9 rounded-lg bg-primary px-4 text-white hover:bg-primary-hover"
-              >
-                {tx('Walk-In Check-In', 'تسجيل حضور فوري')}
-              </button>
             </div>
           </div>
         ) : (
