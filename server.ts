@@ -1414,6 +1414,7 @@ export function createClinicApp(
             cashCollections: 0,
             cashRefunds: 0,
             cashReceivedFromHandover: 0,
+            cashDepositedToBank: 0,
             cashHandedOver: 0,
             actualCountedCash: null,
             status: 'Open' as const,
