@@ -776,6 +776,9 @@ export function OverviewView(props: OverviewViewProps) {
     const activeOrWaitingSessions = mySessions.filter(
       (s) => s.status === 'in-session' || s.status === 'checked-in'
     );
+    const exerciseFollowUps = mySessions
+      .filter((session) => session.exerciseFollowUpAt && !session.exerciseFollowUpCompleted)
+      .sort((a, b) => (a.exerciseFollowUpAt ?? '').localeCompare(b.exerciseFollowUpAt ?? ''));
 
     const activePlans = plans
       .filter((pl) => pl.status === 'Active')
@@ -822,6 +825,45 @@ export function OverviewView(props: OverviewViewProps) {
             </Button>
           </div>
         </div>
+
+        {exerciseFollowUps.length > 0 && (
+          <section
+            aria-label={tx('Exercise follow-up reminders', 'تذكيرات متابعة التمارين')}
+            data-testid="exercise-follow-up-reminders"
+            className="rounded-xl border border-warning-line bg-warning-bg/60 p-4"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-ink">{tx('Exercise follow-ups', 'متابعة التمارين المنزلية')}</h2>
+                <p className="mt-0.5 text-xs text-ink-muted">{tx('Scheduled reminders assigned to your patients', 'تذكيرات مجدولة للمرضى المسندين إليك')}</p>
+              </div>
+              <span className="rounded-full bg-white/80 px-2.5 py-1 text-xs font-semibold text-ink dark:bg-surface">{exerciseFollowUps.length}</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {exerciseFollowUps.slice(0, 6).map((session) => {
+                const patient = patientsById.get(session.patientId);
+                const dueAt = new Date(session.exerciseFollowUpAt ?? '');
+                const isDue = dueAt.getTime() <= Date.now();
+                return (
+                  <button
+                    key={session.id}
+                    type="button"
+                    onClick={() => onOpenSession(session.id)}
+                    className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-line bg-white/90 px-3 py-2.5 text-start transition-colors hover:border-primary dark:bg-surface"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-ink">{patient?.name ?? tx('Patient', 'مريض')}</span>
+                      <span className="mt-0.5 block text-xs text-ink-muted">{dueAt.toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-US')}</span>
+                    </span>
+                    <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold ${isDue ? 'bg-warning-bg text-warning' : 'bg-primary-soft text-primary'}`}>
+                      {isDue ? tx('Due', 'مستحق') : tx('Upcoming', 'قادم')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* 4 Focused Clinical KPIs */}
         <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
