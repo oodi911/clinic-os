@@ -2350,11 +2350,13 @@ export class ClinicDatabase {
       ).all() as Array<{ json: string }>;
       const usedTransactions = new Set<string>();
       const usedAllocations = new Set<string>();
+      const transactionsWithSplitAllocations = new Set<string>();
       for (const row of existingRows) {
         const existing = JSON.parse(row.json) as PaymentSettlement;
         for (const id of existing.sourceTransactionIds ?? []) usedTransactions.add(id);
         for (const ref of existing.sourceAllocationRefs ?? []) {
           usedAllocations.add(`${ref.transactionId}:${ref.method}`);
+          transactionsWithSplitAllocations.add(ref.transactionId);
         }
       }
 
@@ -2364,8 +2366,9 @@ export class ClinicDatabase {
       if (
         new Set(sourceIds).size !== sourceIds.length ||
         new Set(allocationKeys).size !== allocationKeys.length ||
-        sourceIds.some(id => usedTransactions.has(id)) ||
+        sourceIds.some(id => usedTransactions.has(id) || transactionsWithSplitAllocations.has(id)) ||
         allocationKeys.some(key => usedAllocations.has(key)) ||
+        allocationRefs.some(ref => usedTransactions.has(ref.transactionId)) ||
         sourceIds.some(id => allocationRefs.some(ref => ref.transactionId === id))
       ) {
         throw new Error('ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED');
