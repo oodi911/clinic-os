@@ -506,6 +506,7 @@ export interface CashCustodyAccount {
   cashRefunds?: number;
   cashReceivedFromHandover?: number;
   cashDepositedToBank?: number;
+  cashOtherOutflows?: number;
   cashHandedOver: number;
   actualCountedCash: number | null;
   status: 'Open' | 'Closed';
