@@ -17,7 +17,7 @@ test('financial movement must be approved before it can be marked paid', (t) => 
     movementType: 'expense',
     amount: 1250,
     currency: 'EGP',
-    method: 'Cash',
+    method: 'Bank Transfer',
     category: 'Utilities',
     description: 'Electricity bill',
     status: 'pending',
@@ -318,6 +318,14 @@ test('Egyptian demo refund request follows independent approval and issues one l
 test('bank deposit payout stores proof evidence only when the approved movement is paid', (t) => {
   const db = new ClinicDatabase(':memory:', false);
   t.after(() => db.db.close());
+  const drawer: CashCustodyAccount = {
+    id: 'cust-bank-deposit-proof', employeeId: 'emp-test', employeeName: 'Test Secretary',
+    role: 'Secretary', date: '2026-12-09', currency: 'EGP', openingBalance: 5000,
+    cashCollections: 0, cashRefunds: 0, cashDepositedToBank: 0, cashOtherOutflows: 0,
+    cashHandedOver: 0, actualCountedCash: null, status: 'Open',
+  };
+  db.db.prepare('INSERT INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+    .run(drawer.id, JSON.stringify(drawer), at);
   const movement: FinancialMovement = {
     id: 'fin-bank-deposit-proof',
     movementType: 'bank_deposit',
@@ -330,6 +338,7 @@ test('bank deposit payout stores proof evidence only when the approved movement 
     requestedByUserId: 'secretary-1',
     requestedByName: 'Secretary',
     requestedAt: at,
+    custodyAccountId: 'cust-bank-deposit-proof',
     evidence: [],
     notes: 'Synthetic test movement.',
   };
@@ -364,6 +373,11 @@ test('bank deposit payout stores proof evidence only when the approved movement 
   assert.equal(paid?.evidence.length, 1);
   assert.equal(paid?.evidence[0]?.fileName, 'bank-deposit-slip.pdf');
   assert.equal(db.listFinancialMovements()[0]?.evidence[0]?.mimeType, 'application/pdf');
+  const updatedDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get(drawer.id) as { json: string };
+  const updatedDrawer = JSON.parse(updatedDrawerRow.json) as CashCustodyAccount;
+  assert.equal(updatedDrawer.cashDepositedToBank, 4200);
+  assert.equal(computeCustodyReconciliation(updatedDrawer).expectedCash, 800);
 });
 
 
