@@ -430,9 +430,12 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   const depositResponse = await createMovement({
     movementType: 'bank_deposit', amount: 1200, currency: 'EGP', method: 'Bank Deposit',
     category: 'Cash Deposit', description: 'Test daily bank deposit',
+    recipientName: 'Clinic Main Bank Account', referenceNumber: 'DEP-TEST-1200',
   });
   assert.equal(depositResponse.status, 201);
-  const deposit = (await depositResponse.json()) as { movement: { id: string } };
+  const deposit = (await depositResponse.json()) as { movement: { id: string; recipientName: string; referenceNumber: string } };
+  assert.equal(deposit.movement.recipientName, 'Clinic Main Bank Account');
+  assert.equal(deposit.movement.referenceNumber, 'DEP-TEST-1200');
   assert.equal((await changeStatus(deposit.movement.id, 'approved', doctorCookie)).status, 200);
   const missingProof = await changeStatus(deposit.movement.id, 'paid', cashierCookie);
   assert.equal(missingProof.status, 400);
