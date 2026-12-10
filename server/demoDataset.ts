@@ -1137,7 +1137,7 @@ const METHOD_BY_CODE = new Map(DEFAULT_PAYMENT_METHODS.map((m) => [m.code, m]));
 
 const DEMO_DATE_ANCHOR = '2026-11-14';
 const DEMO_DATE_FIELDS = new Set([
-  'date', 'referenceDate', 'registeredAt', 'onsetDate', 'startDate', 'endDate',
+  'date', 'referenceDate', 'registeredAt', 'onsetDate', 'startDate', 'endDate', 'periodStart', 'periodEnd',
   'uploadedAt', 'issuedDate', 'timestamp', 'createdAt', 'updatedAt',
   'requestedAt', 'recordedAt', 'preparedAt', 'approvedAt', 'reviewedAt',
   'paidAt', 'receivedAt', 'settlementDate', 'resolutionTimestamp', 'lastTestedAt',
