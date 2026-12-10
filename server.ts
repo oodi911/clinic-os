@@ -1791,7 +1791,9 @@ export function createClinicApp(
     if (!input || !['expense', 'withdrawal', 'bank_deposit', 'bank_transfer', 'pos_settlement', 'instapay_settlement'].includes(String(input.movementType)) ||
       !Number.isFinite(input.amount) || Number(input.amount) <= 0 || !input.category?.trim() || !input.description?.trim() ||
       !['EGP', 'USD'].includes(String(input.currency)) ||
-      !['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'].includes(String(input.method))) {
+      !['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'].includes(String(input.method)) ||
+      (input.movementType === 'bank_deposit' && input.method !== 'Bank Deposit') ||
+      (input.movementType === 'bank_transfer' && input.method !== 'Bank Transfer')) {
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_MOVEMENT' });
       return;
     }
@@ -1808,7 +1810,8 @@ export function createClinicApp(
       requestedByUserId: user.id,
       requestedByName: user.displayName,
       requestedAt: now,
-      evidence: Array.isArray(input.evidence) ? input.evidence.slice(0, 10) as FinancialMovement['evidence'] : [],
+      // Payout proof is accepted only on the authenticated paid transition, never from the requester payload.
+      evidence: [],
       notes: sanitizeLogString(input.notes ?? ''),
     };
     try {
