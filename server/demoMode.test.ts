@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ClinicDatabase } from './database.ts';
+import { TODAY_DATE } from '../src/data/clinicSeed.ts';
 import { createClinicApp } from '../server.ts';
 import type { PaymentTransaction, RefundRequest } from '../src/types/clinic.ts';
 import {
@@ -458,7 +459,7 @@ test('HTTPS login emits iframe-compatible SameSite=None; Secure; Partitioned coo
     assert.equal(state.therapists.length, 4);
     assert.equal(state.appointments.length, 52);
     assert.equal(
-      state.appointments.filter((a) => a.date === '2026-11-14').length,
+      state.appointments.filter((a) => a.date === TODAY_DATE).length,
       12
     );
     assert.equal(state.sessions.length, 35);
