@@ -189,7 +189,7 @@ export function SessionDocumentationForm({
     const current = draft.homeExercises.trim();
     const existing = current.split(/\r?\n/).map((item) => item.trim().toLowerCase());
     if (existing.includes(exercise.toLowerCase())) return;
-    updateField('homeExercises', current ? `${current}\\n${exercise}` : exercise);
+    updateField('homeExercises', current ? `${current}\n${exercise}` : exercise);
   };
 
   const addTreatmentEntry = () => {
