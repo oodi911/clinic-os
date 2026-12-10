@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { FinancialMovement, PaymentSettlement, PayrollRecord } from '../src/types/clinic.ts';
+import type { FinancialMovement, PaymentSettlement, PayrollRecord, RefundRequest } from '../src/types/clinic.ts';
 import { ClinicDatabase } from './database.ts';
 
 const at = '2026-12-09T20:00:00.000Z';
@@ -252,4 +252,61 @@ test('payroll demo fixtures reject duplicate active payroll for the same employe
   );
   assert.equal(db.listPayrollRecords().length, 1);
   assert.equal(db.listPayrollRecords()[0]?.netPay, 18750);
+});
+
+test('Egyptian demo refund request follows independent approval and issues one linked refund', (t) => {
+  const db = new ClinicDatabase(':memory:', true);
+  t.after(() => db.db.close());
+  const requesterRow = db.getUserById('usr-reception');
+  const approverRow = db.getUserById('usr-owner');
+  assert.ok(requesterRow);
+  assert.ok(approverRow);
+  const requester = db.mapUserRow(requesterRow);
+  const approver = db.mapUserRow(approverRow);
+  const request: RefundRequest = {
+    id: 'rfd-demo-001',
+    invoiceId: 'inv-1',
+    patientId: 'pat-1',
+    amount: 100,
+    currency: 'EGP',
+    refundChannel: 'InstaPay',
+    linkedPaymentId: 'tx-1',
+    notes: 'Synthetic QA fixture — patient requested a partial refund.',
+    idempotencyKey: 'demo-refund-inv-1-100',
+    proofAttachment: {
+      id: 'proof-demo-001',
+      fileName: 'instapay-refund-proof.png',
+      mimeType: 'image/png',
+      dataUrl: 'data:image/png;base64,AA==',
+      fileSize: '1 KB',
+    },
+    status: 'pending',
+    requestedByUserId: requester.id,
+    requestedByName: requester.displayName,
+    requestedByEmployeeId: requester.employeeId!,
+    requestedByRole: requester.role,
+    requestedAt: at,
+  };
+  db.createRefundRequestAtomic(request);
+  assert.equal(db.getRefundRequest(request.id)?.status, 'pending');
+  const issued = db.issueRefundAtomic({
+    actor: requester,
+    approvedBy: approver,
+    refundRequestId: request.id,
+    deviceId: 'demo-test',
+    invoiceId: request.invoiceId,
+    patientId: request.patientId,
+    amount: request.amount,
+    refundChannel: request.refundChannel,
+    notes: request.notes,
+    idempotencyKey: request.idempotencyKey,
+    linkedPaymentId: request.linkedPaymentId,
+    proofAttachment: request.proofAttachment,
+    date: '2026-12-09',
+    timestamp: '20:05',
+  });
+  assert.equal(issued.transaction.type, 'Refund');
+  assert.equal(issued.transaction.linkedPaymentId, 'tx-1');
+  assert.equal(db.getRefundRequest(request.id)?.status, 'processed');
+  assert.equal(db.listPaymentTransactions().filter(item => item.type === 'Refund').length, 1);
 });
