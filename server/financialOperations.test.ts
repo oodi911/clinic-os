@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { FinancialMovement, PaymentSettlement, PayrollRecord, RefundRequest } from '../src/types/clinic.ts';
-import { ClinicDatabase } from './database.ts';
+import { ClinicDatabase, hashPassword } from './database.ts';
+import { createClinicApp } from '../server.ts';
 
 const at = '2026-12-09T20:00:00.000Z';
 
@@ -360,4 +363,88 @@ test('bank deposit payout stores proof evidence only when the approved movement 
   assert.equal(paid?.evidence.length, 1);
   assert.equal(paid?.evidence[0]?.fileName, 'bank-deposit-slip.pdf');
   assert.equal(db.listFinancialMovements()[0]?.evidence[0]?.mimeType, 'application/pdf');
+});
+
+
+test('cashier can execute an approved expense and bank deposit payout requires server-attributed proof', async (t) => {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+
+  const insertUser = db.db.prepare(`
+    INSERT INTO users
+      (id, username, password_hash, role, display_name, employee_id, therapist_id, title, initials, avatar_url, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, 1)
+  `);
+  insertUser.run('usr-test-cashier', 'test.cashier', hashPassword('CashierTest!2026'), 'cashier', 'Test Cashier', 'emp-test-cashier', 'Clinic Cashier', 'TC');
+  insertUser.run('usr-test-doctor', 'test.doctor', hashPassword('DoctorTest!2026'), 'doctor', 'Test Doctor', 'emp-test-doctor', 'Clinic Doctor', 'TD');
+
+  const server = http.createServer(createClinicApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  t.after(() => new Promise<void>((resolve, reject) =>
+    server.close((error) => error ? reject(error) : resolve())
+  ));
+
+  const login = async (username: string, password: string) => {
+    const response = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    assert.equal(response.status, 200);
+    return (response.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  };
+  const cashierCookie = await login('test.cashier', 'CashierTest!2026');
+  const doctorCookie = await login('test.doctor', 'DoctorTest!2026');
+
+  const createMovement = async (movement: Record<string, unknown>) => fetch(`${baseUrl}/api/financial-movements`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cashierCookie },
+    body: JSON.stringify({ movement }),
+  });
+  const changeStatus = async (id: string, status: string, cookie: string, evidence?: unknown[]) => fetch(
+    `${baseUrl}/api/financial-movements/${encodeURIComponent(id)}/status`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ status, ...(evidence ? { evidence } : {}) }),
+    }
+  );
+
+  const expenseResponse = await createMovement({
+    movementType: 'expense', amount: 450, currency: 'EGP', method: 'Cash',
+    category: 'Utilities', description: 'Test electricity expense',
+  });
+  assert.equal(expenseResponse.status, 201);
+  const expense = (await expenseResponse.json()) as { movement: { id: string } };
+  assert.equal((await changeStatus(expense.movement.id, 'approved', doctorCookie)).status, 200);
+  const paidExpenseResponse = await changeStatus(expense.movement.id, 'paid', cashierCookie);
+  assert.equal(paidExpenseResponse.status, 200);
+  const paidExpense = (await paidExpenseResponse.json()) as { movement: { status: string; paidByUserId: string } };
+  assert.equal(paidExpense.movement.status, 'paid');
+  assert.equal(paidExpense.movement.paidByUserId, 'usr-test-cashier');
+
+  const depositResponse = await createMovement({
+    movementType: 'bank_deposit', amount: 1200, currency: 'EGP', method: 'Bank Deposit',
+    category: 'Cash Deposit', description: 'Test daily bank deposit',
+  });
+  assert.equal(depositResponse.status, 201);
+  const deposit = (await depositResponse.json()) as { movement: { id: string } };
+  assert.equal((await changeStatus(deposit.movement.id, 'approved', doctorCookie)).status, 200);
+  const missingProof = await changeStatus(deposit.movement.id, 'paid', cashierCookie);
+  assert.equal(missingProof.status, 400);
+  const proof = [{
+    id: 'proof-test-1', fileName: 'bank-deposit.png', mimeType: 'image/png',
+    dataUrl: 'data:image/png;base64,AA==', uploadedAt: at,
+    uploadedByUserId: 'spoofed-user', uploadedByName: 'Spoofed User',
+  }];
+  const paidDepositResponse = await changeStatus(deposit.movement.id, 'paid', cashierCookie, proof);
+  assert.equal(paidDepositResponse.status, 200);
+  const paidDeposit = (await paidDepositResponse.json()) as {
+    movement: { status: string; evidence: Array<{ uploadedByUserId: string; uploadedByName: string }> };
+  };
+  assert.equal(paidDeposit.movement.status, 'paid');
+  assert.equal(paidDeposit.movement.evidence[0]?.uploadedByUserId, 'usr-test-cashier');
+  assert.equal(paidDeposit.movement.evidence[0]?.uploadedByName, 'Test Cashier');
 });
