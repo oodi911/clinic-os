@@ -1828,7 +1828,7 @@ export function createClinicApp(
 
   app.patch('/api/financial-movements/:id/status', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
     const user = req.clinicUser!;
-    const body = req.body as { status?: FinancialMovement['status']; rejectionReason?: string };
+    const body = req.body as { status?: FinancialMovement['status']; rejectionReason?: string; evidence?: FinancialMovement['evidence'] };
     const nextStatus = body.status;
     const canReview = ['owner', 'doctor'].includes(user.role);
     // Reception/cashier staff may execute an already-approved expense or withdrawal.
@@ -1859,11 +1859,26 @@ export function createClinicApp(
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_STATUS' });
       return;
     }
+    const evidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 5) : [];
+    const evidenceValid = evidence.every(item =>
+      item && typeof item.fileName === 'string' &&
+      ['image/jpeg', 'image/png', 'application/pdf'].includes(item.mimeType) &&
+      typeof item.dataUrl === 'string' &&
+      item.dataUrl.length <= 2_800_000 &&
+      item.dataUrl.startsWith(`data:${item.mimeType};base64,`)
+    );
+    if (!evidenceValid || (nextStatus === 'paid' &&
+      ['bank_deposit', 'bank_transfer'].includes(currentMovement.movementType) &&
+      !(currentMovement.evidence?.length || evidence.length))) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_FINANCIAL_PAYOUT_PROOF_REQUIRED' });
+      return;
+    }
     const now = new Date().toISOString();
     try {
       const movement = db.transitionFinancialMovement({
         id: req.params.id, nextStatus, actorUserId: user.id, actorName: user.displayName, at: now,
         rejectionReason: sanitizeLogString(body.rejectionReason ?? ''),
+        evidence,
       });
       if (!movement) {
         res.status(404).json({ ok: false, errorCode: 'ERR_FINANCIAL_MOVEMENT_NOT_FOUND' });
