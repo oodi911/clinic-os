@@ -40,7 +40,7 @@ import {
 } from '../src/utils/clinicLogic.ts';
 import { fromCents, toCents } from '../src/utils/money.ts';
 
-export const DEMO_DATASET_VERSION = 'demo-2026.12-v4';
+export const DEMO_DATASET_VERSION = 'demo-2026.12-v5';
 
 export interface DemoStaffAccountSeed {
   id: string;
@@ -1134,6 +1134,36 @@ const PATIENT_BLUEPRINTS: PatientBlueprint[] = [
 
 const THERAPIST_BY_ID = new Map(INITIAL_THERAPISTS.map((t) => [t.id, t]));
 const METHOD_BY_CODE = new Map(DEFAULT_PAYMENT_METHODS.map((m) => [m.code, m]));
+
+const DEMO_DATE_ANCHOR = '2026-11-14';
+const DEMO_DATE_FIELDS = new Set([
+  'date', 'referenceDate', 'registeredAt', 'onsetDate', 'startDate', 'endDate',
+  'uploadedAt', 'issuedDate', 'timestamp', 'createdAt', 'updatedAt',
+  'requestedAt', 'recordedAt', 'preparedAt', 'approvedAt', 'reviewedAt',
+  'paidAt', 'receivedAt', 'settlementDate', 'resolutionTimestamp', 'lastTestedAt',
+]);
+
+function shiftDemoCalendarDates<T>(value: T, offsetDays: number, key = ''): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => shiftDemoCalendarDates(item, offsetDays)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const shifted: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      shifted[childKey] = shiftDemoCalendarDates(childValue, offsetDays, childKey);
+    }
+    return shifted as T;
+  }
+  if (typeof value === 'string' && DEMO_DATE_FIELDS.has(key)) {
+    const match = value.match(/^(\\d{4}-\\d{2}-\\d{2})(.*)$/);
+    if (match) {
+      const date = new Date(`${match[1]}T12:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() + offsetDays);
+      return `${date.toISOString().slice(0, 10)}${match[2]}` as T;
+    }
+  }
+  return value;
+}
 
 function formatHourClock(startHour: number): string {
   const whole = Math.floor(startHour);
@@ -4321,9 +4351,9 @@ export function buildProfessionalDemoDataset(): DemoDatasetBundle {
     updatedBy: 'Dr. Clara Chen',
   };
 
-  return {
+  const dataset: DemoDatasetBundle = {
     version: DEMO_DATASET_VERSION,
-    referenceDate: TODAY_DATE,
+    referenceDate: DEMO_DATE_ANCHOR,
     staffUsers: DEMO_STAFF_ACCOUNTS.map((u) => ({ ...u })),
     therapists,
     treatmentRooms: TREATMENT_ROOMS.map((r) => ({ ...r })),
@@ -4349,6 +4379,12 @@ export function buildProfessionalDemoDataset(): DemoDatasetBundle {
       INV: 2050,
     },
   };
+  const anchor = new Date(`${DEMO_DATE_ANCHOR}T12:00:00.000Z`);
+  const current = new Date(`${TODAY_DATE}T12:00:00.000Z`);
+  const offsetDays = Math.round((current.getTime() - anchor.getTime()) / 86_400_000);
+  const currentDataset = shiftDemoCalendarDates(dataset, offsetDays);
+  currentDataset.referenceDate = TODAY_DATE;
+  return currentDataset;
 }
 
 /**
