@@ -429,6 +429,7 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   const expenseResponse = await createMovement({
     movementType: 'expense', amount: 450, currency: 'EGP', method: 'Cash',
     category: 'Utilities', description: 'Test electricity expense',
+    custodyAccountId: 'cust-test-cashier',
   });
   assert.equal(expenseResponse.status, 201);
   const expense = (await expenseResponse.json()) as { movement: { id: string } };
@@ -438,6 +439,11 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   const paidExpense = (await paidExpenseResponse.json()) as { movement: { status: string; paidByUserId: string } };
   assert.equal(paidExpense.movement.status, 'paid');
   assert.equal(paidExpense.movement.paidByUserId, 'usr-test-cashier');
+  const expenseDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get('cust-test-cashier') as { json: string };
+  const expenseDrawer = JSON.parse(expenseDrawerRow.json) as CashCustodyAccount;
+  assert.equal(expenseDrawer.cashOtherOutflows, 450);
+  assert.equal(computeCustodyReconciliation(expenseDrawer).expectedCash, 1550);
 
   const depositResponse = await createMovement({
     movementType: 'bank_deposit', amount: 1200, currency: 'EGP', method: 'Bank Deposit',
@@ -469,7 +475,7 @@ test('cashier can execute an approved expense and bank deposit payout requires s
     .get('cust-test-cashier') as { json: string };
   const updatedDrawer = JSON.parse(updatedDrawerRow.json) as CashCustodyAccount;
   assert.equal(updatedDrawer.cashDepositedToBank, 1200);
-  assert.equal(computeCustodyReconciliation(updatedDrawer).expectedCash, 800);
+  assert.equal(computeCustodyReconciliation(updatedDrawer).expectedCash, 350);
 
   const overdrawResponse = await createMovement({
     movementType: 'bank_deposit', amount: 900, currency: 'EGP', method: 'Bank Deposit',
