@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 import {
   Appointment,
@@ -152,21 +152,21 @@ import { TopHeader } from './components/TopHeader';
 import { MetricTiles } from './components/MetricTiles';
 import { OverviewView } from './components/OverviewView';
 import { ReceptionBoard } from './components/ReceptionBoard';
-import { DoctorWorkspaceView } from './components/DoctorWorkspaceView';
-import { UsersView } from './components/UsersView';
-import { AuditLogView } from './components/AuditLogView';
+
+
+
 import {
   PatientRegisterModal,
 } from './components/PatientRegisterModal';
-import { AppointmentsView } from './components/AppointmentsView';
-import { PatientsEmrView } from './components/PatientsEmrView';
-import { TreatmentSessionsView } from './components/TreatmentSessionsView';
-import { CashierView } from './components/CashierView';
-import { CashCustodyView } from './components/CashCustodyView';
-import { FinancialsView } from './components/FinancialsView';
-import { FinancialOperationsView } from './components/FinancialOperationsView';
-import { SettingsView } from './components/SettingsView';
-import { TechnicalMonitoringView } from './components/TechnicalMonitoringView';
+
+
+
+
+
+
+
+
+
 import {
   EscPosBridgePreview,
   ReceiptPrintModal,
@@ -175,6 +175,19 @@ import {
   ConflictResolutionAction,
   SyncStatusDrawer,
 } from './components/SyncStatusDrawer';
+
+const DoctorWorkspaceView = lazy(() => import('./components/DoctorWorkspaceView').then((m) => ({ default: m.DoctorWorkspaceView })));
+const UsersView = lazy(() => import('./components/UsersView').then((m) => ({ default: m.UsersView })));
+const AuditLogView = lazy(() => import('./components/AuditLogView').then((m) => ({ default: m.AuditLogView })));
+const AppointmentsView = lazy(() => import('./components/AppointmentsView').then((m) => ({ default: m.AppointmentsView })));
+const PatientsEmrView = lazy(() => import('./components/PatientsEmrView').then((m) => ({ default: m.PatientsEmrView })));
+const TreatmentSessionsView = lazy(() => import('./components/TreatmentSessionsView').then((m) => ({ default: m.TreatmentSessionsView })));
+const CashierView = lazy(() => import('./components/CashierView').then((m) => ({ default: m.CashierView })));
+const CashCustodyView = lazy(() => import('./components/CashCustodyView').then((m) => ({ default: m.CashCustodyView })));
+const FinancialsView = lazy(() => import('./components/FinancialsView').then((m) => ({ default: m.FinancialsView })));
+const FinancialOperationsView = lazy(() => import('./components/FinancialOperationsView').then((m) => ({ default: m.FinancialOperationsView })));
+const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
+const TechnicalMonitoringView = lazy(() => import('./components/TechnicalMonitoringView').then((m) => ({ default: m.TechnicalMonitoringView })));
 
 function readStoredLocale(): AppLocale {
   try {
@@ -3589,6 +3602,7 @@ export default function App() {
               </div>
             )}
 
+            <Suspense fallback={<div className="rounded-xl border border-line bg-white/70 px-4 py-8 text-center text-sm text-ink-muted dark:border-white/10 dark:bg-surface">{locale === 'ar' ? 'جارٍ تحميل الصفحة…' : 'Loading page…'}</div>}>
             {/* Module Views */}
             {activeScreen === 'overview' && (
               <OverviewView
@@ -4045,6 +4059,7 @@ export default function App() {
                   onUpdateIssue={handleUpdateTechnicalIssue}
                 />
               )}
+            </Suspense>
           </main>
         </div>
 
