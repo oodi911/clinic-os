@@ -310,3 +310,54 @@ test('Egyptian demo refund request follows independent approval and issues one l
   assert.equal(db.getRefundRequest(request.id)?.status, 'processed');
   assert.equal(db.listPaymentTransactions().filter(item => item.type === 'Refund').length, 1);
 });
+
+test('bank deposit payout stores proof evidence only when the approved movement is paid', (t) => {
+  const db = new ClinicDatabase(':memory:', false);
+  t.after(() => db.db.close());
+  const movement: FinancialMovement = {
+    id: 'fin-bank-deposit-proof',
+    movementType: 'bank_deposit',
+    amount: 4200,
+    currency: 'EGP',
+    method: 'Bank Deposit',
+    category: 'Daily collections',
+    description: 'Deposit clinic cash collections to bank',
+    status: 'pending',
+    requestedByUserId: 'secretary-1',
+    requestedByName: 'Secretary',
+    requestedAt: at,
+    evidence: [],
+    notes: 'Synthetic test movement.',
+  };
+  db.createFinancialMovement(movement);
+  const approved = db.transitionFinancialMovement({
+    id: movement.id,
+    nextStatus: 'approved',
+    actorUserId: 'doctor-1',
+    actorName: 'Doctor',
+    at,
+  });
+  assert.equal(approved?.status, 'approved');
+  assert.equal(approved?.evidence.length, 0);
+  const proof = {
+    id: 'proof-bank-deposit',
+    fileName: 'bank-deposit-slip.pdf',
+    mimeType: 'application/pdf',
+    dataUrl: 'data:application/pdf;base64,AA==',
+    uploadedAt: at,
+    uploadedByUserId: 'secretary-1',
+    uploadedByName: 'Secretary',
+  };
+  const paid = db.transitionFinancialMovement({
+    id: movement.id,
+    nextStatus: 'paid',
+    actorUserId: 'secretary-1',
+    actorName: 'Secretary',
+    at,
+    evidence: [proof],
+  });
+  assert.equal(paid?.status, 'paid');
+  assert.equal(paid?.evidence.length, 1);
+  assert.equal(paid?.evidence[0]?.fileName, 'bank-deposit-slip.pdf');
+  assert.equal(db.listFinancialMovements()[0]?.evidence[0]?.mimeType, 'application/pdf');
+});
