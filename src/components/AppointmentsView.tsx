@@ -1056,11 +1056,11 @@ export function AppointmentsView({
       >
         {(
           [
-            ['blue', tx('Blue — awaiting confirmation', 'أزرق — بانتظار التأكيد')],
-            ['green', tx('Green — confirmed', 'أخضر — مؤكد')],
-            ['yellow', tx('Yellow — arriving late', 'أصفر — متأخر وقادم')],
-            ['red', tx('Red — start passed, not arrived', 'أحمر — مر الوقت ولم يحضر')],
-            ['gray', tx('Dark gray — cancelled', 'رمادي داكن — ملغي')],
+            ['blue', tx('Awaiting confirmation', 'بانتظار التأكيد')],
+            ['green', tx('Confirmed', 'مؤكد')],
+            ['yellow', tx('Late arrival', 'متأخر')],
+            ['red', tx('Not arrived', 'لم يحضر بعد')],
+            ['gray', tx('Cancelled', 'ملغي')],
           ] as const
         ).map(([tone, label]) => (
           <span key={tone} className="inline-flex items-center gap-1.5">
