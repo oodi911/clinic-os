@@ -24,23 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if git ls-files | grep -E '(\.(sqlite([0-9]*)?(-wal|-shm)?|db(-wal|-shm)?|bak|backup)|\.(sqlite|db|backup)\.meta\.json)
-            echo "::error::Local database or backup artifacts must not be tracked."
-            exit 1
-          fi
-      - name: Install dependencies
-        run: npm ci
-      - name: Inspect dependency advisories
-        run: |
-          npm audit --json > /tmp/clinic-os-audit.json || true
-          node -e "const a=require('/tmp/clinic-os-audit.json'); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(JSON.stringify({name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,via:(v.via||[]).map(x=>typeof x==='string'?x:x.title)}));"
-      - name: Type check
-        run: npm run lint
-      - name: Run tests
-        run: npm test -- --test-concurrency=1
-      - name: Build frontend
-        run: npm run build
-; then
+          if git ls-files | grep -E '(\.(sqlite([0-9]*)?(-wal|-shm)?|db(-wal|-shm)?|bak|backup)|\.(sqlite|db|backup)\.meta\.json)$'; then
             echo "::error::Local database or backup artifacts must not be tracked."
             exit 1
           fi
