@@ -1789,7 +1789,9 @@ export function createClinicApp(
       return;
     }
     if (!input || !['expense', 'withdrawal', 'bank_deposit', 'bank_transfer', 'pos_settlement', 'instapay_settlement'].includes(String(input.movementType)) ||
-      !Number.isFinite(input.amount) || Number(input.amount) <= 0 || !input.category?.trim() || !input.description?.trim() ||
+      !Number.isFinite(input.amount) || Number(input.amount) <= 0 ||
+      typeof input.category !== 'string' || !input.category.trim() ||
+      typeof input.description !== 'string' || !input.description.trim() ||
       !['EGP', 'USD'].includes(String(input.currency)) ||
       !['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'].includes(String(input.method)) ||
       (input.movementType === 'bank_deposit' && input.method !== 'Bank Deposit') ||
@@ -1810,8 +1812,8 @@ export function createClinicApp(
       requestedByUserId: user.id,
       requestedByName: user.displayName,
       requestedAt: now,
-      recipientName: input.recipientName?.trim() ? sanitizeLogString(input.recipientName) : undefined,
-      referenceNumber: input.referenceNumber?.trim() ? sanitizeLogString(input.referenceNumber) : undefined,
+      recipientName: typeof input.recipientName === 'string' && input.recipientName.trim() ? sanitizeLogString(input.recipientName) : undefined,
+      referenceNumber: typeof input.referenceNumber === 'string' && input.referenceNumber.trim() ? sanitizeLogString(input.referenceNumber) : undefined,
       // Payout proof is accepted only on the authenticated paid transition, never from the requester payload.
       evidence: [],
       notes: sanitizeLogString(input.notes ?? ''),
