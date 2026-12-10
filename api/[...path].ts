@@ -33,10 +33,10 @@ export default async function handler(req: ProxyRequest, res: ServerResponse): P
     headers.set('x-forwarded-proto', 'https');
 
     const method = (req.method ?? 'GET').toUpperCase();
-    let body: string | Buffer | undefined;
+    let body: string | undefined;
     if (method !== 'GET' && method !== 'HEAD') {
       if (typeof req.body === 'string') body = req.body;
-      else if (Buffer.isBuffer(req.body)) body = req.body;
+      else if (Buffer.isBuffer(req.body)) body = req.body.toString('utf8');
       else if (req.body !== undefined) {
         body = JSON.stringify(req.body);
         if (!headers.has('content-type')) headers.set('content-type', 'application/json');
