@@ -477,6 +477,21 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   assert.equal(updatedDrawer.cashDepositedToBank, 1200);
   assert.equal(computeCustodyReconciliation(updatedDrawer).expectedCash, 350);
 
+  const withdrawalResponse = await createMovement({
+    movementType: 'withdrawal', amount: 100, currency: 'EGP', method: 'Cash',
+    category: 'Petty Cash', description: 'Test cash withdrawal',
+    custodyAccountId: 'cust-test-cashier',
+  });
+  assert.equal(withdrawalResponse.status, 201);
+  const withdrawal = (await withdrawalResponse.json()) as { movement: { id: string } };
+  assert.equal((await changeStatus(withdrawal.movement.id, 'approved', doctorCookie)).status, 200);
+  assert.equal((await changeStatus(withdrawal.movement.id, 'paid', cashierCookie)).status, 200);
+  const withdrawalDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get('cust-test-cashier') as { json: string };
+  const withdrawalDrawer = JSON.parse(withdrawalDrawerRow.json) as CashCustodyAccount;
+  assert.equal(withdrawalDrawer.cashOtherOutflows, 550);
+  assert.equal(computeCustodyReconciliation(withdrawalDrawer).expectedCash, 250);
+
   const overdrawResponse = await createMovement({
     movementType: 'bank_deposit', amount: 900, currency: 'EGP', method: 'Bank Deposit',
     category: 'Cash Deposit', description: 'Overdraw test', custodyAccountId: 'cust-test-cashier',
@@ -489,7 +504,8 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   const unchangedDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
     .get('cust-test-cashier') as { json: string };
   const unchangedDrawer = JSON.parse(unchangedDrawerRow.json) as CashCustodyAccount;
-  assert.equal(unchangedDrawer.cashDepositedToBank, 1200, 'failed deposit must not change drawer ledger');
+  assert.equal(unchangedDrawer.cashDepositedToBank, 1200, 'failed deposit must not change bank deposit ledger');
+  assert.equal(unchangedDrawer.cashOtherOutflows, 550, 'failed deposit must not change cash outflow ledger');
 
   const payrollResponse = await fetch(`${baseUrl}/api/payroll`, {
     method: 'POST',
