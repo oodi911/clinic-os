@@ -2317,7 +2317,13 @@ export class ClinicDatabase {
         cancelled: [],
       };
       if (!allowed[current.status].includes(params.nextStatus)) throw new Error('ERR_INVALID_FINANCIAL_TRANSITION');
-      if (params.nextStatus === 'paid' && current.movementType === 'bank_deposit') {
+      const cashOutflowField =
+        current.movementType === 'bank_deposit'
+          ? 'cashDepositedToBank'
+          : ['expense', 'withdrawal'].includes(current.movementType) && current.method === 'Cash'
+            ? 'cashOtherOutflows'
+            : null;
+      if (params.nextStatus === 'paid' && cashOutflowField) {
         if (!current.custodyAccountId) throw new Error('ERR_CUSTODY_ACCOUNT_REQUIRED');
         const custodyRow = this.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
           .get(current.custodyAccountId) as { json: string } | undefined;
@@ -2331,14 +2337,17 @@ export class ClinicDatabase {
           toCents(account.cashReceivedFromHandover ?? 0) -
           toCents(account.cashRefunds ?? 0) -
           toCents(account.cashDepositedToBank ?? 0) -
+          toCents(account.cashOtherOutflows ?? 0) -
           toCents(account.cashHandedOver);
-        const depositCents = toCents(current.amount);
-        if (depositCents <= 0 || depositCents > availableCents) {
-          throw new Error('ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY');
+        const outflowCents = toCents(current.amount);
+        if (outflowCents <= 0 || outflowCents > availableCents) {
+          throw new Error(cashOutflowField === 'cashDepositedToBank'
+            ? 'ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY'
+            : 'ERR_CASH_OUTFLOW_EXCEEDS_CUSTODY');
         }
         const updatedAccount: CashCustodyAccount = {
           ...account,
-          cashDepositedToBank: fromCents(toCents(account.cashDepositedToBank ?? 0) + depositCents),
+          [cashOutflowField]: fromCents(toCents(account[cashOutflowField] ?? 0) + outflowCents),
         };
         this.db.prepare('UPDATE cash_custody_accounts SET json = ?, updated_at = ? WHERE id = ?')
           .run(JSON.stringify(updatedAccount), params.at, account.id);
