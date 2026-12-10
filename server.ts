@@ -1833,7 +1833,7 @@ export function createClinicApp(
     const canReview = ['owner', 'doctor'].includes(user.role);
     // Reception/cashier staff may execute an already-approved expense or withdrawal.
     // Payroll payout remains restricted to owner, doctor, and accountant below.
-    const canPay = ['owner', 'doctor', 'accountant', 'cashier', 'receptionist'].includes(user.role);
+    const canPay = ['owner', 'doctor', 'accountant', 'receptionist'].includes(user.role);
     const currentMovement = db.listFinancialMovements().find(item => item.id === req.params.id);
     if (!currentMovement) {
       res.status(404).json({ ok: false, errorCode: 'ERR_FINANCIAL_MOVEMENT_NOT_FOUND' });
