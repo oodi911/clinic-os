@@ -721,7 +721,7 @@ test('dedicated cashier role is strictly scoped to authorized cashier and own-cu
   assert.equal(canAccessScreen('cashier', 'cashier'), true);
   assert.equal(canAccessScreen('cashier', 'custody'), true);
   assert.equal(canAccessScreen('cashier', 'settings'), true);
-  assert.equal(getDefaultScreenForRole('cashier'), 'cashier');
+  assert.equal(getDefaultScreenForRole('cashier'), 'overview');
 
   // Denied screens
   assert.equal(canAccessScreen('cashier', 'reception'), false);
@@ -749,10 +749,10 @@ test('dedicated cashier role is strictly scoped to authorized cashier and own-cu
   assert.equal(canManageClinicalRecords('cashier'), false);
 
   // Existing roles retain their default landing screen and clinical privileges
-  assert.equal(getDefaultScreenForRole('owner'), 'reception');
-  assert.equal(getDefaultScreenForRole('admin'), 'reception');
-  assert.equal(getDefaultScreenForRole('receptionist'), 'reception');
-  assert.equal(getDefaultScreenForRole('therapist'), 'reception');
+  for (const role of ['owner', 'admin', 'receptionist', 'therapist', 'doctor', 'doctor_assistant', 'hr', 'it_support', 'accountant'] as UserRole[]) {
+    assert.equal(getDefaultScreenForRole(role), 'overview');
+    assert.equal(canAccessScreen(role, 'overview'), true);
+  }
   assert.equal(canManageClinicalRecords('receptionist'), true);
   assert.equal(canManageClinicalRecords('therapist'), true);
 });
