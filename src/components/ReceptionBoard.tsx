@@ -51,7 +51,6 @@ interface ReceptionBoardProps {
   density: DensityMode;
   onChangeDensity: (density: DensityMode) => void;
   onOpenQuickRegister: () => void;
-  onOpenWalkIn: () => void;
   onUpdateAppointmentStatus: (apptId: string, status: AppointmentStatus) => void;
   onOpenPatientEmr: (patientId: string) => void;
   onOpenSessionWorkspace: (sessionId?: string) => void;
@@ -92,7 +91,6 @@ export function ReceptionBoard({
   density,
   onChangeDensity,
   onOpenQuickRegister,
-  onOpenWalkIn,
   onUpdateAppointmentStatus,
   onOpenPatientEmr,
   onOpenSessionWorkspace,
@@ -491,14 +489,6 @@ export function ReceptionBoard({
               <span>{tx('Quick Register', 'تسجيل سريع')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenWalkIn}
-              className="typo-btn typo-control inline-flex h-10 shrink-0 items-center gap-2 rounded-md bg-primary px-4 text-white whitespace-nowrap hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-text focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-surface"
-            >
-              <UserCheck className="h-4 w-4" aria-hidden="true" />
-              <span>{tx('Walk-In Check-In', 'تسجيل حضور فوري')}</span>
-            </button>
           </div>
         </div>
 
