@@ -149,9 +149,9 @@ import { AuthGate } from './components/AuthGate';
 import { ChangePasswordView } from './components/ChangePasswordView';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
-import { MetricTiles } from './components/MetricTiles';
-import { OverviewView } from './components/OverviewView';
-import { ReceptionBoard } from './components/ReceptionBoard';
+
+
+
 
 
 
@@ -171,6 +171,9 @@ import {
   SyncStatusDrawer,
 } from './components/SyncStatusDrawer';
 
+const MetricTiles = lazy(() => import('./components/MetricTiles').then((m) => ({ default: m.MetricTiles })));
+const OverviewView = lazy(() => import('./components/OverviewView').then((m) => ({ default: m.OverviewView })));
+const ReceptionBoard = lazy(() => import('./components/ReceptionBoard').then((m) => ({ default: m.ReceptionBoard })));
 const ReceiptPrintModal = lazy(() => import('./components/ReceiptPrintModal').then((m) => ({ default: m.ReceiptPrintModal })));
 const PatientRegisterModal = lazy(() => import('./components/PatientRegisterModal').then((m) => ({ default: m.PatientRegisterModal })));
 const DoctorWorkspaceView = lazy(() => import('./components/DoctorWorkspaceView').then((m) => ({ default: m.DoctorWorkspaceView })));
