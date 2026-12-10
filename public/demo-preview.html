@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Clinic OS — Neon Demo Preview</title>
+  <style>
+    :root{color-scheme:dark;--bg:#071827;--panel:#0e2638;--panel2:#123247;--line:#25475b;--text:#edf6f6;--muted:#9db4bf;--teal:#38b6a6;--gold:#e1b810}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#12374a 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+    .wrap{max-width:1400px;margin:auto;padding:28px 20px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+    .eyebrow{color:var(--teal);font-weight:700;letter-spacing:.08em;font-size:12px}.title{font-size:clamp(25px,4vw,38px);font-weight:800;margin:4px 0}.sub{color:var(--muted);margin:0}
+    a{color:#75d8cc;text-decoration:none}.pill{border:1px solid #287c71;color:#82e1d4;background:#103c3a;padding:7px 12px;border-radius:99px;font-size:12px;font-weight:700}
+    .notice{border:1px solid #735f1e;background:#342d13;color:#f2df9b;padding:12px 15px;border-radius:14px;margin:18px 0 24px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:18px 0 26px}.metric,.section{background:linear-gradient(145deg,var(--panel),#0a2030);border:1px solid var(--line);border-radius:16px}
+    .metric{padding:16px}.metric b{display:block;font-size:29px;line-height:1.3;color:#fff}.metric span{font-size:12px;color:var(--muted)}
+    .section{padding:16px;margin:14px 0}.section h2{font-size:17px;margin:0 0 12px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:650px;font-size:13px}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{color:#8edbd1;font-weight:700;background:#102b3d;position:sticky;top:0}td{color:#e4eeee}.muted{color:var(--muted)}.status{display:inline-block;border-radius:30px;padding:2px 8px;background:#193e4b;color:#b8e5e2;font-size:11px}
+    .footer{color:var(--muted);font-size:12px;margin-top:25px}.error{color:#ffb4a9}.loading{padding:25px;color:var(--muted)}
+    @media(max-width:600px){.wrap{padding:18px 12px 40px}.top{align-items:flex-start}}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div><div class="eyebrow">CLINIC OS / DATABASE PREVIEW</div><h1 class="title">لوحة معاينة البيانات التجريبية</h1><p class="sub">بيانات اصطناعية للمعاينة فقط — قاعدة Neon منفصلة عن بيانات العيادة الفعلية.</p></div>
+    <div class="pill">قراءة فقط · DEMO</div>
+  </header>
+  <div class="notice">هذه الصفحة تعرض بيانات فرع المعاينة فقط. لا توجد هنا عمليات إضافة أو تعديل أو حذف، ولا يتم عرض كلمات مرور أو بيانات دخول.</div>
+  <div id="state" class="loading">جاري الاتصال بقاعدة البيانات…</div>
+  <div id="metrics" class="grid"></div>
+  <div id="tables"></div>
+  <div class="footer">Clinic OS · Neon isolated preview · لا تستخدم هذه البيئة لتخزين بيانات مرضى حقيقية.</div>
+</main>
+<script>
+const labels={patients:'المرضى',therapists:'المعالجون',treatment_rooms:'غرف العلاج',treatment_plans:'الخطط العلاجية',treatment_sessions:'الجلسات',appointments:'المواعيد',invoices:'الفواتير',payments:'المدفوعات',cash_custody_accounts:'حسابات الخزينة',cash_handovers:'تسليمات الخزينة',financial_movements:'الحركات المالية',payroll_records:'الرواتب',payment_settlements:'التسويات',refund_requests:'طلبات الاسترداد',medical_attachments:'المرفقات الطبية',body_annotations:'تحديد مناطق الألم',audit_logs:'سجل النشاط',technical_issues:'المشكلات التقنية',payment_methods:'طرق الدفع',users:'المستخدمون'};
+const money=n=>n==null?'—':new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP',maximumFractionDigits:0}).format(Number(n));
+function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
+function renderTable(title,rows,columns){const section=el('section','section');section.append(el('h2','',title));if(!rows.length){section.append(el('p','muted','لا توجد سجلات بعد.'));return section}const box=el('div','tablewrap'),table=el('table'),head=el('thead'),tr=el('tr');columns.forEach(([key,label])=>tr.append(el('th','',label)));head.append(tr);table.append(head);const body=el('tbody');rows.forEach(row=>{const line=el('tr');columns.forEach(([key])=>{let value=row[key];if(['total','paid','remaining','amount','net_salary','gross_amount','fees','net_amount'].includes(key)&&value!=null)value=money(value);if(value==null||value==='')value='—';const cell=el('td');if(key==='status'){cell.append(el('span','status',String(value)))}else cell.textContent=String(value);line.append(cell)});body.append(line)});table.append(body);box.append(table);section.append(box);return section}
+async function load(){const state=document.getElementById('state');try{const response=await fetch('/api/demo-preview',{headers:{accept:'application/json'},cache:'no-store'});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'تعذر تحميل البيانات');state.textContent='اتصال ناجح بقاعدة Neon · '+(data.meta.dataset_version||'نسخة المعاينة');state.className='pill';const metrics=document.getElementById('metrics');data.counts.forEach(item=>{const card=el('div','metric');card.append(el('b','',new Intl.NumberFormat('en').format(item.row_count)));card.append(el('span','',labels[item.table_name]||item.table_name));metrics.append(card)});const root=document.getElementById('tables');const s=data.samples;root.append(renderTable('المرضى',s.patients,[['id','رقم السجل'],['name','اسم المريض التجريبي'],['complaint','الشكوى'],['diagnosis','التشخيص'],['status','الحالة']]));root.append(renderTable('المواعيد',s.appointments,[['date','التاريخ'],['time','الوقت'],['patient_id','رقم المريض'],['therapist_id','المعالج'],['visit_type','نوع الزيارة'],['status','الحالة']]));root.append(renderTable('الفواتير',s.invoices,[['invoice_number','رقم الفاتورة'],['patient_id','المريض'],['total','الإجمالي'],['paid','المدفوع'],['remaining','المتبقي'],['status','الحالة']]));root.append(renderTable('الحركات المالية',s.financialMovements,[['date','التاريخ'],['movement_type','النوع'],['description','البيان'],['amount','المبلغ'],['status','الحالة']]));root.append(renderTable('الرواتب',s.payroll,[['employee_name','الموظف'],['period_start','بداية الفترة'],['period_end','نهاية الفترة'],['net_salary','صافي الراتب'],['status','الحالة']]));root.append(renderTable('تسويات الدفع',s.settlements,[['settlement_date','التاريخ'],['method','طريقة الدفع'],['gross_amount','الإجمالي'],['fees','الرسوم'],['net_amount','الصافي'],['reference','المرجع'],['status','الحالة']]));}catch(error){state.className='error';state.textContent='تعذر الاتصال: '+error.message;}}
+load();
+</script>
+</body>
+</html>
