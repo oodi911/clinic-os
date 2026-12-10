@@ -4592,6 +4592,7 @@ export class ClinicDatabase {
               currency: normalizedCurrency,
               cashRefunds: payload.account.cashRefunds ?? 0,
               cashReceivedFromHandover: payload.account.cashReceivedFromHandover ?? 0,
+              cashDepositedToBank: payload.account.cashDepositedToBank ?? 0,
               actualCountedCash: payload.account.actualCountedCash ?? null,
             };
             this.db
