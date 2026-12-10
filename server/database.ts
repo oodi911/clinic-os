@@ -260,6 +260,7 @@ export class ClinicDatabase {
         avatar_url TEXT,
         is_active INTEGER NOT NULL DEFAULT 1,
         must_change_password INTEGER NOT NULL DEFAULT 0,
+        password_changed_at TEXT,
         permissions_json TEXT,
         created_at TEXT,
         updated_at TEXT
@@ -515,6 +516,7 @@ export class ClinicDatabase {
             avatar_url TEXT,
             is_active INTEGER NOT NULL DEFAULT 1,
             must_change_password INTEGER NOT NULL DEFAULT 0,
+            password_changed_at TEXT,
             permissions_json TEXT,
             created_at TEXT,
             updated_at TEXT
@@ -561,6 +563,9 @@ export class ClinicDatabase {
     }
     if (!userCols.includes('permissions_json')) {
       this.db.exec('ALTER TABLE users ADD COLUMN permissions_json TEXT;');
+    }
+    if (!userCols.includes('password_changed_at')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN password_changed_at TEXT;');
     }
     if (!userCols.includes('must_change_password') || !userCols.includes('permissions_json')) {
       this.db
@@ -1554,8 +1559,8 @@ export class ClinicDatabase {
       const now = new Date().toISOString();
       const nextHash = hashPassword(params.newPassword);
       this.db
-        .prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
-        .run(nextHash, now, existing.id);
+        .prepare('UPDATE users SET password_hash = ?, updated_at = ?, password_changed_at = ? WHERE id = ?')
+        .run(nextHash, now, now, existing.id);
 
       // Immediately revoke active sessions so compromised credentials cannot persist
       if (params.keepSessionId && existing.id === params.actor.id) {
@@ -1797,9 +1802,9 @@ export class ClinicDatabase {
       const nextHash = hashPassword(params.newPassword);
       this.db
         .prepare(
-          'UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?'
+          'UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ?, password_changed_at = ? WHERE id = ?'
         )
-        .run(nextHash, now, existing.id);
+        .run(nextHash, now, now, existing.id);
 
       // Rotate all prior sessions and issue a fresh session
       this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(existing.id);
