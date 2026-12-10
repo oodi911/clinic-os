@@ -165,7 +165,7 @@ const DEMO_FINANCIAL_MOVEMENTS: FinancialMovement[] = [
   {
     id: 'fin-demo-deposit-approved',
     movementType: 'bank_deposit',
-    amount: 7200,
+    amount: 1200,
     currency: 'EGP',
     method: 'Bank Deposit',
     category: 'Cash Deposit',
@@ -179,6 +179,7 @@ const DEMO_FINANCIAL_MOVEMENTS: FinancialMovement[] = [
     reviewedAt: '2026-11-13T17:50:00.000Z',
     recipientName: 'Clinic bank account',
     referenceNumber: 'DEP-131126-01',
+    custodyAccountId: 'cus-demo-01',
     evidence: [],
     notes: 'Approved; deposit confirmation pending.',
   },
