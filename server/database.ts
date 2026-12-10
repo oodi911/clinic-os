@@ -2977,6 +2977,7 @@ export class ClinicDatabase {
           toCents(drawer.cashReceivedFromHandover ?? 0) -
           toCents(drawer.cashRefunds ?? 0) -
           toCents(drawer.cashDepositedToBank ?? 0) -
+          toCents(drawer.cashOtherOutflows ?? 0) -
           toCents(drawer.cashHandedOver);
 
         if (refundCents > expectedCents) {
@@ -3204,6 +3205,7 @@ export class ClinicDatabase {
         toCents(fromDrawer.cashReceivedFromHandover ?? 0) -
         toCents(fromDrawer.cashRefunds ?? 0) -
         toCents(fromDrawer.cashDepositedToBank ?? 0) -
+        toCents(fromDrawer.cashOtherOutflows ?? 0) -
         toCents(fromDrawer.cashHandedOver);
 
       const handoverCents = toCents(params.handover.actualAmount);
