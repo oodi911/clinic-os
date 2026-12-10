@@ -2302,6 +2302,7 @@ export class ClinicDatabase {
     rejectionReason?: string;
     paidAt?: string;
     paidByName?: string;
+    evidence?: FinancialMovement['evidence'];
   }): FinancialMovement | null {
     return this.inTransaction(() => {
       const row = this.db.prepare('SELECT json FROM financial_movements WHERE id = ?').get(params.id) as { json: string } | undefined;
@@ -2324,7 +2325,12 @@ export class ClinicDatabase {
           : {}),
         ...(params.nextStatus === 'rejected' ? { rejectionReason: params.rejectionReason ?? '' } : {}),
         ...(params.nextStatus === 'paid'
-          ? { paidAt: params.paidAt ?? params.at, paidByUserId: params.actorUserId, paidByName: params.paidByName ?? params.actorName }
+          ? {
+              paidAt: params.paidAt ?? params.at,
+              paidByUserId: params.actorUserId,
+              paidByName: params.paidByName ?? params.actorName,
+              ...(params.evidence?.length ? { evidence: [...(current.evidence ?? []), ...params.evidence] } : {}),
+            }
           : {}),
       };
       this.db.prepare('UPDATE financial_movements SET status = ?, json = ?, updated_at = ? WHERE id = ?')
