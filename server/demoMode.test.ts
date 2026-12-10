@@ -186,10 +186,15 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
       }
     }
     const seededMovements = demoDb.db.prepare('SELECT json FROM financial_movements').all() as Array<{ json: string }>;
+    const demoBankDeposit = seededMovements
+      .map(row => JSON.parse(row.json) as { id: string; movementType: string; custodyAccountId?: string; requestedByUserId: string })
+      .find(movement => movement.movementType === 'bank_deposit');
     for (const row of seededMovements) {
       const movement = JSON.parse(row.json) as { requestedByUserId: string };
       assert.ok(seededUsers.has(movement.requestedByUserId));
     }
+    assert.equal(demoBankDeposit?.custodyAccountId, 'cus-demo-01');
+    assert.ok(demoDb.db.prepare('SELECT id FROM cash_custody_accounts WHERE id = ?').get('cus-demo-01'));
     const seededPayroll = demoDb.db.prepare('SELECT json FROM payroll_records').all() as Array<{ json: string }>;
     for (const row of seededPayroll) {
       const payroll = JSON.parse(row.json) as { preparedByUserId: string; periodStart: string; periodEnd: string };
