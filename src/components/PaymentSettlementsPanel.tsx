@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Printer, Plus, ReceiptText, Smartphone, CreditCard, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { formatCurrency } from '../utils/money';
@@ -85,7 +85,7 @@ export function PaymentSettlementsPanel() {
       fees: sum.fees + item.fees,
       net: sum.net + item.netAmount,
       received: sum.received + item.receivedAmount,
-      pending: sum.pending + (item.status === 'Pending' ? item.netAmount - item.receivedAmount : 0),
+      pending: sum.pending + (item.status !== 'Settled' ? item.netAmount - item.receivedAmount : 0),
     }),
     { gross: 0, fees: 0, net: 0, received: 0, pending: 0 },
   ), [records]);
@@ -93,7 +93,7 @@ export function PaymentSettlementsPanel() {
   const money = (value: number) => formatCurrency(value, 'EGP', locale);
   const tx = (en: string, ar: string) => isArabic ? ar : en;
 
-  const addRecord = (event: React.FormEvent<HTMLFormElement>) => {
+  const addRecord = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const grossValue = Number(gross);
     const feeValue = Number(fees);
