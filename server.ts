@@ -1820,7 +1820,7 @@ export function createClinicApp(
         res.status(409).json({ ok: false, errorCode: 'ERR_CUSTODY_CURRENCY_MISMATCH' });
         return;
       }
-      if (['cashier', 'receptionist'].includes(user.role) &&
+      if (!['owner', 'admin', 'doctor', 'accountant'].includes(user.role) &&
         (!user.employeeId || custodyAccount.employeeId !== user.employeeId)) {
         res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_DRAWER_OWNERSHIP' });
         return;
