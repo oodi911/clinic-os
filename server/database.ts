@@ -4959,6 +4959,10 @@ export class ClinicDatabase {
     if (completeRequested && !treatmentDetails && entries.length === 0) {
       throw new Error('ERR_TREATMENT_DETAILS_REQUIRED');
     }
+    const exerciseFollowUpAt = doc.exerciseFollowUpAt?.trim();
+    if (exerciseFollowUpAt && (exerciseFollowUpAt.length > 32 || !Number.isFinite(Date.parse(exerciseFollowUpAt)))) {
+      throw new Error('ERR_INVALID_EXERCISE_FOLLOW_UP_AT');
+    }
 
     const now = new Date().toISOString();
     const nowTime = now.slice(11, 16);
@@ -4987,6 +4991,8 @@ export class ClinicDatabase {
       adverseResponse: doc.adverseResponse?.trim().slice(0, 1500) || undefined,
       responseObservations: doc.responseObservations?.trim().slice(0, 2000) || undefined,
       homeExercises: doc.homeExercises?.trim().slice(0, 2000) || undefined,
+      exerciseFollowUpAt: exerciseFollowUpAt || undefined,
+      exerciseFollowUpCompleted: Boolean(exerciseFollowUpAt && doc.exerciseFollowUpCompleted),
       followUpRecommendation: (doc.followUpRecommendation ?? '').trim().slice(0, 2000),
       nextSessionPlan: doc.nextSessionPlan?.trim().slice(0, 2000) || undefined,
       additionalRecommendations:

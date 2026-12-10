@@ -127,12 +127,9 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
   );
 }
 
-export function getDefaultScreenForRole(role: UserRole): ScreenId {
-  if (role === 'cashier') return 'cashier';
-  if (role === 'it_support') return 'monitoring';
-  if (role === 'accountant') return 'financials';
-  if (role === 'doctor' || role === 'doctor_assistant') return 'doctor-workspace';
-  return 'reception';
+export function getDefaultScreenForRole(_role: UserRole): ScreenId {
+  // Overview is available to every role; individual modules remain RBAC-gated.
+  return 'overview';
 }
 
 export function canAccessCashier(role: UserRole): boolean {

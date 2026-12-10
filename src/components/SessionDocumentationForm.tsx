@@ -65,6 +65,15 @@ export interface SessionDocumentationFormProps {
   latestWeightLabel?: string | null;
 }
 
+const HOME_EXERCISE_SUGGESTIONS = [
+  { en: 'Diaphragmatic breathing', ar: 'التنفس الحجابي' },
+  { en: 'Pelvic tilts', ar: 'إمالة الحوض' },
+  { en: 'Cat-cow mobility', ar: 'تمرين القطة والبقرة' },
+  { en: 'Glute bridge', ar: 'تمرين الجسر' },
+  { en: 'Bird-dog', ar: 'تمرين الطائر والكلب' },
+  { en: 'Knee-to-chest stretch', ar: 'إطالة الركبة نحو الصدر' },
+] as const;
+
 const TOLERANCE_OPTIONS: Array<{
   value: SessionPatientTolerance;
   en: string;
@@ -174,6 +183,13 @@ export function SessionDocumentationForm({
     setDraft((prev) => ({ ...prev, [key]: value }));
     setSaveError('');
     setSaveNotice('');
+  };
+
+  const addHomeExerciseSuggestion = (exercise: string) => {
+    const current = draft.homeExercises.trim();
+    const existing = current.split(/\r?\n/).map((item) => item.trim().toLowerCase());
+    if (existing.includes(exercise.toLowerCase())) return;
+    updateField('homeExercises', current ? `${current}\n${exercise}` : exercise);
   };
 
   const addTreatmentEntry = () => {
@@ -932,6 +948,22 @@ export function SessionDocumentationForm({
             >
               {tx('Home Exercises', 'التمارين المنزلية')}
             </label>
+            <div className="mb-2 flex flex-wrap gap-1.5" aria-label={tx('Suggested exercises', 'تمارين مقترحة')}>
+              {HOME_EXERCISE_SUGGESTIONS.map((exercise) => {
+                const label = locale === 'ar' ? exercise.ar : exercise.en;
+                return (
+                  <button
+                    key={exercise.en}
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => addHomeExerciseSuggestion(label)}
+                    className="rounded-full border border-line bg-soft-surface px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Plus className="me-1 inline h-3 w-3" aria-hidden="true" />{label}
+                  </button>
+                );
+              })}
+            </div>
             <textarea
               id="session-home-exercises"
               rows={2}
@@ -967,6 +999,35 @@ export function SessionDocumentationForm({
               className="w-full rounded-lg border border-line bg-white p-2.5 text-sm text-ink focus:border-primary focus:outline-none dark:bg-surface"
             />
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 rounded-lg border border-dashed border-line bg-soft-surface/50 p-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="exercise-follow-up-at" className="typo-label mb-1 block text-ink-muted">
+              {tx('Exercise follow-up reminder', 'موعد تذكير متابعة التمارين')}
+            </label>
+            <input
+              id="exercise-follow-up-at"
+              type="datetime-local"
+              disabled={readOnly}
+              value={draft.exerciseFollowUpAt}
+              onChange={(event) => updateField('exerciseFollowUpAt', event.target.value)}
+              className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink focus:border-primary focus:outline-none dark:bg-surface"
+            />
+            <p className="mt-1 text-xs text-ink-muted">
+              {tx('A reminder will appear in your Overview at the selected time.', 'سيظهر التذكير للطبيب في النظرة العامة عند الموعد المحدد.')}
+            </p>
+          </div>
+          <label className="flex items-center gap-2 self-center text-sm font-medium text-ink">
+            <input
+              type="checkbox"
+              disabled={readOnly || !draft.exerciseFollowUpAt}
+              checked={draft.exerciseFollowUpCompleted}
+              onChange={(event) => updateField('exerciseFollowUpCompleted', event.target.checked)}
+              className="h-4 w-4 accent-primary"
+            />
+            {tx('Follow-up completed', 'تمت المتابعة')}
+          </label>
         </div>
 
         {showPlanDetails && (

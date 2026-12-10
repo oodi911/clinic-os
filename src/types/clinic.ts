@@ -396,6 +396,9 @@ export interface TreatmentSession {
   responseObservations?: string;
   // Section E — Plan
   homeExercises?: string;
+  /** Local clinic date/time for the treating clinician's in-app exercise follow-up reminder. */
+  exerciseFollowUpAt?: string;
+  exerciseFollowUpCompleted?: boolean;
   followUpRecommendation: string;
   nextSessionPlan?: string;
   additionalRecommendations?: string;

@@ -45,6 +45,28 @@ test('draft save allows partial notes and NEVER sets completeSession=true', () =
   assert.equal(result.payload?.currentComplaint, 'Lumbar stiffness on flexion');
 });
 
+test('exercise follow-up reminder survives legacy session hydration and documentation save', () => {
+  const draft = sessionToDraft(makeSession());
+  assert.equal(draft.exerciseFollowUpAt, '');
+  assert.equal(draft.exerciseFollowUpCompleted, false);
+  draft.exerciseFollowUpAt = '2026-12-12T10:30';
+  const result = validateAndBuildSessionDocumentation(draft, false);
+  assert.equal(result.valid, true);
+  assert.equal(result.payload?.exerciseFollowUpAt, '2026-12-12T10:30');
+  assert.equal(result.payload?.exerciseFollowUpCompleted, false);
+  draft.exerciseFollowUpCompleted = true;
+  const completed = validateAndBuildSessionDocumentation(draft, false);
+  assert.equal(completed.payload?.exerciseFollowUpCompleted, true);
+});
+
+test('invalid exercise follow-up date is rejected', () => {
+  const draft = sessionToDraft(makeSession());
+  draft.exerciseFollowUpAt = 'not-a-date';
+  const result = validateAndBuildSessionDocumentation(draft, false);
+  assert.equal(result.valid, false);
+  assert.match(result.error ?? '', /follow-up reminder/i);
+});
+
 test('completing a session requires at least one treatment entry or summary', () => {
   const draft = sessionToDraft(makeSession());
   const blocked = validateAndBuildSessionDocumentation(draft, true);
