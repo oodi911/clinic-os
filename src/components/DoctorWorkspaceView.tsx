@@ -243,6 +243,10 @@ export function DoctorWorkspaceView({
     ? therapistsById.get(activeSession.therapistId)
     : undefined;
 
+  const activeAppointment = activeSession
+    ? appointments.find((a) => a.id === activeSession.appointmentId || a.sessionId === activeSession.id)
+    : undefined;
+
   const activePlan = activeSession?.treatmentPlanId
     ? plansById.get(activeSession.treatmentPlanId)
     : activePatient
@@ -365,6 +369,29 @@ export function DoctorWorkspaceView({
           )}
         </div>
       </div>
+
+      {activeAppointment?.reason?.trim() && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="doctor-pre-session-note"
+          className="rounded-xl border border-primary/20 bg-primary-soft/70 px-4 py-3 shadow-sm"
+        >
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 rounded-lg bg-white/80 p-2 text-primary dark:bg-surface/70">
+              <FileText className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                {tx('Pre-session note', 'ملاحظة قبل الجلسة')}
+              </p>
+              <p className="mt-1 text-sm font-medium leading-relaxed text-ink">
+                {activeAppointment.reason}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 4 Daily Workbench KPIs */}
       <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
