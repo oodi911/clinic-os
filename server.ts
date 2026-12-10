@@ -2122,7 +2122,8 @@ export function createClinicApp(
       netPay: Number(input.baseSalary) + Number(input.allowances) - Number(input.deductions),
       currency: input.currency!, status: 'pending',
       preparedByUserId: user.id, preparedByName: user.displayName, preparedAt: now,
-      evidence: Array.isArray(input.evidence) ? input.evidence.slice(0, 10) as PayrollRecord['evidence'] : [],
+      // Evidence is attached only through an authenticated payout transition, never from the preparation payload.
+      evidence: [],
       notes: sanitizeLogString(input.notes ?? ''),
     };
     if (payroll.netPay < 0) {
