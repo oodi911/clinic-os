@@ -266,6 +266,31 @@ export function createClinicApp(
     next();
   });
 
+  // Optional shared-secret gate for the public DEMO backend behind the Vercel API proxy.
+  // When configured, direct requests to the backend cannot access demo APIs.
+  const demoProxySecret = process.env.DEMO_PROXY_SECRET?.trim();
+  if (IS_PROD && !demoProxySecret) {
+    app.use('/api', (_req, res) => {
+      res.status(503).json({ ok: false, errorCode: 'ERR_DEMO_PROXY_NOT_CONFIGURED' });
+    });
+  } else if (demoProxySecret) {
+    app.use('/api', (req, res, next) => {
+      // Render's platform health probe must remain reachable without proxy credentials.
+      if (req.path === '/health') {
+        next();
+        return;
+      }
+      const supplied = req.header('x-clinic-demo-proxy-secret') ?? '';
+      const expectedBuffer = Buffer.from(demoProxySecret);
+      const suppliedBuffer = Buffer.from(supplied);
+      if (expectedBuffer.length !== suppliedBuffer.length || !crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)) {
+        res.status(403).json({ ok: false, errorCode: 'ERR_DEMO_PROXY_FORBIDDEN' });
+        return;
+      }
+      next();
+    });
+  }
+
   // Same-origin CSRF guard on state-changing API endpoints
   app.use('/api', (req, res, next) => {
     if (!isTrustedOriginRequest(req)) {
