@@ -1870,7 +1870,7 @@ export function createClinicApp(
     );
     if (!evidenceValid || (nextStatus === 'paid' &&
       ['bank_deposit', 'bank_transfer'].includes(currentMovement.movementType) &&
-      !(currentMovement.evidence?.length || evidence.length))) {
+      !(currentMovement.evidence?.length || rawEvidence.length))) {
       res.status(400).json({ ok: false, errorCode: 'ERR_FINANCIAL_PAYOUT_PROOF_REQUIRED' });
       return;
     }
