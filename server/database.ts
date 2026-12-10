@@ -2417,10 +2417,16 @@ export class ClinicDatabase {
   }
 
   public createPayrollRecord(record: PayrollRecord): PayrollRecord {
-    this.db.prepare(
-      'INSERT INTO payroll_records (id, employee_id, period_start, period_end, status, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(record.id, record.employeeId, record.periodStart, record.periodEnd, record.status, JSON.stringify(record), record.preparedAt, record.preparedAt);
-    return record;
+    return this.inTransaction(() => {
+      const duplicate = this.db.prepare(
+        "SELECT id FROM payroll_records WHERE employee_id = ? AND period_start = ? AND period_end = ? AND status NOT IN ('cancelled', 'rejected') LIMIT 1"
+      ).get(record.employeeId, record.periodStart, record.periodEnd) as { id: string } | undefined;
+      if (duplicate) throw new Error('ERR_PAYROLL_PERIOD_ALREADY_EXISTS');
+      this.db.prepare(
+        'INSERT INTO payroll_records (id, employee_id, period_start, period_end, status, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(record.id, record.employeeId, record.periodStart, record.periodEnd, record.status, JSON.stringify(record), record.preparedAt, record.preparedAt);
+      return record;
+    });
   }
 
   public transitionPayrollRecord(params: {
