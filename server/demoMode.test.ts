@@ -192,8 +192,10 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     }
     const seededPayroll = demoDb.db.prepare('SELECT json FROM payroll_records').all() as Array<{ json: string }>;
     for (const row of seededPayroll) {
-      const payroll = JSON.parse(row.json) as { preparedByUserId: string };
+      const payroll = JSON.parse(row.json) as { preparedByUserId: string; periodStart: string; periodEnd: string };
       assert.ok(seededUsers.has(payroll.preparedByUserId));
+      assert.notEqual(payroll.periodStart, '2026-11-01', 'payroll period start must move with the demo calendar');
+      assert.notEqual(payroll.periodEnd, '2026-11-30', 'payroll period end must move with the demo calendar');
     }
 
     // 1. Non-admin roles (cashier, receptionist, therapist) are strictly blocked from seed/reset/toggle
