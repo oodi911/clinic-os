@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { FinancialMovement, PaymentSettlement, PayrollRecord, RefundRequest } from '../src/types/clinic.ts';
+import type { CashCustodyAccount, FinancialMovement, PaymentSettlement, PayrollRecord, RefundRequest } from '../src/types/clinic.ts';
 import { ClinicDatabase, hashPassword } from './database.ts';
+import { computeCustodyReconciliation } from '../src/utils/clinicLogic.ts';
 import { createClinicApp } from '../server.ts';
 
 const at = '2026-12-09T20:00:00.000Z';
@@ -377,6 +378,14 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   `);
   insertUser.run('usr-test-cashier', 'test.cashier', hashPassword('CashierTest!2026'), 'cashier', 'Test Cashier', 'emp-test-cashier', 'Clinic Cashier', 'TC');
   insertUser.run('usr-test-doctor', 'test.doctor', hashPassword('DoctorTest!2026'), 'doctor', 'Test Doctor', 'emp-test-doctor', 'Clinic Doctor', 'TD');
+  const testDrawer: CashCustodyAccount = {
+    id: 'cust-test-cashier', employeeId: 'emp-test-cashier', employeeName: 'Test Cashier',
+    role: 'Cashier', date: '2026-12-10', currency: 'EGP', openingBalance: 2000,
+    cashCollections: 0, cashRefunds: 0, cashDepositedToBank: 0, cashHandedOver: 0,
+    actualCountedCash: null, status: 'Open',
+  };
+  db.db.prepare('INSERT INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+    .run(testDrawer.id, JSON.stringify(testDrawer), at);
   insertUser.run('usr-test-hr', 'test.hr', hashPassword('HrTest!2026'), 'hr', 'Test HR', 'emp-test-hr', 'Human Resources', 'TH');
 
   const server = http.createServer(createClinicApp(db));
@@ -434,6 +443,7 @@ test('cashier can execute an approved expense and bank deposit payout requires s
     movementType: 'bank_deposit', amount: 1200, currency: 'EGP', method: 'Bank Deposit',
     category: 'Cash Deposit', description: 'Test daily bank deposit',
     recipientName: 'Clinic Main Bank Account', referenceNumber: 'DEP-TEST-1200',
+    custodyAccountId: 'cust-test-cashier',
   });
   assert.equal(depositResponse.status, 201);
   const deposit = (await depositResponse.json()) as { movement: { id: string; recipientName: string; referenceNumber: string } };
@@ -455,6 +465,11 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   assert.equal(paidDeposit.movement.status, 'paid');
   assert.equal(paidDeposit.movement.evidence[0]?.uploadedByUserId, 'usr-test-cashier');
   assert.equal(paidDeposit.movement.evidence[0]?.uploadedByName, 'Test Cashier');
+  const updatedDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get('cust-test-cashier') as { json: string };
+  const updatedDrawer = JSON.parse(updatedDrawerRow.json) as CashCustodyAccount;
+  assert.equal(updatedDrawer.cashDepositedToBank, 1200);
+  assert.equal(computeCustodyReconciliation(updatedDrawer).expectedCash, 800);
 
   const payrollResponse = await fetch(`${baseUrl}/api/payroll`, {
     method: 'POST',
