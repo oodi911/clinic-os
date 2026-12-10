@@ -383,9 +383,10 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${address.port}`;
-  t.after(() => new Promise<void>((resolve, reject) =>
-    server.close((error) => error ? reject(error) : resolve())
-  ));
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.closeAllConnections();
+    server.close((error) => error ? reject(error) : resolve());
+  }));
 
   const login = async (username: string, password: string) => {
     const response = await fetch(`${baseUrl}/api/auth/login`, {
@@ -394,6 +395,8 @@ test('cashier can execute an approved expense and bank deposit payout requires s
       body: JSON.stringify({ username, password }),
     });
     assert.equal(response.status, 200);
+    const payload = await response.json() as { ok: boolean };
+    assert.equal(payload.ok, true);
     return (response.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   };
   const cashierCookie = await login('test.cashier', 'CashierTest!2026');
