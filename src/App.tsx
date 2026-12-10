@@ -3876,6 +3876,7 @@ export default function App() {
                   transactions={transactions}
                   invoices={invoices}
                   auditLogs={auditLogs}
+                  custodyAccounts={custodyAccounts}
                   refreshKey={financialRefreshKey}
                   onCreateRefundRequest={handleIssueRefund}
                   onRefundProcessed={async (transaction) => {
