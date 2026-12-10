@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -41,7 +41,9 @@ import {
   translateTherapistLiveStatus,
   translateVisitType,
 } from '../i18n/translations';
-import { BodyModel3D } from './BodyModel3D';
+const BodyModel3D = lazy(() =>
+  import('./BodyModel3D').then((module) => ({ default: module.BodyModel3D }))
+);
 import { getRegionLabel } from '../data/bodyModels';
 
 const DRAFT_STORAGE_KEY = 'clinic_os_intake_draft_v1';
@@ -1273,6 +1275,7 @@ export function PatientRegisterModal({
                 </div>
               </div>
 
+              <Suspense fallback={<div className="grid min-h-[320px] place-items-center rounded-xl border border-line bg-canvas typo-helper text-ink-muted dark:border-line dark:bg-canvas">{tx('Loading 3D body map…', 'جارٍ تحميل خريطة الجسم ثلاثية الأبعاد…')}</div>}>
               <BodyModel3D
                 modelId={selectedBodyModelId}
                 patientId="draft-intake"
@@ -1289,6 +1292,7 @@ export function PatientRegisterModal({
                 controlledNote={bodyNote}
                 onChangeNote={setBodyNote}
               />
+              </Suspense>
             </div>
           )}
 
