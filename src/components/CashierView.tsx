@@ -24,6 +24,8 @@ import {
   PaymentMethod,
   PaymentMethodConfig,
   PaymentTransaction,
+  RefundChannel,
+  RefundRequest,
   Therapist,
   TreatmentPackage,
   TreatmentPlan,
@@ -114,6 +116,16 @@ interface CashierViewProps {
   onCreateInvoice: (invoice: Invoice) => Promise<void> | void;
   onOpenCustodyDrawer?: (openingBalance: number, currency?: CurrencyCode) => Promise<void>;
   onPrintReceipt?: (transaction: PaymentTransaction) => void;
+  onRequestRefund?: (payload: {
+    invoiceId: string;
+    patientId: string;
+    amount: number;
+    refundChannel: RefundChannel;
+    linkedPaymentId?: string;
+    notes: string;
+    idempotencyKey?: string;
+    proofAttachment?: RefundRequest['proofAttachment'];
+  }) => Promise<RefundRequest | null>;
   collectionRequests?: CollectionRequest[];
   onCancelCollectionRequest?: (requestId: string) => Promise<void>;
   onReturnToReception: () => void;
@@ -149,6 +161,7 @@ export function CashierView({
   onCreateInvoice,
   onOpenCustodyDrawer,
   onPrintReceipt,
+  onRequestRefund,
   collectionRequests = [],
   onCancelCollectionRequest,
   onReturnToReception,
@@ -177,6 +190,14 @@ export function CashierView({
   const [discountReason, setDiscountReason] = useState('');
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [applyingDiscount, setApplyingDiscount] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundChannel, setRefundChannel] = useState<RefundChannel>('Cash');
+  const [refundNotes, setRefundNotes] = useState('');
+  const [refundProof, setRefundProof] = useState<RefundRequest['proofAttachment']>();
+  const [refundError, setRefundError] = useState<string | null>(null);
+  const [refundSuccess, setRefundSuccess] = useState<string | null>(null);
+  const [refundSubmitting, setRefundSubmitting] = useState(false);
 
   const submittingRef = useRef(false);
   const attemptIdemKeyRef = useRef<string>('');
@@ -760,6 +781,69 @@ export function CashierView({
     }
   };
 
+  const addRefundProof = async (file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+      setRefundError(tx('Use JPG, PNG or WebP files up to 3 MB.', 'استخدم JPG أو PNG أو WebP بحجم لا يتجاوز 3 ميجابايت.'));
+      return;
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    setRefundProof({
+      id: createEntityId('refund-proof'),
+      fileName: file.name,
+      mimeType: file.type,
+      dataUrl,
+      fileSize: `${(file.size / 1024).toFixed(0)} KB`,
+    });
+  };
+
+  const submitRefundRequest = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!linkedInvoice || !onRequestRefund || refundSubmitting) return;
+    const amount = Number(refundAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > linkedInvoice.paidAmount) {
+      setRefundError(tx('Enter a valid amount within the paid balance.', 'أدخل مبلغاً صحيحاً لا يتجاوز المبلغ المدفوع.'));
+      return;
+    }
+    if (!refundNotes.trim()) {
+      setRefundError(tx('A refund reason is required.', 'سبب الاسترداد مطلوب.'));
+      return;
+    }
+    if (refundChannel === 'InstaPay' && !refundProof?.dataUrl) {
+      setRefundError(tx('Attach InstaPay transfer proof.', 'أرفق إثبات تحويل InstaPay.'));
+      return;
+    }
+    setRefundSubmitting(true);
+    setRefundError(null);
+    try {
+      const request = await onRequestRefund({
+        invoiceId: linkedInvoice.id,
+        patientId: linkedInvoice.patientId,
+        amount,
+        refundChannel,
+        linkedPaymentId: transactions.find(item => item.invoiceId === linkedInvoice.id && item.type === 'Payment')?.id,
+        notes: refundNotes.trim(),
+        idempotencyKey: createEntityId(`refund-request-${linkedInvoice.id}`),
+        proofAttachment: refundChannel === 'InstaPay' ? refundProof : undefined,
+      });
+      if (!request) throw new Error(tx('Refund request was not saved.', 'لم يتم حفظ طلب الاسترداد.'));
+      setRefundOpen(false);
+      setRefundAmount('');
+      setRefundNotes('');
+      setRefundProof(undefined);
+      setRefundSuccess(tx('Refund request sent to the doctor for approval.', 'تم إرسال طلب الاسترداد للطبيب للاعتماد.'));
+    } catch (error) {
+      setRefundError(error instanceof Error ? error.message : tx('Could not submit refund request.', 'تعذر إرسال طلب الاسترداد.'));
+    } finally {
+      setRefundSubmitting(false);
+    }
+  };
+
   const selectedPatient = selectedSession
     ? patientsById[selectedSession.patientId]
     : linkedInvoice
@@ -785,7 +869,9 @@ export function CashierView({
     : 0;
 
   return (
+    <>
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      {refundSuccess && <div role="status" className="xl:col-span-12 rounded-xl border border-success-line bg-success-bg px-4 py-3 text-sm text-success-text">{refundSuccess}</div>}
       {/* Left: Cashier Settlement Queue (Invoices, Completed Sessions, Collection Requests) */}
       <aside
         data-testid="cashier-queue-panel"
@@ -1134,6 +1220,22 @@ export function CashierView({
                       : tx('Invoice Settlement', 'تسوية فاتورة')}
                   </span>
                 </span>
+                {linkedInvoice && linkedInvoice.paidAmount > 0 && onRequestRefund && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefundAmount(String(linkedInvoice.paidAmount));
+                      setRefundChannel('Cash');
+                      setRefundNotes('');
+                      setRefundProof(undefined);
+                      setRefundError(null);
+                      setRefundOpen(true);
+                    }}
+                    className="typo-btn rounded-lg border border-warning-line bg-warning-bg px-3 py-2 text-xs font-semibold text-warning hover:bg-warning-bg/80"
+                  >
+                    {tx('Request refund', 'طلب استرداد')}
+                  </button>
+                )}
               </div>
 
               {selectedSession ? (
@@ -1973,5 +2075,40 @@ export function CashierView({
         )}
       </div>
     </div>
+    {refundOpen && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay-base/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cashier-refund-title">
+        <form onSubmit={(event) => void submitRefundRequest(event)} className="w-full max-w-lg space-y-4 rounded-2xl border border-line bg-white p-5 shadow-menu dark:bg-surface-elevated">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 id="cashier-refund-title" className="typo-section-title text-ink">{tx('Refund request','طلب استرداد')}</h2>
+              <p className="mt-1 typo-helper text-ink-muted">{linkedInvoice?.invoiceNumber} · {selectedPatient?.name}</p>
+            </div>
+            <button type="button" onClick={() => setRefundOpen(false)} className="rounded-lg border border-line px-3 py-1.5 text-sm">{tx('Close','إغلاق')}</button>
+          </div>
+          {refundError && <div role="alert" className="rounded-lg border border-danger-line bg-danger-bg px-3 py-2 text-sm text-danger">{refundError}</div>}
+          <label className="block typo-label text-ink">{tx('Amount','المبلغ')}
+            <input type="number" min="0.01" max={linkedInvoice?.paidAmount ?? 0} step="0.01" value={refundAmount} onChange={event=>setRefundAmount(event.target.value)} className="mt-1 w-full rounded-lg border border-line bg-canvas p-2 text-sm"/>
+          </label>
+          <label className="block typo-label text-ink">{tx('Refund method','طريقة الاسترداد')}
+            <select value={refundChannel} onChange={event=>setRefundChannel(event.target.value as RefundChannel)} className="mt-1 w-full rounded-lg border border-line bg-canvas p-2 text-sm">
+              <option value="Cash">Cash</option><option value="InstaPay">InstaPay</option>
+            </select>
+          </label>
+          {refundChannel === 'InstaPay' && <label className="block typo-label text-ink">{tx('Transfer proof','إثبات التحويل')}
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>void addRefundProof(event.target.files?.[0])} className="mt-1 block w-full text-sm"/>
+            <span className="mt-1 block typo-helper text-ink-muted">{refundProof?.fileName ?? tx('No proof attached','لم يتم إرفاق إثبات')}</span>
+          </label>}
+          <label className="block typo-label text-ink">{tx('Reason','سبب الاسترداد')}
+            <textarea required rows={3} value={refundNotes} onChange={event=>setRefundNotes(event.target.value)} className="mt-1 w-full rounded-lg border border-line bg-canvas p-2 text-sm"/>
+          </label>
+          <p className="typo-helper text-ink-muted">{tx('This request is not a payout. The doctor must approve it before the refund is issued.','هذا الطلب لا يصرف المبلغ مباشرة؛ يجب اعتماد الطبيب قبل تنفيذ الاسترداد.')}</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={()=>setRefundOpen(false)} className="rounded-lg border border-line px-4 py-2 text-sm">{tx('Cancel','إلغاء')}</button>
+            <button type="submit" disabled={refundSubmitting} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{refundSubmitting ? tx('Sending…','جارٍ الإرسال…') : tx('Send for approval','إرسال للاعتماد')}</button>
+          </div>
+        </form>
+      </div>
+    )}
+    </>
   );
 }

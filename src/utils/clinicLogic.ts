@@ -81,6 +81,7 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'appointments' ||
       screen === 'patients' ||
       screen === 'users' ||
+      screen === 'financials' ||
       screen === 'audit' ||
       screen === 'settings'
     );
@@ -101,6 +102,7 @@ export function canAccessScreen(role: UserRole, screen: ScreenId): boolean {
       screen === 'patients' ||
       screen === 'doctor-workspace' ||
       screen === 'sessions' ||
+      (role === 'doctor' && screen === 'financials') ||
       screen === 'settings'
     );
   }
@@ -476,6 +478,8 @@ export function computeCustodyReconciliation(account: {
   cashCollections: number;
   cashRefunds?: number;
   cashReceivedFromHandover?: number;
+  cashDepositedToBank?: number;
+  cashOtherOutflows?: number;
   cashHandedOver: number;
   actualCountedCash: number | null;
 }): {
@@ -488,6 +492,8 @@ export function computeCustodyReconciliation(account: {
     toCents(account.cashCollections) +
     toCents(account.cashReceivedFromHandover ?? 0) -
     toCents(account.cashRefunds ?? 0) -
+    toCents(account.cashDepositedToBank ?? 0) -
+    toCents(account.cashOtherOutflows ?? 0) -
     toCents(account.cashHandedOver);
   const expectedCash = fromCents(expectedCents);
 
@@ -519,6 +525,8 @@ export function computeTotalCustodyBalance(accounts: CashCustodyAccount[]): numb
       toCents(acc.cashCollections) +
       toCents(acc.cashReceivedFromHandover ?? 0) -
       toCents(acc.cashRefunds ?? 0) -
+      toCents(acc.cashDepositedToBank ?? 0) -
+      toCents(acc.cashOtherOutflows ?? 0) -
       toCents(acc.cashHandedOver),
     0
   );

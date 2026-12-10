@@ -156,8 +156,13 @@ export function deriveConnectivityStatus(
   operations: PendingSyncOperation[]
 ): ConnectivityStatus {
   const activeOps = operations.filter((op) => op.status !== 'synced');
+  // Blocked operations are quarantined and will never be retried automatically.
+  // Surface them as an actionable sync error rather than a perpetual pending state.
   const hasErrorOrConflict = activeOps.some(
-    (op) => op.status === 'error' || op.status === 'conflict'
+    (op) =>
+      op.status === 'error' ||
+      op.status === 'conflict' ||
+      op.status === 'blocked'
   );
   if (hasErrorOrConflict) {
     return 'sync-error';

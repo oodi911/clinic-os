@@ -128,6 +128,16 @@ test('deriveConnectivityStatus prioritizes sync errors/conflicts, then offline, 
     deriveConnectivityStatus(false, [{ ...pendingOp, status: 'error' }]),
     'sync-error'
   );
+  assert.equal(
+    deriveConnectivityStatus(true, [{ ...pendingOp, status: 'blocked' }]),
+    'sync-error',
+    'quarantined operations must not appear as pending synchronization'
+  );
+  assert.equal(
+    deriveConnectivityStatus(false, [{ ...pendingOp, status: 'blocked' }]),
+    'sync-error',
+    'blocked operations remain actionable even while offline'
+  );
 });
 
 test('Web Crypto AES-GCM encrypt/decrypt round-trips sensitive PHI payload cleanly', async () => {

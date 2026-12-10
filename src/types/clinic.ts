@@ -431,6 +431,13 @@ export interface Invoice {
 export interface PaymentTransaction {
   id: string;
   receiptNumber: string;
+  /** ISO timestamp when this transaction was committed by the server. */
+  processedAt?: string;
+  /** Receipt number of the original collection linked to a refund. */
+  originalReceiptNumber?: string;
+  /** Timestamp when the cash collection was handed over/deposited. */
+  depositedAt?: string;
+  depositHandoverId?: string;
   invoiceId: string;
   patientId: string;
   amount: number;
@@ -454,6 +461,10 @@ export interface PaymentTransaction {
   proofFileName?: string;
   authorizedByEmployeeId?: string;
   authorizedByName?: string;
+  refundRequestId?: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
 }
 
 export type CollectionRequestStatus = 'pending' | 'fulfilled' | 'cancelled';
@@ -494,6 +505,8 @@ export interface CashCustodyAccount {
   cashCollections: number;
   cashRefunds?: number;
   cashReceivedFromHandover?: number;
+  cashDepositedToBank?: number;
+  cashOtherOutflows?: number;
   cashHandedOver: number;
   actualCountedCash: number | null;
   status: 'Open' | 'Closed';
@@ -513,6 +526,129 @@ export interface CashHandover {
   variance: number;
   timestamp: string;
   date: string;
+  notes: string;
+}
+
+export type FinancialApprovalStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'paid' | 'cancelled';
+
+export type FinancialPaymentMethod = 'Cash' | 'InstaPay' | 'Card' | 'Bank Transfer' | 'Bank Deposit';
+
+export interface FinancialEvidence {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  dataUrl?: string;
+  uploadedAt: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+}
+
+export interface PaymentSettlement {
+  id: string;
+  currency: CurrencyCode;
+  method: 'InstaPay' | 'Card';
+  sourceTransactionIds: string[];
+  sourceAllocationRefs?: Array<{ transactionId: string; method: 'InstaPay' | 'Card'; amount: number }>;
+  grossAmount: number;
+  fees: number;
+  netAmount: number;
+  receivedAmount?: number;
+  status: 'pending' | 'requested' | 'partially_settled' | 'settled' | 'discrepancy';
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedAt: string;
+  recordedAt?: string;
+  referenceNumber?: string;
+  batchNumber?: string;
+  settlementDate?: string;
+  receivedByEmployeeId?: string;
+  receivedByName?: string;
+  receivedAt?: string;
+  bankReference?: string;
+  evidence: FinancialEvidence[];
+  notes: string;
+}
+
+export interface RefundRequest {
+  id: string;
+  invoiceId: string;
+  patientId: string;
+  amount: number;
+  currency: CurrencyCode;
+  refundChannel: RefundChannel;
+  linkedPaymentId?: string;
+  notes: string;
+  idempotencyKey: string;
+  proofAttachment?: {
+    id: string;
+    fileName: string;
+    mimeType: string;
+    dataUrl: string;
+    fileSize: string;
+  };
+  status: 'pending' | 'rejected' | 'processed';
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedByEmployeeId: string;
+  requestedByRole: UserRole;
+  requestedAt: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  processedTransactionId?: string;
+}
+
+export interface FinancialMovement {
+  id: string;
+  movementType: 'expense' | 'withdrawal' | 'bank_deposit' | 'bank_transfer' | 'pos_settlement' | 'instapay_settlement';
+  amount: number;
+  currency: CurrencyCode;
+  method: FinancialPaymentMethod;
+  category: string;
+  description: string;
+  status: FinancialApprovalStatus;
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedAt: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  paidAt?: string;
+  paidByUserId?: string;
+  paidByName?: string;
+  recipientName?: string;
+  referenceNumber?: string;
+  custodyAccountId?: string;
+  evidence: FinancialEvidence[];
+  notes: string;
+}
+
+export interface PayrollRecord {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  periodStart: string;
+  periodEnd: string;
+  baseSalary: number;
+  allowances: number;
+  deductions: number;
+  netPay: number;
+  currency: CurrencyCode;
+  status: FinancialApprovalStatus;
+  preparedByUserId: string;
+  preparedByName: string;
+  preparedAt: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  paidByUserId?: string;
+  paidByName?: string;
+  paidAt?: string;
+  paymentMethod?: FinancialPaymentMethod;
+  paymentReference?: string;
+  evidence: FinancialEvidence[];
   notes: string;
 }
 
@@ -546,6 +682,10 @@ export type AuditEntityType =
   | 'printer'
   | 'cash_custody'
   | 'cash_handover'
+  | 'financial_movement'
+  | 'payroll'
+  | 'payment_settlement'
+  | 'refund_request'
   | 'collection_request'
   | 'sync'
   | 'auth'

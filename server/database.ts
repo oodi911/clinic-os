@@ -13,6 +13,10 @@ import type {
   CollectionRequest,
   CurrencyCode,
   Invoice,
+  FinancialMovement,
+  PaymentSettlement,
+  RefundRequest,
+  PayrollRecord,
   MedicalAttachmentRecord,
   Patient,
   PaymentAllocation,
@@ -348,6 +352,54 @@ export class ClinicDatabase {
         json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS financial_movements (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        movement_type TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_financial_movements_status_created
+        ON financial_movements (status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS payroll_records (
+        id TEXT PRIMARY KEY,
+        employee_id TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        status TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS payment_settlements (
+        id TEXT PRIMARY KEY,
+        method TEXT NOT NULL,
+        status TEXT NOT NULL,
+        settlement_date TEXT NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS refund_requests (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        idempotency_key TEXT UNIQUE NOT NULL,
+        json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_payment_settlements_method_status
+        ON payment_settlements (method, status, settlement_date DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_payroll_employee_period
+        ON payroll_records (employee_id, period_start, period_end);
 
       CREATE TABLE IF NOT EXISTS medical_attachments (
         id TEXT PRIMARY KEY,
@@ -2069,7 +2121,8 @@ export class ClinicDatabase {
       role === 'admin' ||
       role === 'cashier' ||
       role === 'receptionist' ||
-      role === 'accountant';
+      role === 'accountant' ||
+      role === 'doctor';
     const includeClinicalEmr =
       role === 'owner' ||
       role === 'admin' ||
@@ -2229,6 +2282,235 @@ export class ClinicDatabase {
     };
   }
 
+  public listFinancialMovements(): FinancialMovement[] {
+    return this.readAllJson<FinancialMovement>('financial_movements', 'created_at DESC');
+  }
+
+  public createFinancialMovement(movement: FinancialMovement): FinancialMovement {
+    this.db.prepare(
+      'INSERT INTO financial_movements (id, status, movement_type, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(movement.id, movement.status, movement.movementType, JSON.stringify(movement), movement.requestedAt, movement.requestedAt);
+    return movement;
+  }
+
+  public transitionFinancialMovement(params: {
+    id: string;
+    nextStatus: FinancialMovement['status'];
+    actorUserId: string;
+    actorName: string;
+    at: string;
+    rejectionReason?: string;
+    paidAt?: string;
+    paidByName?: string;
+    evidence?: FinancialMovement['evidence'];
+  }): FinancialMovement | null {
+    return this.inTransaction(() => {
+      const row = this.db.prepare('SELECT json FROM financial_movements WHERE id = ?').get(params.id) as { json: string } | undefined;
+      if (!row) return null;
+      const current = JSON.parse(row.json) as FinancialMovement;
+      const allowed: Record<FinancialMovement['status'], FinancialMovement['status'][]> = {
+        draft: ['pending', 'cancelled'],
+        pending: ['approved', 'rejected', 'cancelled'],
+        approved: ['paid', 'cancelled'],
+        rejected: [],
+        paid: [],
+        cancelled: [],
+      };
+      if (!allowed[current.status].includes(params.nextStatus)) throw new Error('ERR_INVALID_FINANCIAL_TRANSITION');
+      const cashOutflowField =
+        current.movementType === 'bank_deposit'
+          ? 'cashDepositedToBank'
+          : ['expense', 'withdrawal'].includes(current.movementType) && current.method === 'Cash'
+            ? 'cashOtherOutflows'
+            : null;
+      if (params.nextStatus === 'paid' && cashOutflowField) {
+        if (!current.custodyAccountId) throw new Error('ERR_CUSTODY_ACCOUNT_REQUIRED');
+        const custodyRow = this.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+          .get(current.custodyAccountId) as { json: string } | undefined;
+        if (!custodyRow) throw new Error('ERR_CUSTODY_ACCOUNT_NOT_FOUND');
+        const account = JSON.parse(custodyRow.json) as CashCustodyAccount;
+        if (account.status !== 'Open') throw new Error('ERR_CUSTODY_ACCOUNT_CLOSED');
+        if ((account.currency ?? 'EGP') !== current.currency) throw new Error('ERR_CUSTODY_CURRENCY_MISMATCH');
+        const availableCents =
+          toCents(account.openingBalance) +
+          toCents(account.cashCollections) +
+          toCents(account.cashReceivedFromHandover ?? 0) -
+          toCents(account.cashRefunds ?? 0) -
+          toCents(account.cashDepositedToBank ?? 0) -
+          toCents(account.cashOtherOutflows ?? 0) -
+          toCents(account.cashHandedOver);
+        const outflowCents = toCents(current.amount);
+        if (outflowCents <= 0 || outflowCents > availableCents) {
+          throw new Error(cashOutflowField === 'cashDepositedToBank'
+            ? 'ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY'
+            : 'ERR_CASH_OUTFLOW_EXCEEDS_CUSTODY');
+        }
+        const updatedAccount: CashCustodyAccount = {
+          ...account,
+          [cashOutflowField]: fromCents(toCents(account[cashOutflowField] ?? 0) + outflowCents),
+        };
+        this.db.prepare('UPDATE cash_custody_accounts SET json = ?, updated_at = ? WHERE id = ?')
+          .run(JSON.stringify(updatedAccount), params.at, account.id);
+      }
+      const updated: FinancialMovement = {
+        ...current,
+        status: params.nextStatus,
+        ...(params.nextStatus === 'approved' || params.nextStatus === 'rejected'
+          ? { reviewedByUserId: params.actorUserId, reviewedByName: params.actorName, reviewedAt: params.at }
+          : {}),
+        ...(params.nextStatus === 'rejected' ? { rejectionReason: params.rejectionReason ?? '' } : {}),
+        ...(params.nextStatus === 'paid'
+          ? {
+              paidAt: params.paidAt ?? params.at,
+              paidByUserId: params.actorUserId,
+              paidByName: params.paidByName ?? params.actorName,
+              ...(params.evidence?.length ? { evidence: [...(current.evidence ?? []), ...params.evidence] } : {}),
+            }
+          : {}),
+      };
+      this.db.prepare('UPDATE financial_movements SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, params.id);
+      return updated;
+    });
+  }
+
+  public listPaymentTransactions(): PaymentTransaction[] {
+    return this.readAllJson<PaymentTransaction>('payments', 'created_at DESC');
+  }
+
+  public listPaymentSettlements(): PaymentSettlement[] {
+    return this.readAllJson<PaymentSettlement>('payment_settlements', 'created_at DESC');
+  }
+
+  public createPaymentSettlement(settlement: PaymentSettlement): PaymentSettlement {
+    return this.inTransaction(() => {
+      // Serialize the check-and-insert so two concurrent requests cannot reconcile
+      // the same collection (or split allocation) into separate settlements.
+      const existingRows = this.db.prepare(
+        'SELECT json FROM payment_settlements'
+      ).all() as Array<{ json: string }>;
+      const usedTransactions = new Set<string>();
+      const usedAllocations = new Set<string>();
+      const transactionsWithSplitAllocations = new Set<string>();
+      for (const row of existingRows) {
+        const existing = JSON.parse(row.json) as PaymentSettlement;
+        for (const id of existing.sourceTransactionIds ?? []) usedTransactions.add(id);
+        for (const ref of existing.sourceAllocationRefs ?? []) {
+          usedAllocations.add(`${ref.transactionId}:${ref.method}`);
+          transactionsWithSplitAllocations.add(ref.transactionId);
+        }
+      }
+
+      const sourceIds = settlement.sourceTransactionIds ?? [];
+      const allocationRefs = settlement.sourceAllocationRefs ?? [];
+      const allocationKeys = allocationRefs.map(ref => `${ref.transactionId}:${ref.method}`);
+      if (
+        new Set(sourceIds).size !== sourceIds.length ||
+        new Set(allocationKeys).size !== allocationKeys.length ||
+        sourceIds.some(id => usedTransactions.has(id) || transactionsWithSplitAllocations.has(id)) ||
+        allocationKeys.some(key => usedAllocations.has(key)) ||
+        allocationRefs.some(ref => usedTransactions.has(ref.transactionId)) ||
+        sourceIds.some(id => allocationRefs.some(ref => ref.transactionId === id))
+      ) {
+        throw new Error('ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED');
+      }
+
+      this.db.prepare(
+        'INSERT INTO payment_settlements (id, method, status, settlement_date, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(settlement.id, settlement.method, settlement.status, settlement.settlementDate ?? settlement.requestedAt.slice(0, 10), JSON.stringify(settlement), settlement.requestedAt, settlement.requestedAt);
+      return settlement;
+    });
+  }
+
+  public confirmPaymentSettlement(params: {
+    id: string;
+    actorUserId: string;
+    actorName: string;
+    at: string;
+    receivedAmount: number;
+    bankReference?: string;
+    evidence?: PaymentSettlement['evidence'];
+    notes?: string;
+    discrepancy: boolean;
+  }): PaymentSettlement | null {
+    return this.inTransaction(() => {
+      const row = this.db.prepare('SELECT json FROM payment_settlements WHERE id = ?').get(params.id) as { json: string } | undefined;
+      if (!row) return null;
+      const current = JSON.parse(row.json) as PaymentSettlement;
+      if (!['pending', 'requested', 'partially_settled'].includes(current.status)) throw new Error('ERR_SETTLEMENT_ALREADY_FINAL');
+      const status: PaymentSettlement['status'] = params.discrepancy || Math.abs(params.receivedAmount - current.netAmount) > 0.009 ? 'discrepancy' : 'settled';
+      const updated: PaymentSettlement = {
+        ...current,
+        receivedAmount: params.receivedAmount,
+        receivedByEmployeeId: params.actorUserId,
+        receivedByName: params.actorName,
+        receivedAt: params.at,
+        bankReference: params.bankReference ?? current.bankReference,
+        evidence: params.evidence?.length ? [...current.evidence, ...params.evidence] : current.evidence,
+        notes: params.notes ?? current.notes,
+        status,
+      };
+      this.db.prepare('UPDATE payment_settlements SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, params.id);
+      return updated;
+    });
+  }
+
+  public listPayrollRecords(): PayrollRecord[] {
+    return this.readAllJson<PayrollRecord>('payroll_records', 'created_at DESC');
+  }
+
+  public createPayrollRecord(record: PayrollRecord): PayrollRecord {
+    return this.inTransaction(() => {
+      const duplicate = this.db.prepare(
+        "SELECT id FROM payroll_records WHERE employee_id = ? AND period_start = ? AND period_end = ? AND status NOT IN ('cancelled', 'rejected') LIMIT 1"
+      ).get(record.employeeId, record.periodStart, record.periodEnd) as { id: string } | undefined;
+      if (duplicate) throw new Error('ERR_PAYROLL_PERIOD_ALREADY_EXISTS');
+      this.db.prepare(
+        'INSERT INTO payroll_records (id, employee_id, period_start, period_end, status, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(record.id, record.employeeId, record.periodStart, record.periodEnd, record.status, JSON.stringify(record), record.preparedAt, record.preparedAt);
+      return record;
+    });
+  }
+
+  public transitionPayrollRecord(params: {
+    id: string;
+    nextStatus: PayrollRecord['status'];
+    actorUserId: string;
+    actorName: string;
+    at: string;
+    paymentMethod?: PayrollRecord['paymentMethod'];
+    paymentReference?: string;
+  }): PayrollRecord | null {
+    return this.inTransaction(() => {
+      const row = this.db.prepare('SELECT json FROM payroll_records WHERE id = ?').get(params.id) as { json: string } | undefined;
+      if (!row) return null;
+      const current = JSON.parse(row.json) as PayrollRecord;
+      const allowed: Record<PayrollRecord['status'], PayrollRecord['status'][]> = {
+        draft: ['pending', 'cancelled'],
+        pending: ['approved', 'rejected', 'cancelled'],
+        approved: ['paid', 'cancelled'],
+        rejected: [],
+        paid: [],
+        cancelled: [],
+      };
+      if (!allowed[current.status].includes(params.nextStatus)) throw new Error('ERR_INVALID_PAYROLL_TRANSITION');
+      const updated: PayrollRecord = {
+        ...current,
+        status: params.nextStatus,
+        ...(params.nextStatus === 'approved' || params.nextStatus === 'rejected'
+          ? { approvedByUserId: params.actorUserId, approvedByName: params.actorName, approvedAt: params.at }
+          : {}),
+        ...(params.nextStatus === 'paid'
+          ? { paidByUserId: params.actorUserId, paidByName: params.actorName, paidAt: params.at, paymentMethod: params.paymentMethod, paymentReference: params.paymentReference }
+          : {}),
+      };
+      this.db.prepare('UPDATE payroll_records SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, params.id);
+      return updated;
+    });
+  }
+
   public appendAuditLog(entry: AuditLogEntry): void {
     this.db
       .prepare('INSERT OR IGNORE INTO audit_logs (id, timestamp, json) VALUES (?, ?, ?)')
@@ -2293,6 +2575,9 @@ export class ClinicDatabase {
         throw new Error('ERR_INVOICE_NOT_FOUND');
       }
       const invoice = JSON.parse(invRow.json) as Invoice;
+      if (params.patientId && params.patientId !== invoice.patientId) {
+        throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      }
       if (invoice.status === 'Refunded') {
         throw new Error('ERR_INVOICE_REFUNDED');
       }
@@ -2310,14 +2595,18 @@ export class ClinicDatabase {
       const matchedMethod = configuredMethods.find(
         (m) => m.code.toLowerCase() === String(params.method).toLowerCase()
       );
-      if (matchedMethod && !matchedMethod.isActive) {
+      if (!matchedMethod) {
+        throw new Error('ERR_INVALID_PAYMENT_METHOD');
+      }
+      if (!matchedMethod.isActive) {
         throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
       }
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
-      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
+      if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
+      const collectorEmployeeId = params.actor.employeeId;
       let updatedCustody: CashCustodyAccount | null = null;
-      const isCashMethod = matchedMethod ? matchedMethod.isCash : params.method === 'Cash';
+      const isCashMethod = matchedMethod.isCash;
       if (isCashMethod) {
         const custRows = this.db
           .prepare('SELECT json FROM cash_custody_accounts')
@@ -2347,6 +2636,7 @@ export class ClinicDatabase {
       const newTx: PaymentTransaction = {
         id: txId,
         receiptNumber,
+        processedAt: new Date().toISOString(),
         invoiceId: invoice.id,
         patientId: params.patientId || invoice.patientId,
         amount: fromCents(amountCents),
@@ -2428,6 +2718,122 @@ export class ClinicDatabase {
     });
   }
 
+  public listRefundRequests(): RefundRequest[] {
+    return this.readAllJson<RefundRequest>('refund_requests', 'created_at DESC');
+  }
+
+  public getRefundRequest(id: string): RefundRequest | null {
+    const row = this.db.prepare('SELECT json FROM refund_requests WHERE id = ?').get(id) as { json: string } | undefined;
+    return row ? JSON.parse(row.json) as RefundRequest : null;
+  }
+
+  public createRefundRequestAtomic(request: RefundRequest): RefundRequest {
+    return this.inTransaction(() => {
+      const existing = this.db.prepare('SELECT json FROM refund_requests WHERE idempotency_key = ?')
+        .get(request.idempotencyKey) as { json: string } | undefined;
+      if (existing) {
+        const prior = JSON.parse(existing.json) as RefundRequest;
+        if (prior.requestedByUserId !== request.requestedByUserId) throw new Error('ERR_IDEMPOTENCY_KEY_CONFLICT');
+        return prior;
+      }
+      const invoiceRow = this.db.prepare('SELECT json FROM invoices WHERE id = ?')
+        .get(request.invoiceId) as { json: string } | undefined;
+      if (!invoiceRow) throw new Error('ERR_INVOICE_NOT_FOUND');
+      const invoice = JSON.parse(invoiceRow.json) as Invoice;
+      if (invoice.patientId !== request.patientId) throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      if (request.amount <= 0) throw new Error('ERR_INVALID_REFUND_AMOUNT');
+      if (!request.notes.trim()) throw new Error('ERR_REFUND_REASON_REQUIRED');
+      if (request.refundChannel === 'InstaPay' && !request.proofAttachment?.dataUrl) {
+        throw new Error('ERR_INSTAPAY_PROOF_REQUIRED');
+      }
+      const pendingRows = this.db.prepare("SELECT json FROM refund_requests WHERE status = 'pending'")
+        .all() as Array<{ json: string }>;
+      const pendingCents = pendingRows.reduce((sum, row) => {
+        const item = JSON.parse(row.json) as RefundRequest;
+        return sum + (item.invoiceId === request.invoiceId ? toCents(item.amount) : 0);
+      }, 0);
+      if (pendingCents + toCents(request.amount) > toCents(invoice.paidAmount)) {
+        throw new Error('ERR_OVER_REFUND_REJECTED');
+      }
+      if (request.linkedPaymentId) {
+        const linked = this.db.prepare('SELECT json FROM payments WHERE id = ? AND invoice_id = ?')
+          .get(request.linkedPaymentId, request.invoiceId) as { json: string } | undefined;
+        if (!linked || (JSON.parse(linked.json) as PaymentTransaction).type !== 'Payment') {
+          throw new Error('ERR_LINKED_PAYMENT_NOT_FOUND');
+        }
+        const linkedPayment = JSON.parse(linked.json) as PaymentTransaction;
+        const allInvoicePayments = this.db.prepare('SELECT json FROM payments WHERE invoice_id = ?')
+          .all(request.invoiceId) as Array<{ json: string }>;
+        const refundedCents = allInvoicePayments
+          .map(row => JSON.parse(row.json) as PaymentTransaction)
+          .filter(item => item.type === 'Refund' && item.linkedPaymentId === linkedPayment.id)
+          .reduce((sum, item) => sum + toCents(item.amount), 0);
+        const pendingLinkedCents = pendingRows
+          .map(row => JSON.parse(row.json) as RefundRequest)
+          .filter(item => item.linkedPaymentId === linkedPayment.id)
+          .reduce((sum, item) => sum + toCents(item.amount), 0);
+        if (toCents(request.amount) + refundedCents + pendingLinkedCents > toCents(linkedPayment.amount)) {
+          throw new Error('ERR_OVER_REFUND_REJECTED');
+        }
+      }
+      this.db.prepare(
+        'INSERT INTO refund_requests (id, status, idempotency_key, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).run(request.id, request.status, request.idempotencyKey, JSON.stringify(request), request.requestedAt, request.requestedAt);
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: request.requestedAt,
+        actor: request.requestedByName,
+        actorRole: request.requestedByRole,
+        deviceId: 'server-api',
+        entityType: 'refund_request',
+        entityId: request.id,
+        action: 'create',
+        summary: `Refund request submitted for invoice ${invoice.invoiceNumber}: ${request.amount} ${request.currency} via ${request.refundChannel}`,
+        result: 'Success',
+      });
+      return request;
+    });
+  }
+
+  public rejectRefundRequestAtomic(params: {
+    id: string;
+    actor: AuthUser;
+    reason: string;
+    at: string;
+  }): RefundRequest | null {
+    return this.inTransaction(() => {
+      const current = this.getRefundRequest(params.id);
+      if (!current) return null;
+      if (current.status !== 'pending') throw new Error('ERR_REFUND_REQUEST_NOT_PENDING');
+      if (!['owner', 'doctor'].includes(params.actor.role)) throw new Error('ERR_REFUND_APPROVAL_REQUIRES_DOCTOR');
+      if (current.requestedByUserId === params.actor.id) throw new Error('ERR_REFUND_SELF_APPROVAL_FORBIDDEN');
+      if (!params.reason.trim()) throw new Error('ERR_REFUND_REJECTION_REASON_REQUIRED');
+      const updated: RefundRequest = {
+        ...current,
+        status: 'rejected',
+        reviewedByUserId: params.actor.id,
+        reviewedByName: params.actor.displayName,
+        reviewedAt: params.at,
+        rejectionReason: sanitizeLogString(params.reason),
+      };
+      this.db.prepare('UPDATE refund_requests SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+        .run(updated.status, JSON.stringify(updated), params.at, updated.id);
+      this.appendAuditLog({
+        id: `aud-${crypto.randomUUID()}`,
+        timestamp: params.at,
+        actor: params.actor.displayName,
+        actorRole: params.actor.role,
+        deviceId: 'server-api',
+        entityType: 'refund_request',
+        entityId: updated.id,
+        action: 'status_change',
+        summary: `Refund request rejected: ${updated.rejectionReason}`,
+        result: 'Success',
+      });
+      return updated;
+    });
+  }
+
   // Atomic Refund Settlement (Option A: Cash Refund, Option B: InstaPay Refund)
   public issueRefundAtomic(params: {
     actor: AuthUser;
@@ -2439,6 +2845,8 @@ export class ClinicDatabase {
     notes: string;
     idempotencyKey: string;
     linkedPaymentId?: string;
+    refundRequestId?: string;
+    approvedBy?: AuthUser;
     proofAttachment?: {
       id: string;
       fileName: string;
@@ -2469,6 +2877,26 @@ export class ClinicDatabase {
         return { duplicate: true, ...parsed };
       }
 
+      let refundRequest: RefundRequest | null = null;
+      if (params.refundRequestId) {
+        refundRequest = this.getRefundRequest(params.refundRequestId);
+        if (!refundRequest || refundRequest.status !== 'pending') throw new Error('ERR_REFUND_REQUEST_NOT_PENDING');
+        if (refundRequest.requestedByUserId !== params.actor.id) throw new Error('ERR_REFUND_REQUEST_ACTOR_MISMATCH');
+        if (!params.approvedBy || !['owner', 'doctor'].includes(params.approvedBy.role)) {
+          throw new Error('ERR_REFUND_APPROVAL_REQUIRES_DOCTOR');
+        }
+        if (params.approvedBy.id === refundRequest.requestedByUserId) {
+          throw new Error('ERR_REFUND_SELF_APPROVAL_FORBIDDEN');
+        }
+        if (
+          refundRequest.invoiceId !== params.invoiceId ||
+          refundRequest.patientId !== params.patientId ||
+          toCents(refundRequest.amount) !== toCents(params.amount) ||
+          refundRequest.refundChannel !== params.refundChannel
+        ) {
+          throw new Error('ERR_REFUND_REQUEST_PAYLOAD_MISMATCH');
+        }
+      }
       if (params.refundChannel !== 'Cash' && params.refundChannel !== 'InstaPay') {
         throw new Error('ERR_INVALID_REFUND_CHANNEL');
       }
@@ -2480,6 +2908,9 @@ export class ClinicDatabase {
         throw new Error('ERR_INVOICE_NOT_FOUND');
       }
       const invoice = JSON.parse(invRow.json) as Invoice;
+      if (params.patientId && params.patientId !== invoice.patientId) {
+        throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      }
       const refundCents = toCents(params.amount);
       const paidCents = toCents(invoice.paidAmount);
 
@@ -2502,13 +2933,28 @@ export class ClinicDatabase {
         .map((r) => JSON.parse(r.json) as PaymentTransaction)
         .filter((t) => t.type === 'Payment');
 
-      const linkedPayment =
-        (params.linkedPaymentId
-          ? originalPayments.find((p) => p.id === params.linkedPaymentId)
-          : undefined) ?? originalPayments[0];
+      if (originalPayments.length === 0) {
+        throw new Error('ERR_REFUND_ORIGINAL_PAYMENT_NOT_FOUND');
+      }
+      const linkedPayment = params.linkedPaymentId
+        ? originalPayments.find((payment) => payment.id === params.linkedPaymentId)
+        : originalPayments[0];
+      if (!linkedPayment) {
+        throw new Error('ERR_LINKED_PAYMENT_NOT_FOUND');
+      }
+      const alreadyRefundedAgainstPayment = (
+        this.db.prepare('SELECT json FROM payments WHERE invoice_id = ?').all(invoice.id) as Array<{ json: string }>
+      )
+        .map(row => JSON.parse(row.json) as PaymentTransaction)
+        .filter(transaction => transaction.type === 'Refund' && transaction.linkedPaymentId === linkedPayment.id)
+        .reduce((sum, transaction) => sum + toCents(transaction.amount), 0);
+      if (refundCents + alreadyRefundedAgainstPayment > toCents(linkedPayment.amount)) {
+        throw new Error('ERR_OVER_REFUND_REJECTED');
+      }
 
       const invoiceCurrency: CurrencyCode = resolveInvoiceCurrency(invoice);
-      const actorEmployeeId = params.actor.employeeId || 'emp-1';
+      if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
+      const actorEmployeeId = params.actor.employeeId;
       let updatedCustody: CashCustodyAccount | null = null;
 
       if (params.refundChannel === 'Cash') {
@@ -2530,6 +2976,8 @@ export class ClinicDatabase {
           toCents(drawer.cashCollections) +
           toCents(drawer.cashReceivedFromHandover ?? 0) -
           toCents(drawer.cashRefunds ?? 0) -
+          toCents(drawer.cashDepositedToBank ?? 0) -
+          toCents(drawer.cashOtherOutflows ?? 0) -
           toCents(drawer.cashHandedOver);
 
         if (refundCents > expectedCents) {
@@ -2546,7 +2994,17 @@ export class ClinicDatabase {
 
       const txDate = params.date ?? TODAY_DATE;
       const now = new Date().toISOString();
-      const refundReceipt = this.nextSequenceNumber('RFD', txDate);
+      const linkedRefunds = (
+        this.db
+          .prepare('SELECT json FROM payments WHERE invoice_id = ?')
+          .all(invoice.id) as Array<{ json: string }>
+      )
+        .map((row) => JSON.parse(row.json) as PaymentTransaction)
+        .filter((transaction) => transaction.type === 'Refund' && transaction.linkedPaymentId === linkedPayment.id);
+      const refundReceiptBase = `RF${linkedPayment.receiptNumber}`;
+      const refundReceipt = linkedRefunds.length === 0
+        ? refundReceiptBase
+        : `${refundReceiptBase}-${String(linkedRefunds.length + 1).padStart(2, '0')}`;
       const txId = `tx-${crypto.randomUUID()}`;
 
       let attachment: MedicalAttachmentRecord | null = null;
@@ -2575,6 +3033,8 @@ export class ClinicDatabase {
       const newTx: PaymentTransaction = {
         id: txId,
         receiptNumber: refundReceipt,
+        originalReceiptNumber: linkedPayment.receiptNumber,
+        processedAt: now,
         invoiceId: invoice.id,
         patientId: params.patientId || invoice.patientId,
         amount: fromCents(refundCents),
@@ -2584,8 +3044,12 @@ export class ClinicDatabase {
         date: txDate,
         timestamp: params.timestamp ?? new Date().toTimeString().slice(0, 5),
         collectedByEmployeeId: actorEmployeeId,
-        authorizedByEmployeeId: params.actor.id,
-        authorizedByName: params.actor.displayName,
+        authorizedByEmployeeId: params.approvedBy?.id ?? params.actor.id,
+        authorizedByName: params.approvedBy?.displayName ?? params.actor.displayName,
+        refundRequestId: refundRequest?.id,
+        approvedByUserId: params.approvedBy?.id,
+        approvedByName: params.approvedBy?.displayName,
+        approvedAt: params.approvedBy ? now : undefined,
         refundChannel: params.refundChannel,
         originalPaymentMethod: linkedPayment?.method,
         linkedPaymentId: linkedPayment?.id,
@@ -2621,18 +3085,43 @@ export class ClinicDatabase {
       const auditEntry: AuditLogEntry = {
         id: `aud-${crypto.randomUUID()}`,
         timestamp: now,
-        actor: params.actor.displayName,
-        actorRole: params.actor.role,
+        actor: params.approvedBy?.displayName ?? params.actor.displayName,
+        actorRole: params.approvedBy?.role ?? params.actor.role,
         deviceId: params.deviceId,
         entityType: 'payment',
         entityId: newTx.id,
         action: 'refund',
-        summary: `Issued ${params.refundChannel} refund ${newTx.currency ?? 'EGP'} ${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}`,
+        summary: `Issued ${params.refundChannel} refund ${newTx.currency ?? 'EGP'} ${fromCents(refundCents).toFixed(2)} (${refundReceipt}) against ${invoice.invoiceNumber}${params.approvedBy ? `; requested by ${params.actor.displayName}, approved by ${params.approvedBy.displayName}` : ''}`,
         beforeValue: `paid=${invoice.paidAmount.toFixed(2)} status=${invoice.status}`,
         afterValue: `paid=${nextInvoice.paidAmount.toFixed(2)} status=${nextInvoice.status}`,
         result: 'Success',
       };
       this.appendAuditLog(auditEntry);
+
+      if (refundRequest && params.approvedBy) {
+        const processedRequest: RefundRequest = {
+          ...refundRequest,
+          status: 'processed',
+          reviewedByUserId: params.approvedBy.id,
+          reviewedByName: params.approvedBy.displayName,
+          reviewedAt: now,
+          processedTransactionId: newTx.id,
+        };
+        this.db.prepare('UPDATE refund_requests SET status = ?, json = ?, updated_at = ? WHERE id = ?')
+          .run(processedRequest.status, JSON.stringify(processedRequest), now, processedRequest.id);
+        this.appendAuditLog({
+          id: `aud-${crypto.randomUUID()}`,
+          timestamp: now,
+          actor: params.approvedBy.displayName,
+          actorRole: params.approvedBy.role,
+          deviceId: params.deviceId,
+          entityType: 'refund_request',
+          entityId: processedRequest.id,
+          action: 'status_change',
+          summary: `Approved and issued refund request ${processedRequest.id} as ${refundReceipt}`,
+          result: 'Success',
+        });
+      }
 
       const resultPayload = {
         transaction: newTx,
@@ -2715,6 +3204,8 @@ export class ClinicDatabase {
         toCents(fromDrawer.cashCollections) +
         toCents(fromDrawer.cashReceivedFromHandover ?? 0) -
         toCents(fromDrawer.cashRefunds ?? 0) -
+        toCents(fromDrawer.cashDepositedToBank ?? 0) -
+        toCents(fromDrawer.cashOtherOutflows ?? 0) -
         toCents(fromDrawer.cashHandedOver);
 
       const handoverCents = toCents(params.handover.actualAmount);
@@ -2738,18 +3229,37 @@ export class ClinicDatabase {
           a.status === 'Open' &&
           (a.currency ?? 'EGP') === targetCurrency
       );
-      if (toDrawer) {
-        const updatedTo: CashCustodyAccount = {
-          ...toDrawer,
-          cashReceivedFromHandover: fromCents(
-            toCents(toDrawer.cashReceivedFromHandover ?? 0) + handoverCents
-          ),
-        };
-        this.db
-          .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
-          .run(updatedTo.id, JSON.stringify(updatedTo), now);
-        updatedAccounts.push(updatedTo);
-      }
+      // A doctor may receive the secretary's cash settlement without having
+      // an operational shift drawer. Create a separate recipient custody
+      // ledger instead of forcing the doctor to open a cashier drawer.
+      const updatedTo: CashCustodyAccount = toDrawer
+        ? {
+            ...toDrawer,
+            cashReceivedFromHandover: fromCents(
+              toCents(toDrawer.cashReceivedFromHandover ?? 0) + handoverCents
+            ),
+          }
+        : {
+            id: `cust-recipient-${params.handover.toEmployeeId}-${crypto.randomUUID().slice(0, 8)}`,
+            employeeId: params.handover.toEmployeeId,
+            employeeName: params.handover.toEmployeeName,
+            role: 'Doctor custody recipient',
+            date: new Date().toISOString().slice(0, 10),
+            currency: targetCurrency,
+            openingBalance: 0,
+            cashCollections: 0,
+            cashRefunds: 0,
+            cashReceivedFromHandover: fromCents(handoverCents),
+            cashDepositedToBank: 0,
+            cashOtherOutflows: 0,
+            cashHandedOver: 0,
+            actualCountedCash: null,
+            status: 'Open',
+          };
+      this.db
+        .prepare('INSERT OR REPLACE INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+        .run(updatedTo.id, JSON.stringify(updatedTo), now);
+      updatedAccounts.push(updatedTo);
 
       this.db
         .prepare(
@@ -3232,6 +3742,9 @@ export class ClinicDatabase {
         .get(params.invoiceId) as { json: string } | undefined;
       if (!invRow) throw new Error('ERR_INVOICE_NOT_FOUND');
       const invoice = JSON.parse(invRow.json) as Invoice;
+      if (params.patientId && params.patientId !== invoice.patientId) {
+        throw new Error('ERR_INVOICE_PATIENT_MISMATCH');
+      }
       if (invoice.status === 'Refunded') {
         throw new Error('ERR_INVOICE_REFUNDED');
       }
@@ -3253,10 +3766,13 @@ export class ClinicDatabase {
           throw new Error('ERR_INVALID_PAYMENT_AMOUNT');
         }
         const cfg = allMethodByCode.get(String(rawAlloc.methodCode ?? '').toLowerCase());
-        if (cfg && !cfg.isActive) {
+        if (!cfg) {
+          throw new Error('ERR_INVALID_PAYMENT_METHOD');
+        }
+        if (!cfg.isActive) {
           throw new Error('ERR_PAYMENT_METHOD_INACTIVE');
         }
-        const isCash = cfg ? cfg.isCash : Boolean(rawAlloc.isCash || rawAlloc.methodCode === 'Cash');
+        const isCash = cfg.isCash;
         normalizedAllocations.push({
           methodCode: cfg ? cfg.code : rawAlloc.methodCode,
           methodNameEn: cfg ? cfg.nameEn : rawAlloc.methodNameEn || rawAlloc.methodCode,
@@ -3276,7 +3792,8 @@ export class ClinicDatabase {
       const cashDelta = computeCustodyDeltaFromAllocations(normalizedAllocations);
       const cashCents = toCents(cashDelta);
 
-      const collectorEmployeeId = params.actor.employeeId || 'emp-1';
+      if (!params.actor.employeeId) throw new Error('ERR_EMPLOYEE_LINK_REQUIRED');
+      const collectorEmployeeId = params.actor.employeeId;
       let updatedCustody: CashCustodyAccount | null = null;
       if (cashCents > 0) {
         const custRows = this.db
@@ -3605,16 +4122,6 @@ export class ClinicDatabase {
     for (const op of params.operations) {
       if (!op || !op.operationId) continue;
 
-      // Cross-account offline replay protection
-      if (op.actorUserId && op.actorUserId !== params.actor.id) {
-        results.push({
-          operationId: op.operationId,
-          status: 'rejected',
-          error: 'ERR_SYNC_ORIGIN_MISMATCH',
-        });
-        continue;
-      }
-
       // Security-critical entities cannot be mutated via generic sync push
       if (op.entityType === 'payment_method' || op.entityType === 'user') {
         results.push({
@@ -3665,6 +4172,64 @@ export class ClinicDatabase {
           operationId: op.operationId,
           status: 'rejected',
           error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
+      // Refunds are Owner/Admin-only even when the actor can collect payments.
+      if (
+        op.entityType === 'payment' &&
+        params.actor.role === 'cashier' &&
+        (op.payload as { transaction?: { type?: string } } | null)?.transaction?.type === 'Refund'
+      ) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
+      // Cashiers may manage their own open drawer, but cannot close a drawer via generic sync.
+      if (
+        op.entityType === 'cash_custody' &&
+        params.actor.role === 'cashier' &&
+        (op.payload as { account?: { status?: string } } | null)?.account?.status === 'Closed'
+      ) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_FORBIDDEN_ROLE',
+        });
+        continue;
+      }
+
+      // Front-desk staff may only open a drawer assigned to their own employee account.
+      if (
+        op.entityType === 'cash_custody' &&
+        (params.actor.role === 'cashier' || params.actor.role === 'receptionist') &&
+        op.operationType === 'create'
+      ) {
+        const requestedEmployeeId =
+          (op.payload as { account?: { employeeId?: string } } | null)?.account?.employeeId;
+        if (!params.actor.employeeId || requestedEmployeeId !== params.actor.employeeId) {
+          results.push({
+            operationId: op.operationId,
+            status: 'rejected',
+            error: 'ERR_FORBIDDEN_DRAWER_OWNERSHIP',
+          });
+          continue;
+        }
+      }
+
+      // Offline operations must be bound to the authenticated account.
+      // Missing ownership metadata is rejected as well: otherwise a client could
+      // replay an unowned legacy operation under a different user's session.
+      if (!op.actorUserId || op.actorUserId !== params.actor.id) {
+        results.push({
+          operationId: op.operationId,
+          status: 'rejected',
+          error: 'ERR_SYNC_ORIGIN_MISMATCH',
         });
         continue;
       }
@@ -4040,6 +4605,8 @@ export class ClinicDatabase {
               currency: normalizedCurrency,
               cashRefunds: payload.account.cashRefunds ?? 0,
               cashReceivedFromHandover: payload.account.cashReceivedFromHandover ?? 0,
+              cashDepositedToBank: payload.account.cashDepositedToBank ?? 0,
+              cashOtherOutflows: payload.account.cashOtherOutflows ?? 0,
               actualCountedCash: payload.account.actualCountedCash ?? null,
             };
             this.db

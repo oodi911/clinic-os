@@ -40,7 +40,7 @@ import {
 } from '../src/utils/clinicLogic.ts';
 import { fromCents, toCents } from '../src/utils/money.ts';
 
-export const DEMO_DATASET_VERSION = 'demo-2026.11-v1';
+export const DEMO_DATASET_VERSION = 'demo-2026.12-v5';
 
 export interface DemoStaffAccountSeed {
   id: string;
@@ -235,6 +235,45 @@ export const DEMO_STAFF_ACCOUNTS: DemoStaffAccountSeed[] = [
     therapistId: null,
     title: 'Clinic Cashier & Billing Desk',
     initials: 'KN',
+    avatarUrl: null,
+    isActive: true,
+  },
+  {
+    id: 'usr-hr',
+    username: 'mariam.hr',
+    password: 'ClinicHR!2026',
+    role: 'hr',
+    displayName: 'Mariam Adel',
+    employeeId: 'emp-6',
+    therapistId: null,
+    title: 'Human Resources Officer',
+    initials: 'MA',
+    avatarUrl: null,
+    isActive: true,
+  },
+  {
+    id: 'usr-secretary',
+    username: 'dina.secretary',
+    password: 'ClinicDesk!2026',
+    role: 'receptionist',
+    displayName: 'Dina Samir',
+    employeeId: 'emp-7',
+    therapistId: null,
+    title: 'Clinic Secretary',
+    initials: 'DS',
+    avatarUrl: null,
+    isActive: true,
+  },
+  {
+    id: 'usr-doctor',
+    username: 'julia.doctor',
+    password: 'ClinicDoctor!2026',
+    role: 'doctor',
+    displayName: 'Dr. Julia Morgan',
+    employeeId: 'emp-8',
+    therapistId: null,
+    title: 'Clinic Doctor & Refund Approver',
+    initials: 'JM',
     avatarUrl: null,
     isActive: true,
   },
@@ -1095,6 +1134,36 @@ const PATIENT_BLUEPRINTS: PatientBlueprint[] = [
 
 const THERAPIST_BY_ID = new Map(INITIAL_THERAPISTS.map((t) => [t.id, t]));
 const METHOD_BY_CODE = new Map(DEFAULT_PAYMENT_METHODS.map((m) => [m.code, m]));
+
+const DEMO_DATE_ANCHOR = '2026-11-14';
+const DEMO_DATE_FIELDS = new Set([
+  'date', 'referenceDate', 'registeredAt', 'onsetDate', 'startDate', 'endDate', 'periodStart', 'periodEnd',
+  'uploadedAt', 'issuedDate', 'timestamp', 'createdAt', 'updatedAt',
+  'requestedAt', 'recordedAt', 'preparedAt', 'approvedAt', 'reviewedAt',
+  'paidAt', 'receivedAt', 'settlementDate', 'resolutionTimestamp', 'lastTestedAt',
+]);
+
+function shiftDemoCalendarDates<T>(value: T, offsetDays: number, key = ''): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => shiftDemoCalendarDates(item, offsetDays)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const shifted: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      shifted[childKey] = shiftDemoCalendarDates(childValue, offsetDays, childKey);
+    }
+    return shifted as T;
+  }
+  if (typeof value === 'string' && DEMO_DATE_FIELDS.has(key)) {
+    const match = value.match(/^(\d{4}-\d{2}-\d{2})(.*)$/);
+    if (match && match[1] !== TODAY_DATE) {
+      const date = new Date(`${match[1]}T12:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() + offsetDays);
+      return `${date.toISOString().slice(0, 10)}${match[2]}` as T;
+    }
+  }
+  return value;
+}
 
 function formatHourClock(startHour: number): string {
   const whole = Math.floor(startHour);
@@ -3788,10 +3857,12 @@ export function buildProfessionalDemoDataset(): DemoDatasetBundle {
       role: 'Clinic Cashier & Billing Desk',
       date: TODAY_DATE,
       currency: 'EGP',
-      openingBalance: 1000,
+      openingBalance: 2000,
       cashCollections: karimTodayEgpCash,
       cashRefunds: karimTodayEgpRefund,
       cashReceivedFromHandover: 0,
+      cashDepositedToBank: 0,
+      cashOtherOutflows: 1850,
       cashHandedOver: 1500,
       actualCountedCash: null,
       status: 'Open',
@@ -4282,9 +4353,9 @@ export function buildProfessionalDemoDataset(): DemoDatasetBundle {
     updatedBy: 'Dr. Clara Chen',
   };
 
-  return {
+  const dataset: DemoDatasetBundle = {
     version: DEMO_DATASET_VERSION,
-    referenceDate: TODAY_DATE,
+    referenceDate: DEMO_DATE_ANCHOR,
     staffUsers: DEMO_STAFF_ACCOUNTS.map((u) => ({ ...u })),
     therapists,
     treatmentRooms: TREATMENT_ROOMS.map((r) => ({ ...r })),
@@ -4310,6 +4381,12 @@ export function buildProfessionalDemoDataset(): DemoDatasetBundle {
       INV: 2050,
     },
   };
+  const anchor = new Date(`${DEMO_DATE_ANCHOR}T12:00:00.000Z`);
+  const current = new Date(`${TODAY_DATE}T12:00:00.000Z`);
+  const offsetDays = Math.round((current.getTime() - anchor.getTime()) / 86_400_000);
+  const currentDataset = shiftDemoCalendarDates(dataset, offsetDays);
+  currentDataset.referenceDate = TODAY_DATE;
+  return currentDataset;
 }
 
 /**

@@ -1,19 +1,33 @@
+# Dependencies and generated output
 node_modules/
 build/
 dist/
 coverage/
-.DS_Store
 *.log
-.env*
+.DS_Store
+
+# Local environment and secrets
+.env
+.env.*
 !.env.example
+*.pem
+*.key
 
-# Clinic OS local database files
-data/*.sqlite
-data/*.sqlite-wal
-data/*.sqlite-shm
+# SQLite databases, journals, and backups (any directory)
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite*
+**/*.db
+**/*.db-*
+**/*.db*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.sqlite3*
+**/*.bak
+**/*.backup
+**/*.sqlite.meta.json
+**/*.db.meta.json
+**/*.backup.meta.json
 
-# Local Clinic OS database files - never commit
-/data/*.sqlite
-/data/*.sqlite-*
-/data/*.db
-/data/*.db-*
+# Local runtime / generated files
+**/demo-mode-state.json

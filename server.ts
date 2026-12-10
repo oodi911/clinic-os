@@ -6,9 +6,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   AuthUser,
+  CashCustodyAccount,
   CashHandover,
   ClinicSettings,
   CurrencyCode,
+  FinancialMovement,
+  Invoice,
+  PaymentSettlement,
+  PaymentTransaction,
+  RefundRequest,
+  PayrollRecord,
   Patient,
   PaymentAllocation,
   PaymentMethod,
@@ -170,6 +177,14 @@ function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function isValidIsoCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 function hashLoginRateKey(clientIp: string, username: string): string {
   return crypto
     .createHash('sha256')
@@ -185,6 +200,7 @@ function mapDomainErrorStatus(code: string): number {
     code === 'ERR_PAYMENT_METHOD_NOT_FOUND' ||
     code === 'ERR_USER_NOT_FOUND' ||
     code === 'ERR_COLLECTION_REQUEST_NOT_FOUND' ||
+    code === 'ERR_REFUND_REQUEST_NOT_FOUND' ||
     code === 'ERR_SESSION_NOT_FOUND' ||
     code === 'ERR_BACKUP_NOT_FOUND' ||
     code === 'ERR_PATIENT_NOT_FOUND' ||
@@ -195,7 +211,23 @@ function mapDomainErrorStatus(code: string): number {
   if (code === 'ERR_INVALID_CURRENT_PASSWORD') {
     return 401;
   }
-  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER') {
+  if ([
+    'ERR_REFUND_APPROVAL_REQUIRED',
+    'ERR_REFUND_APPROVAL_REQUIRES_DOCTOR',
+    'ERR_REFUND_SELF_APPROVAL_FORBIDDEN',
+    'ERR_REFUND_REQUEST_FORBIDDEN',
+  ].includes(code)) {
+    return 403;
+  }
+  if ([
+    'ERR_REFUND_REQUEST_NOT_PENDING',
+    'ERR_REFUND_REQUEST_ACTOR_MISMATCH',
+    'ERR_REFUND_REQUEST_PAYLOAD_MISMATCH',
+    'ERR_REFUND_REQUESTER_UNAVAILABLE',
+  ].includes(code)) {
+    return 409;
+  }
+  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_PAYROLL_PERIOD_ALREADY_EXISTS' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT' || code === 'ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY' || code === 'ERR_CUSTODY_ACCOUNT_CLOSED' || code === 'ERR_CUSTODY_CURRENCY_MISMATCH' || code === 'ERR_CASH_OUTFLOW_EXCEEDS_CUSTODY') {
     return 409;
   }
   if (
@@ -1064,63 +1096,163 @@ export function createClinicApp(
     }
   );
 
-  // Atomic Refund Settlement
-  app.post(
-    '/api/refunds',
-    ...requireActiveAuth,
-    requireRole('owner', 'admin', 'receptionist'),
-    (req: AuthenticatedRequest, res) => {
-      const user = req.clinicUser!;
-      const body = req.body as {
-        deviceId?: string;
-        invoiceId?: string;
-        patientId?: string;
-        amount?: number;
-        refundChannel?: RefundChannel;
-        notes?: string;
-        idempotencyKey?: string;
-        linkedPaymentId?: string;
-        proofAttachment?: {
-          id: string;
-          fileName: string;
-          mimeType: string;
-          dataUrl: string;
-          fileSize: string;
-        };
-      };
-
-      try {
-        const result = db.issueRefundAtomic({
-          actor: user,
-          deviceId: body.deviceId || 'web-client',
-          invoiceId: String(body.invoiceId ?? ''),
-          patientId: String(body.patientId ?? ''),
-          amount: Number(body.amount ?? 0),
-          refundChannel: body.refundChannel as RefundChannel,
-          notes: String(body.notes ?? ''),
-          idempotencyKey: String(body.idempotencyKey || '') || createId('idem-rfd'),
-          linkedPaymentId: body.linkedPaymentId,
-          proofAttachment: body.proofAttachment,
-        });
-        res.json({ ok: true, ...result });
-      } catch (err) {
-        const code = err instanceof Error ? err.message : 'ERR_REFUND_FAILED';
-        recordServerMonitoringIssue({
-          category: 'Financial',
-          severity: 'High',
-          module: 'POST /api/refunds',
-          description: `Refund atomic commit rejected: ${code}`,
-          errorCode: code,
-          deviceId: body.deviceId,
-        });
-        res.status(mapDomainErrorStatus(code)).json({
-          ok: false,
-          errorCode: code,
-          error: getPaymentErrorMessage(code, { locale: 'en' }),
-        });
-      }
+  // Refund requests are created by front desk staff and can only be executed after independent doctor approval.
+  app.get('/api/refund-requests', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
     }
-  );
+    const requests = db.listRefundRequests();
+    const visibleRequests = ['owner', 'admin', 'doctor'].includes(user.role)
+      ? requests
+      : requests.filter(item => item.requestedByUserId === user.id);
+    res.json({ ok: true, requests: visibleRequests });
+  });
+
+  app.post('/api/refund-requests', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_REFUND_REQUEST_FORBIDDEN' });
+      return;
+    }
+    const body = req.body as {
+      invoiceId?: string; patientId?: string; amount?: number; refundChannel?: RefundChannel;
+      linkedPaymentId?: string; notes?: string; idempotencyKey?: string;
+      proofAttachment?: RefundRequest['proofAttachment'];
+    };
+    const amount = Number(body.amount);
+    const proof = body.proofAttachment;
+    const proofValid = !proof || (
+      typeof proof.fileName === 'string' &&
+      ['image/jpeg', 'image/png', 'image/webp'].includes(proof.mimeType) &&
+      typeof proof.dataUrl === 'string' &&
+      proof.dataUrl.length <= 4_200_000 &&
+      proof.dataUrl.startsWith(`data:${proof.mimeType};base64,`)
+    );
+    if (!body.invoiceId || !body.patientId || !Number.isFinite(amount) || amount <= 0 ||
+      !['Cash', 'InstaPay'].includes(String(body.refundChannel)) || !proofValid ||
+      !body.notes?.trim() ||
+      (body.refundChannel === 'InstaPay' && !proof?.dataUrl)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_REFUND_REQUEST' });
+      return;
+    }
+    if (!user.employeeId) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_EMPLOYEE_LINK_REQUIRED' });
+      return;
+    }
+    const invoiceRow = db.db.prepare('SELECT json FROM invoices WHERE id = ?')
+      .get(body.invoiceId) as { json: string } | undefined;
+    const invoiceCurrency = invoiceRow
+      ? (JSON.parse(invoiceRow.json) as Invoice).currency ?? 'EGP'
+      : 'EGP';
+    const now = new Date().toISOString();
+    const request: RefundRequest = {
+      id: createId('rfdreq'),
+      invoiceId: body.invoiceId,
+      patientId: body.patientId,
+      amount,
+      currency: invoiceCurrency,
+      refundChannel: body.refundChannel!,
+      linkedPaymentId: body.linkedPaymentId,
+      notes: sanitizeLogString(body.notes ?? ''),
+      idempotencyKey: sanitizeLogString(body.idempotencyKey || createId('idem-rfdreq')),
+      proofAttachment: proof ? { ...proof, fileName: sanitizeLogString(proof.fileName) } : undefined,
+      status: 'pending',
+      requestedByUserId: user.id,
+      requestedByName: user.displayName,
+      requestedByEmployeeId: user.employeeId,
+      requestedByRole: user.role,
+      requestedAt: now,
+    };
+    try {
+      const saved = db.createRefundRequestAtomic(request);
+      res.status(201).json({ ok: true, request: saved });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_REFUND_REQUEST_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code, error: code });
+    }
+  });
+
+  app.patch('/api/refund-requests/:id/reject', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { reason?: string };
+    try {
+      const request = db.rejectRefundRequestAtomic({
+        id: req.params.id,
+        actor: user,
+        reason: sanitizeLogString(body.reason ?? ''),
+        at: new Date().toISOString(),
+      });
+      if (!request) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_REFUND_REQUEST_NOT_FOUND' });
+        return;
+      }
+      res.json({ ok: true, request });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_REFUND_REJECTION_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code, error: code });
+    }
+  });
+
+  app.patch('/api/refund-requests/:id/approve', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const approver = req.clinicUser!;
+    if (!['owner', 'doctor'].includes(approver.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_REFUND_APPROVAL_REQUIRES_DOCTOR' });
+      return;
+    }
+    const request = db.getRefundRequest(req.params.id);
+    if (!request) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_REFUND_REQUEST_NOT_FOUND' });
+      return;
+    }
+    if (request.requestedByUserId === approver.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_REFUND_SELF_APPROVAL_FORBIDDEN' });
+      return;
+    }
+    const requesterRow = db.getUserById(request.requestedByUserId);
+    if (!requesterRow || requesterRow.is_active === 0 || !requesterRow.employee_id) {
+      res.status(409).json({ ok: false, errorCode: 'ERR_REFUND_REQUESTER_UNAVAILABLE' });
+      return;
+    }
+    const requester = db.mapUserRow(requesterRow);
+    if (
+      requester.employeeId !== request.requestedByEmployeeId ||
+      !['owner', 'admin', 'cashier', 'receptionist'].includes(requester.role)
+    ) {
+      res.status(409).json({ ok: false, errorCode: 'ERR_REFUND_REQUESTER_UNAVAILABLE' });
+      return;
+    }
+    try {
+      const result = db.issueRefundAtomic({
+        actor: requester,
+        approvedBy: approver,
+        refundRequestId: request.id,
+        deviceId: 'server-api',
+        invoiceId: request.invoiceId,
+        patientId: request.patientId,
+        amount: request.amount,
+        refundChannel: request.refundChannel,
+        notes: request.notes,
+        idempotencyKey: request.idempotencyKey,
+        linkedPaymentId: request.linkedPaymentId,
+        proofAttachment: request.proofAttachment,
+      });
+      res.json({ ok: true, request: db.getRefundRequest(request.id), ...result });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_REFUND_APPROVAL_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code, error: code });
+    }
+  });
+
+  // Legacy direct execution is intentionally disabled: every refund must pass through the approval queue.
+  app.post('/api/refunds', ...requireActiveAuth, (_req: AuthenticatedRequest, res) => {
+    res.status(403).json({
+      ok: false,
+      errorCode: 'ERR_REFUND_APPROVAL_REQUIRED',
+      error: 'Submit a refund request and obtain independent doctor approval before issuing the refund.',
+    });
+  });
 
   // Collection Hand-Off Requests (Therapist -> Front Desk / Cashier)
   app.get(
@@ -1243,7 +1375,15 @@ export function createClinicApp(
         currency?: CurrencyCode;
         deviceId?: string;
       };
-      const employeeId = user.employeeId || 'emp-3';
+      if (!user.employeeId) {
+        res.status(400).json({
+          ok: false,
+          errorCode: 'ERR_EMPLOYEE_LINK_REQUIRED',
+          error: 'This account must be linked to an employee before opening a cash drawer.',
+        });
+        return;
+      }
+      const employeeId = user.employeeId;
       const openingBalance = Math.max(
         0,
         Math.round(Number(body?.openingBalance ?? 0) * 100) / 100
@@ -1275,6 +1415,8 @@ export function createClinicApp(
             cashCollections: 0,
             cashRefunds: 0,
             cashReceivedFromHandover: 0,
+            cashDepositedToBank: 0,
+            cashOtherOutflows: 0,
             cashHandedOver: 0,
             actualCountedCash: null,
             status: 'Open' as const,
@@ -1628,6 +1770,469 @@ export function createClinicApp(
       }
     }
   );
+
+  // Financial movements: requests, approvals and actual payouts are separate transitions.
+  app.get('/api/financial-movements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const allowed = ['owner', 'admin', 'doctor', 'accountant', 'hr', 'cashier', 'receptionist'].includes(user.role);
+    if (!allowed) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    res.json({ ok: true, movements: db.listFinancialMovements() });
+  });
+
+  app.post('/api/financial-movements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { movement?: Partial<FinancialMovement> };
+    const input = body?.movement;
+    const canRequest = ['owner', 'admin', 'doctor', 'accountant', 'hr', 'cashier', 'receptionist'].includes(user.role);
+    if (!canRequest) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    if (!input || !['expense', 'withdrawal', 'bank_deposit', 'bank_transfer', 'pos_settlement', 'instapay_settlement'].includes(String(input.movementType)) ||
+      !Number.isFinite(input.amount) || Number(input.amount) <= 0 ||
+      typeof input.category !== 'string' || !input.category.trim() ||
+      typeof input.description !== 'string' || !input.description.trim() ||
+      !['EGP', 'USD'].includes(String(input.currency)) ||
+      !['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'].includes(String(input.method)) ||
+      (input.movementType === 'bank_deposit' && input.method !== 'Bank Deposit') ||
+      (input.movementType === 'bank_transfer' && input.method !== 'Bank Transfer') ||
+      ((input.movementType === 'bank_deposit' ||
+        (['expense', 'withdrawal'].includes(String(input.movementType)) && input.method === 'Cash')) &&
+        (typeof input.custodyAccountId !== 'string' || !input.custodyAccountId.trim()))) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_MOVEMENT' });
+      return;
+    }
+    if (input.movementType === 'bank_deposit' || (['expense', 'withdrawal'].includes(String(input.movementType)) && input.method === 'Cash')) {
+      const custodyRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+        .get(input.custodyAccountId!) as { json: string } | undefined;
+      if (!custodyRow) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_CUSTODY_ACCOUNT_NOT_FOUND' });
+        return;
+      }
+      const custodyAccount = JSON.parse(custodyRow.json) as CashCustodyAccount;
+      if (custodyAccount.status !== 'Open') {
+        res.status(409).json({ ok: false, errorCode: 'ERR_CUSTODY_ACCOUNT_CLOSED' });
+        return;
+      }
+      if ((custodyAccount.currency ?? 'EGP') !== input.currency) {
+        res.status(409).json({ ok: false, errorCode: 'ERR_CUSTODY_CURRENCY_MISMATCH' });
+        return;
+      }
+      if (!['owner', 'admin', 'doctor', 'accountant'].includes(user.role) &&
+        (!user.employeeId || custodyAccount.employeeId !== user.employeeId)) {
+        res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_DRAWER_OWNERSHIP' });
+        return;
+      }
+    }
+    const now = new Date().toISOString();
+    const movement: FinancialMovement = {
+      id: createId('fin'),
+      movementType: input.movementType!,
+      amount: Number(input.amount),
+      currency: input.currency!,
+      method: input.method!,
+      category: sanitizeLogString(input.category),
+      description: sanitizeLogString(input.description),
+      status: 'pending',
+      requestedByUserId: user.id,
+      requestedByName: user.displayName,
+      requestedAt: now,
+      recipientName: typeof input.recipientName === 'string' && input.recipientName.trim() ? sanitizeLogString(input.recipientName) : undefined,
+      referenceNumber: typeof input.referenceNumber === 'string' && input.referenceNumber.trim() ? sanitizeLogString(input.referenceNumber) : undefined,
+      custodyAccountId: input.custodyAccountId,
+      // Payout proof is accepted only on the authenticated paid transition, never from the requester payload.
+      evidence: [],
+      notes: sanitizeLogString(input.notes ?? ''),
+    };
+    try {
+      db.createFinancialMovement(movement);
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'financial_movement', entityId: movement.id,
+        action: 'create', summary: `Financial ${movement.movementType} request created: ${movement.amount} ${movement.currency}`,
+        result: 'Success',
+      });
+      res.status(201).json({ ok: true, movement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_FINANCIAL_MOVEMENT_CREATE_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  app.patch('/api/financial-movements/:id/status', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { status?: FinancialMovement['status']; rejectionReason?: string; evidence?: FinancialMovement['evidence'] };
+    const nextStatus = body.status;
+    const canReview = ['owner', 'doctor'].includes(user.role);
+    // Reception/cashier staff may execute an already-approved expense or withdrawal.
+    // Payroll payout remains restricted to owner, doctor, and accountant below.
+    const canPay = ['owner', 'doctor', 'accountant', 'cashier', 'receptionist'].includes(user.role);
+    const currentMovement = db.listFinancialMovements().find(item => item.id === req.params.id);
+    if (!currentMovement) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_FINANCIAL_MOVEMENT_NOT_FOUND' });
+      return;
+    }
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && !canReview) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_APPROVAL_REQUIRES_DOCTOR' });
+      return;
+    }
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && currentMovement.requestedByUserId === user.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_SELF_APPROVAL_FORBIDDEN' });
+      return;
+    }
+    if (nextStatus === 'paid' && !canPay) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_PAYOUT_FORBIDDEN' });
+      return;
+    }
+    if (nextStatus === 'cancelled' && currentMovement.requestedByUserId !== user.id && !['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FINANCIAL_CANCELLATION_FORBIDDEN' });
+      return;
+    }
+    if (!nextStatus || !['approved', 'rejected', 'paid', 'cancelled'].includes(nextStatus)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_STATUS' });
+      return;
+    }
+    const rawEvidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 5) : [];
+    const evidenceValid = rawEvidence.every(item =>
+      item && typeof item.fileName === 'string' && item.fileName.trim().length > 0 &&
+      item.fileName.length <= 180 &&
+      ['image/jpeg', 'image/png', 'application/pdf'].includes(item.mimeType) &&
+      typeof item.dataUrl === 'string' &&
+      item.dataUrl.length <= 2_800_000 &&
+      item.dataUrl.startsWith(`data:${item.mimeType};base64,`)
+    );
+    if (!evidenceValid || (nextStatus === 'paid' &&
+      ['bank_deposit', 'bank_transfer'].includes(currentMovement.movementType) &&
+      !(currentMovement.evidence?.length || rawEvidence.length))) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_FINANCIAL_PAYOUT_PROOF_REQUIRED' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const evidence: FinancialMovement['evidence'] = rawEvidence.map(item => ({
+      ...item,
+      fileName: sanitizeLogString(item.fileName),
+      uploadedAt: now,
+      uploadedByUserId: user.id,
+      uploadedByName: user.displayName,
+    }));
+    try {
+      const movement = db.transitionFinancialMovement({
+        id: req.params.id, nextStatus, actorUserId: user.id, actorName: user.displayName, at: now,
+        rejectionReason: sanitizeLogString(body.rejectionReason ?? ''),
+        evidence,
+      });
+      if (!movement) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_FINANCIAL_MOVEMENT_NOT_FOUND' });
+        return;
+      }
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'financial_movement', entityId: movement.id,
+        action: 'status_change', summary: `Financial movement status changed to ${movement.status}`,
+        result: 'Success',
+      });
+      res.json({ ok: true, movement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_FINANCIAL_MOVEMENT_TRANSITION_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  // Manual InstaPay / Visa settlement register. No external payment or bank API is used.
+  app.get('/api/payment-settlements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'accountant', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    res.json({ ok: true, settlements: db.listPaymentSettlements() });
+  });
+
+  app.post('/api/payment-settlements', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'accountant', 'cashier', 'receptionist'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_SETTLEMENT_CREATE_FORBIDDEN' });
+      return;
+    }
+    const input = (req.body as { settlement?: Partial<PaymentSettlement> })?.settlement;
+    const method = input?.method;
+    const grossAmount = Number(input?.grossAmount);
+    const fees = Number(input?.fees ?? 0);
+    const evidence = Array.isArray(input?.evidence) ? input!.evidence!.slice(0, 5) : [];
+    const evidenceValid = evidence.every(item =>
+      item && typeof item.fileName === 'string' && typeof item.mimeType === 'string' &&
+      ['image/jpeg', 'image/png', 'application/pdf'].includes(item.mimeType) &&
+      typeof item.dataUrl === 'string' && item.dataUrl.length <= 2_800_000 &&
+      item.dataUrl.startsWith(`data:${item.mimeType};base64,`)
+    );
+    if (!input || !['InstaPay', 'Card'].includes(String(method)) ||
+      !Number.isFinite(grossAmount) || grossAmount <= 0 ||
+      !Number.isFinite(fees) || fees < 0 || fees > grossAmount ||
+      !['EGP', 'USD'].includes(String(input.currency)) ||
+      !isValidIsoCalendarDate(input.settlementDate) ||
+      !evidenceValid) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_MANUAL_SETTLEMENT' });
+      return;
+    }
+    const rawSourceIds = input?.sourceTransactionIds;
+    const sourceIdsValid = rawSourceIds === undefined || (Array.isArray(rawSourceIds) &&
+      rawSourceIds.every(id => typeof id === 'string' && id.length > 0));
+    const sourceTransactionIds = Array.isArray(rawSourceIds) ? [...new Set(rawSourceIds as string[])] : [];
+    const rawAllocationRefs = input?.sourceAllocationRefs;
+    const allocationRefsValid = rawAllocationRefs === undefined || (Array.isArray(rawAllocationRefs) &&
+      rawAllocationRefs.every(ref => ref && typeof ref.transactionId === 'string' &&
+        (ref.method === 'InstaPay' || ref.method === 'Card') && Number.isFinite(ref.amount) && ref.amount > 0));
+    const sourceAllocationRefs = Array.isArray(rawAllocationRefs)
+      ? rawAllocationRefs as NonNullable<PaymentSettlement['sourceAllocationRefs']>
+      : [];
+    const existingSettlements = db.listPaymentSettlements();
+    const alreadyLinked = new Set(existingSettlements.flatMap(item => item.sourceTransactionIds ?? []));
+    const alreadyLinkedAllocations = new Set(existingSettlements.flatMap(item =>
+      (item.sourceAllocationRefs ?? []).map(ref => `${ref.transactionId}:${ref.method}`)
+    ));
+    const sourceTransactions = db.listPaymentTransactions();
+    const expectedMethod = method === 'Card' ? 'Card' : 'InstaPay';
+    const linkedTransactions = sourceTransactionIds.map(id => sourceTransactions.find(tx => tx.id === id));
+    const linkedAmounts = linkedTransactions.map(tx => {
+      if (!tx || tx.type !== 'Payment' || tx.method !== expectedMethod ||
+        alreadyLinked.has(tx.id) || (tx.currency ?? 'EGP') !== input?.currency) return null;
+      return tx.amount;
+    });
+    const allocationAmounts = sourceAllocationRefs.map(ref => {
+      const transaction = sourceTransactions.find(tx => tx.id === ref.transactionId);
+      const key = `${ref.transactionId}:${ref.method}`;
+      if (!transaction || transaction.type !== 'Payment' || transaction.method !== 'Split' ||
+        ref.method !== expectedMethod || alreadyLinkedAllocations.has(key) ||
+        (transaction.currency ?? 'EGP') !== input?.currency) return null;
+      const labelMatches = (allocation: NonNullable<PaymentTransaction['allocations']>[number]) => {
+        const label = (allocation.methodNameEn + ' ' + allocation.methodNameAr + ' ' + allocation.methodCode).toLowerCase();
+        return ref.method === 'Card'
+          ? label.includes('card') || label.includes('visa')
+          : label.includes('instapay') || label.includes('إنستاباي');
+      };
+      const actualAmount = (transaction.allocations ?? []).filter(labelMatches)
+        .reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0);
+      return Math.abs(actualAmount - ref.amount) <= 0.009 ? actualAmount : null;
+    });
+    const linkedAmountsAll = [...linkedAmounts, ...allocationAmounts];
+    const linkedGross = linkedAmountsAll.length > 0 && linkedAmountsAll.every(value => value !== null)
+      ? linkedAmountsAll.reduce((sum, value) => sum + Number(value), 0)
+      : null;
+    if (!sourceIdsValid || !allocationRefsValid || sourceTransactionIds.length + sourceAllocationRefs.length > 100 ||
+      new Set(sourceAllocationRefs.map(ref => `${ref.transactionId}:${ref.method}`)).size !== sourceAllocationRefs.length ||
+      sourceTransactionIds.some(id => sourceAllocationRefs.some(ref => ref.transactionId === id)) ||
+      (sourceTransactionIds.length + sourceAllocationRefs.length > 0 &&
+        (linkedGross === null || Math.abs(linkedGross - grossAmount) > 0.009))) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_SETTLEMENT_SOURCE_TRANSACTIONS_MISMATCH' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const settlement: PaymentSettlement = {
+      id: createId('stl'),
+      currency: input.currency!,
+      method: method as PaymentSettlement['method'],
+      sourceTransactionIds,
+      sourceAllocationRefs,
+      grossAmount,
+      fees,
+      netAmount: grossAmount - fees,
+      status: 'pending',
+      requestedByUserId: user.id,
+      requestedByName: user.displayName,
+      requestedAt: now,
+      recordedAt: now,
+      referenceNumber: sanitizeLogString(input.referenceNumber ?? ''),
+      batchNumber: sanitizeLogString(input.batchNumber ?? ''),
+      settlementDate: input.settlementDate,
+      evidence: evidence.map(item => ({ ...item, id: createId('evi'), uploadedAt: now, uploadedByUserId: user.id, uploadedByName: user.displayName, fileName: sanitizeLogString(item.fileName) })) as PaymentSettlement['evidence'],
+      notes: sanitizeLogString(input.notes ?? ''),
+    };
+    try {
+      db.createPaymentSettlement(settlement);
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'payment_settlement', entityId: settlement.id,
+        action: 'create', summary: `Manual ${settlement.method} settlement recorded: ${settlement.netAmount} ${settlement.currency}`,
+        result: 'Success',
+      });
+      res.status(201).json({ ok: true, settlement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_SETTLEMENT_CREATE_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  app.patch('/api/payment-settlements/:id/confirm', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_SETTLEMENT_CONFIRM_REQUIRES_DOCTOR' });
+      return;
+    }
+    const currentSettlement = db.listPaymentSettlements().find(item => item.id === req.params.id);
+    if (!currentSettlement) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_SETTLEMENT_NOT_FOUND' });
+      return;
+    }
+    if (currentSettlement.requestedByUserId === user.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_SETTLEMENT_SELF_CONFIRMATION_FORBIDDEN' });
+      return;
+    }
+    const body = req.body as { receivedAmount?: number; bankReference?: string; notes?: string; discrepancy?: boolean; evidence?: PaymentSettlement['evidence'] };
+    const receivedAmount = Number(body.receivedAmount);
+    const evidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 5) : undefined;
+    const evidenceValid = !evidence || evidence.every(item =>
+      item && ['image/jpeg', 'image/png', 'application/pdf'].includes(item.mimeType) &&
+      typeof item.dataUrl === 'string' && item.dataUrl.length <= 2_800_000 &&
+      item.dataUrl.startsWith(`data:${item.mimeType};base64,`)
+    );
+    if (!Number.isFinite(receivedAmount) || receivedAmount < 0 || !evidenceValid) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_SETTLEMENT_CONFIRMATION' });
+      return;
+    }
+    const now = new Date().toISOString();
+    try {
+      const settlement = db.confirmPaymentSettlement({
+        id: req.params.id,
+        actorUserId: user.id,
+        actorName: user.displayName,
+        at: now,
+        receivedAmount,
+        bankReference: sanitizeLogString(body.bankReference ?? ''),
+        notes: sanitizeLogString(body.notes ?? ''),
+        evidence: evidence?.map(item => ({ ...item, id: createId('evi'), uploadedAt: now, uploadedByUserId: user.id, uploadedByName: user.displayName, fileName: sanitizeLogString(item.fileName) })) as PaymentSettlement['evidence'] | undefined,
+        discrepancy: body.discrepancy === true,
+      });
+      if (!settlement) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_SETTLEMENT_NOT_FOUND' });
+        return;
+      }
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'payment_settlement', entityId: settlement.id,
+        action: 'status_change', summary: `Manual ${settlement.method} settlement confirmed as ${settlement.status}: ${receivedAmount} ${settlement.currency}`,
+        result: 'Success',
+      });
+      res.json({ ok: true, settlement });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_SETTLEMENT_CONFIRM_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  // Payroll: HR prepares; doctor approves; payout is a distinct, recorded action.
+  app.get('/api/payroll', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'doctor', 'accountant', 'hr'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_FORBIDDEN_ROLE' });
+      return;
+    }
+    res.json({ ok: true, payroll: db.listPayrollRecords() });
+  });
+
+  app.post('/api/payroll', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    if (!['owner', 'admin', 'hr'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_PREPARATION_FORBIDDEN' });
+      return;
+    }
+    const input = (req.body as { payroll?: Partial<PayrollRecord> })?.payroll;
+    if (!input?.employeeId || !input.employeeName?.trim() ||
+      !isValidIsoCalendarDate(input.periodStart) || !isValidIsoCalendarDate(input.periodEnd) ||
+      ![input.baseSalary, input.allowances, input.deductions].every(v => Number.isFinite(v) && Number(v) >= 0) ||
+      !['EGP', 'USD'].includes(String(input.currency)) ||
+      input.periodStart > input.periodEnd) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_PAYROLL_RECORD' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const payroll: PayrollRecord = {
+      id: createId('pay'), employeeId: input.employeeId, employeeName: sanitizeLogString(input.employeeName),
+      periodStart: input.periodStart, periodEnd: input.periodEnd,
+      baseSalary: Number(input.baseSalary), allowances: Number(input.allowances), deductions: Number(input.deductions),
+      netPay: Number(input.baseSalary) + Number(input.allowances) - Number(input.deductions),
+      currency: input.currency!, status: 'pending',
+      preparedByUserId: user.id, preparedByName: user.displayName, preparedAt: now,
+      // Evidence is attached only through an authenticated payout transition, never from the preparation payload.
+      evidence: [],
+      notes: sanitizeLogString(input.notes ?? ''),
+    };
+    if (payroll.netPay < 0) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_NEGATIVE_PAYROLL_NET' });
+      return;
+    }
+    try {
+      db.createPayrollRecord(payroll);
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'payroll', entityId: payroll.id,
+        action: 'create', summary: `Payroll prepared for ${payroll.employeeName}: ${payroll.netPay} ${payroll.currency}`,
+        result: 'Success',
+      });
+      res.status(201).json({ ok: true, payroll });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_PAYROLL_CREATE_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
+
+  app.patch('/api/payroll/:id/status', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.clinicUser!;
+    const body = req.body as { status?: PayrollRecord['status']; paymentMethod?: PayrollRecord['paymentMethod']; paymentReference?: string };
+    const nextStatus = body.status;
+    const currentPayroll = db.listPayrollRecords().find(item => item.id === req.params.id);
+    if (!currentPayroll) {
+      res.status(404).json({ ok: false, errorCode: 'ERR_PAYROLL_NOT_FOUND' });
+      return;
+    }
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && !['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_APPROVAL_REQUIRES_DOCTOR' });
+      return;
+    }
+    if ((nextStatus === 'approved' || nextStatus === 'rejected') && currentPayroll.preparedByUserId === user.id) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_SELF_APPROVAL_FORBIDDEN' });
+      return;
+    }
+    if (nextStatus === 'cancelled' && currentPayroll.preparedByUserId !== user.id && !['owner', 'doctor'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_CANCELLATION_FORBIDDEN' });
+      return;
+    }
+    if (nextStatus === 'paid' && !['owner', 'doctor', 'accountant'].includes(user.role)) {
+      res.status(403).json({ ok: false, errorCode: 'ERR_PAYROLL_PAYOUT_FORBIDDEN' });
+      return;
+    }
+    if (!nextStatus || !['approved', 'rejected', 'paid', 'cancelled'].includes(nextStatus)) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_PAYROLL_STATUS' });
+      return;
+    }
+    if (nextStatus === 'paid' && !body.paymentMethod) {
+      res.status(400).json({ ok: false, errorCode: 'ERR_PAYROLL_PAYMENT_METHOD_REQUIRED' });
+      return;
+    }
+    const now = new Date().toISOString();
+    try {
+      const payroll = db.transitionPayrollRecord({
+        id: req.params.id, nextStatus, actorUserId: user.id, actorName: user.displayName, at: now,
+        paymentMethod: body.paymentMethod, paymentReference: sanitizeLogString(body.paymentReference ?? ''),
+      });
+      if (!payroll) {
+        res.status(404).json({ ok: false, errorCode: 'ERR_PAYROLL_NOT_FOUND' });
+        return;
+      }
+      db.appendAuditLog({
+        id: createId('aud'), timestamp: now, actor: user.displayName, actorRole: user.role,
+        deviceId: 'server-api', entityType: 'payroll', entityId: payroll.id,
+        action: 'status_change', summary: `Payroll status changed to ${payroll.status}`,
+        result: 'Success',
+      });
+      res.json({ ok: true, payroll });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'ERR_PAYROLL_TRANSITION_FAILED';
+      res.status(mapDomainErrorStatus(code)).json({ ok: false, errorCode: code });
+    }
+  });
 
   // Audit Logs Endpoint
   app.get('/api/audit-logs', ...requireActiveAuth, (req: AuthenticatedRequest, res) => {

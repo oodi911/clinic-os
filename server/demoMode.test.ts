@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ClinicDatabase } from './database.ts';
+import { TODAY_DATE } from '../src/data/clinicSeed.ts';
 import { createClinicApp } from '../server.ts';
+import type { PaymentTransaction, RefundRequest } from '../src/types/clinic.ts';
 import {
   DemoModeController,
   isDemoModeAllowed,
@@ -132,13 +134,82 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     assert.equal(statusRes.status, 200);
     const statusBody = (await statusRes.json()) as {
       demoMode: boolean;
-      counts?: { patients: number; appointments: number; sessions: number; invoices: number };
+      counts?: {
+        patients: number;
+        appointments: number;
+        sessions: number;
+        invoices: number;
+        financialMovements: number;
+        payrollRecords: number;
+        paymentSettlements: number;
+        refundRequests: number;
+      };
     };
     assert.equal(statusBody.demoMode, true);
     assert.equal(statusBody.counts?.patients, 25);
     assert.equal(statusBody.counts?.appointments, 52);
     assert.equal(statusBody.counts?.sessions, 35);
     assert.equal(statusBody.counts?.invoices, 33);
+    assert.equal(statusBody.counts?.financialMovements, 3);
+    assert.equal(statusBody.counts?.payrollRecords, 3);
+    assert.equal(statusBody.counts?.paymentSettlements, 4);
+    assert.equal(statusBody.counts?.refundRequests, 1);
+
+    // Demo finance fixtures must reference real demo users and real collection sources.
+    const seededUsers = new Set(
+      (demoDb.db.prepare('SELECT id FROM users').all() as Array<{ id: string }>).map(row => row.id)
+    );
+    const seededPayments = new Map(
+      (demoDb.db.prepare('SELECT id, json FROM payments').all() as Array<{ id: string; json: string }>)
+        .map(row => [row.id, JSON.parse(row.json) as any])
+    );
+    const seededSettlements = demoDb.db.prepare('SELECT json FROM payment_settlements').all() as Array<{ json: string }>;
+    for (const row of seededSettlements) {
+      const settlement = JSON.parse(row.json) as {
+        method: string;
+        sourceTransactionIds?: string[];
+        sourceAllocationRefs?: Array<{ transactionId: string; method: string; amount: number }>;
+      };
+      for (const transactionId of settlement.sourceTransactionIds ?? []) {
+        const payment = seededPayments.get(transactionId);
+        assert.ok(payment, `Settlement source ${transactionId} exists`);
+        assert.equal(payment.method, settlement.method);
+      }
+      for (const allocation of settlement.sourceAllocationRefs ?? []) {
+        const payment = seededPayments.get(allocation.transactionId);
+        assert.ok(payment, `Split settlement source ${allocation.transactionId} exists`);
+        const matchedAllocation = (payment.allocations ?? []).find((item: any) =>
+          (item.method ?? item.methodCode) === allocation.method &&
+          Math.round(Number(item.amount) * 100) === Math.round(allocation.amount * 100)
+        );
+        assert.ok(matchedAllocation, `Split allocation ${allocation.transactionId}/${allocation.method} matches a real payment allocation`);
+      }
+    }
+    const seededMovements = demoDb.db.prepare('SELECT json FROM financial_movements').all() as Array<{ json: string }>;
+    const demoBankDeposit = seededMovements
+      .map(row => JSON.parse(row.json) as { id: string; movementType: string; custodyAccountId?: string; requestedByUserId: string })
+      .find(movement => movement.movementType === 'bank_deposit');
+    for (const row of seededMovements) {
+      const movement = JSON.parse(row.json) as { requestedByUserId: string };
+      assert.ok(seededUsers.has(movement.requestedByUserId));
+    }
+    assert.equal(demoBankDeposit?.custodyAccountId, 'cus-demo-01');
+    const demoCashExpense = seededMovements.map(row => JSON.parse(row.json) as { movementType: string; custodyAccountId?: string })
+      .find(movement => movement.movementType === 'expense');
+    const demoCashWithdrawal = seededMovements.map(row => JSON.parse(row.json) as { movementType: string; custodyAccountId?: string })
+      .find(movement => movement.movementType === 'withdrawal');
+    assert.equal(demoCashExpense?.custodyAccountId, 'cus-demo-01');
+    assert.equal(demoCashWithdrawal?.custodyAccountId, 'cus-demo-01');
+    const demoDrawerRow = demoDb.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cus-demo-01') as { json: string };
+    const demoDrawer = JSON.parse(demoDrawerRow.json) as { cashOtherOutflows?: number };
+    assert.equal(demoDrawer.cashOtherOutflows, 1850);
+    const seededPayroll = demoDb.db.prepare('SELECT json FROM payroll_records').all() as Array<{ json: string }>;
+    for (const row of seededPayroll) {
+      const payroll = JSON.parse(row.json) as { preparedByUserId: string; periodStart: string; periodEnd: string };
+      assert.ok(seededUsers.has(payroll.preparedByUserId));
+      assert.notEqual(payroll.periodStart, '2026-11-01', 'payroll period start must move with the demo calendar');
+      assert.notEqual(payroll.periodEnd, '2026-11-30', 'payroll period end must move with the demo calendar');
+    }
 
     // 1. Non-admin roles (cashier, receptionist, therapist) are strictly blocked from seed/reset/toggle
     const nonAdminAccounts: Array<[string, string]> = [
@@ -189,6 +260,79 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
 
     // 3. Owner requires explicit RESET DEMO phrase
     const ownerCookie = await loginAs(srv.baseUrl, 'clara.chen', 'ClinicOwner!2026');
+    const invalidSettlementDate = await fetch(`${srv.baseUrl}/api/payment-settlements`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        settlement: {
+          method: 'InstaPay',
+          currency: 'EGP',
+          grossAmount: 100,
+          fees: 0,
+          settlementDate: '2026-99-99',
+          sourceTransactionIds: [],
+          sourceAllocationRefs: [],
+          evidence: [],
+        },
+      }),
+    });
+    assert.equal(invalidSettlementDate.status, 400);
+    const invalidSettlementBody = (await invalidSettlementDate.json()) as { errorCode: string };
+    assert.equal(invalidSettlementBody.errorCode, 'ERR_INVALID_MANUAL_SETTLEMENT');
+
+    const directRefund = await fetch(`${srv.baseUrl}/api/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({ invoiceId: 'inv-demo-24', patientId: 'pat-demo-11', amount: 250, refundChannel: 'Cash' }),
+    });
+    assert.equal(directRefund.status, 403);
+
+    const cashierCookie = await loginAs(srv.baseUrl, 'karim.cashier', 'ClinicCash!2026');
+    const selfRoleApproval = await fetch(`${srv.baseUrl}/api/refund-requests/rfdreq-demo-pending-01/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cashierCookie },
+      body: JSON.stringify({}),
+    });
+    assert.equal(selfRoleApproval.status, 403);
+
+    const approvedRefund = await fetch(`${srv.baseUrl}/api/refund-requests/rfdreq-demo-pending-01/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({}),
+    });
+    assert.equal(approvedRefund.status, 200);
+    const approvedRefundBody = await approvedRefund.json() as {
+      transaction: PaymentTransaction;
+      request: RefundRequest;
+    };
+    assert.equal(approvedRefundBody.transaction.type, 'Refund');
+    assert.equal(approvedRefundBody.transaction.collectedByEmployeeId, 'emp-5');
+    assert.equal(approvedRefundBody.transaction.approvedByUserId, 'usr-owner');
+    assert.equal(approvedRefundBody.request.status, 'processed');
+    assert.equal(approvedRefundBody.transaction.receiptNumber.startsWith('RF'), true);
+
+    const selfRefundRequest = await fetch(`${srv.baseUrl}/api/refund-requests`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        invoiceId: 'inv-demo-24',
+        patientId: 'pat-demo-11',
+        amount: 100,
+        refundChannel: 'Cash',
+        linkedPaymentId: 'pay-demo-24',
+        notes: 'Self-approval guard test.',
+        idempotencyKey: 'demo-owner-self-approval-test',
+      }),
+    });
+    assert.equal(selfRefundRequest.status, 201);
+    const selfRequestBody = await selfRefundRequest.json() as { request: RefundRequest };
+    const selfApproval = await fetch(`${srv.baseUrl}/api/refund-requests/${selfRequestBody.request.id}/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({}),
+    });
+    assert.equal(selfApproval.status, 403);
+
     const badPhrase = await fetch(`${srv.baseUrl}/api/demo/reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
@@ -207,6 +351,10 @@ test('isolated demo DB serves 25 demo patients, enforces Owner/Admin RBAC, suppo
     });
     assert.equal(adminReset.status, 200);
     assert.equal(getPatientIds(demoDb).length, 25);
+    assert.equal((demoDb.db.prepare('SELECT COUNT(*) AS n FROM financial_movements').get() as { n: number }).n, 3);
+    assert.equal((demoDb.db.prepare('SELECT COUNT(*) AS n FROM payroll_records').get() as { n: number }).n, 3);
+    assert.equal((demoDb.db.prepare('SELECT COUNT(*) AS n FROM payment_settlements').get() as { n: number }).n, 4);
+    assert.equal((demoDb.db.prepare('SELECT COUNT(*) AS n FROM refund_requests').get() as { n: number }).n, 1);
 
     // Admin session remains valid immediately after reset
     const stateRes = await fetch(`${srv.baseUrl}/api/sync/state`, {
@@ -326,7 +474,7 @@ test('HTTPS login emits iframe-compatible SameSite=None; Secure; Partitioned coo
     assert.equal(state.therapists.length, 4);
     assert.equal(state.appointments.length, 52);
     assert.equal(
-      state.appointments.filter((a) => a.date === '2026-11-14').length,
+      state.appointments.filter((a) => a.date === TODAY_DATE).length,
       12
     );
     assert.equal(state.sessions.length, 35);

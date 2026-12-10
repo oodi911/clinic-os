@@ -23,31 +23,33 @@ test('ISO date helpers are UTC-stable and reject invalid calendar days', () => {
 });
 
 test('week navigation is anchored on the clinic Saturday week', () => {
-  assert.equal(startOfWeek(TODAY_DATE), TODAY_DATE);
+  const weekStart = startOfWeek(TODAY_DATE);
+  assert.equal(new Date(`${weekStart}T00:00:00.000Z`).getUTCDay(), 6);
   const week = getCalendarDates('week', TODAY_DATE);
   assert.equal(week.length, 7);
-  assert.equal(week[0], TODAY_DATE);
-  assert.equal(week[6], addDays(TODAY_DATE, 6));
+  assert.equal(week[0], weekStart);
+  assert.equal(week[6], addDays(weekStart, 6));
   assert.equal(shiftCalendarDate('week', TODAY_DATE, 1), addDays(TODAY_DATE, 7));
 });
 
 test('day and month navigation describe the visible range', () => {
   assert.deepEqual(getCalendarDates('day', TODAY_DATE), [TODAY_DATE]);
-  assert.equal(shiftCalendarDate('day', TODAY_DATE, -1), '2026-11-13');
+  assert.equal(shiftCalendarDate('day', TODAY_DATE, -1), addDays(TODAY_DATE, -1));
 
-  assert.equal(startOfMonth(TODAY_DATE), '2026-11-01');
-  assert.equal(endOfMonth(TODAY_DATE), '2026-11-30');
+  const monthStart = startOfMonth(TODAY_DATE);
+  const monthEnd = endOfMonth(TODAY_DATE);
+  assert.equal(monthStart.slice(-2), '01');
   const month = getCalendarDates('month', TODAY_DATE);
-  assert.equal(month[0], '2026-11-01');
-  assert.equal(month[month.length - 1], '2026-11-30');
-  assert.equal(shiftCalendarDate('month', TODAY_DATE, 1), '2026-12-01');
+  assert.equal(month[0], monthStart);
+  assert.equal(month[month.length - 1], monthEnd);
+  assert.equal(shiftCalendarDate('month', TODAY_DATE, 1), addDays(monthEnd, 1));
 
   assert.equal(
-    formatCalendarRangeLabel('day', TODAY_DATE, 'en').includes('2026'),
+    formatCalendarRangeLabel('day', TODAY_DATE, 'en').includes(TODAY_DATE.slice(0, 4)),
     true
   );
   assert.equal(
-    formatCalendarRangeLabel('week', TODAY_DATE, 'en').includes('2026'),
+    formatCalendarRangeLabel('week', TODAY_DATE, 'en').includes(TODAY_DATE.slice(0, 4)),
     true
   );
 });

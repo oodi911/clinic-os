@@ -279,6 +279,22 @@ export function ReceiptPrintModal({
                   {transaction.date} {transaction.timestamp}
                 </span>
               </div>
+              {isRefund && transaction.originalReceiptNumber && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-ink-muted">{isAr ? 'إيصال التحصيل الأصلي:' : 'Original collection receipt:'}</span>
+                  <span className="font-mono-data ltr-isolate font-semibold">
+                    {transaction.originalReceiptNumber}
+                  </span>
+                </div>
+              )}
+              {transaction.processedAt && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-ink-muted">{isAr ? 'وقت تسجيل العملية:' : 'Processed at:'}</span>
+                  <span className="font-mono-data ltr-isolate">
+                    {new Date(transaction.processedAt).toLocaleString(isAr ? 'ar-EG' : 'en-EG')}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between gap-2">
                 <span className="text-ink-muted">{isAr ? 'رقم الفاتورة:' : 'Invoice #:'}</span>
                 <span className="font-mono-data ltr-isolate font-semibold">
@@ -431,7 +447,7 @@ export function ReceiptPrintModal({
               </p>
             )}
 
-            {isRefund && transaction.refundChannel === 'InstaPay' && (
+            {isRefund && (
               <div className="rounded border border-line-strong bg-canvas p-2 space-y-1.5 text-[10px] text-ink-muted">
                 <div className="flex items-start gap-1.5">
                   <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
@@ -451,6 +467,26 @@ export function ReceiptPrintModal({
               </div>
             )}
 
+            {isRefund && (
+              <div className="space-y-3 border-t border-dashed border-line-strong pt-3 text-[10px]">
+                <p className="font-semibold">
+                  {isAr
+                    ? 'أقرّ أنا العميل بأنني طلبت استرداد المبلغ الموضح بهذا الإيصال.'
+                    : 'I confirm that I requested the refund shown on this receipt.'}
+                </p>
+                <div className="grid grid-cols-2 gap-4 pt-2">
+                  <div className="border-b border-ink pb-5">
+                    <span>{isAr ? 'اسم العميل' : 'Customer name'}</span>
+                  </div>
+                  <div className="border-b border-ink pb-5">
+                    <span>{isAr ? 'توقيع العميل' : 'Customer signature'}</span>
+                  </div>
+                </div>
+                <p className="text-ink-muted">
+                  {isAr ? 'طريقة الاسترداد:' : 'Refund method:'} {transaction.refundChannel ?? transaction.method}
+                </p>
+              </div>
+            )}
             <p className="text-center text-[10px] text-ink-muted pt-1 border-t border-dashed border-line-strong">
               {isAr
                 ? 'شكراً لثقتكم بمركز الشفاء · نتمنى لكم تمام الشفاء'

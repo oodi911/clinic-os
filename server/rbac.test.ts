@@ -237,7 +237,7 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
     const cashierResults = db.pushSyncOperations({
       actor: cashier,
       deviceId: 'dev-1',
-      operations: cashierDeniedOps,
+      operations: cashierDeniedOps.map((op) => ({ ...op, actorUserId: cashier.id })),
     });
     assert.equal(cashierResults.length, cashierDeniedOps.length);
     for (const r of cashierResults) {
@@ -249,7 +249,9 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
     const therapistResults = db.pushSyncOperations({
       actor: therapist,
       deviceId: 'dev-2',
-      operations: [makeOp('op-t-pay', 'payment', 'tx-t-1', 'create', { id: 'tx-t-1' }, 'dev-2')],
+      operations: [
+        { ...makeOp('op-t-pay', 'payment', 'tx-t-1', 'create', { id: 'tx-t-1' }, 'dev-2'), actorUserId: therapist.id },
+      ],
     });
     assert.equal(therapistResults[0]?.status, 'rejected');
     assert.equal(therapistResults[0]?.error, 'ERR_FORBIDDEN_ROLE');
@@ -261,7 +263,8 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
       actor: receptionist,
       deviceId: 'dev-other',
       operations: [
-        makeOp(
+        {
+          ...makeOp(
           'op-r-override',
           'appointment',
           'apt-conflict-test',
@@ -275,7 +278,9 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
             },
           },
           'dev-other'
-        ),
+          ),
+          actorUserId: receptionist.id,
+        },
       ],
     });
     assert.equal(
@@ -289,7 +294,8 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
       actor: owner,
       deviceId: 'dev-owner',
       operations: [
-        makeOp(
+        {
+          ...makeOp(
           'op-o-override',
           'appointment',
           'apt-owner-override',
@@ -303,7 +309,9 @@ test('pushSyncOperations enforces server-side RBAC for cashier, therapist, recep
             },
           },
           'dev-owner'
-        ),
+          ),
+          actorUserId: owner.id,
+        },
       ],
     });
     assert.equal(ownerOverrideRes[0]?.status, 'synced');
@@ -426,6 +434,84 @@ test('recordHandoverAtomic enforces drawer ownership and rejects self-handover f
     assert.equal(ok.duplicate, false);
     assert.equal(ok.updatedAccounts.length, 2);
 
+    // 4. A doctor can receive custody without opening an operational cashier drawer.
+    // The system creates a separate recipient custody ledger and debits the source atomically.
+    const directDoctorHandover = db.recordHandoverAtomic({
+      actor: cashierEmp1,
+      deviceId: 'dev-1',
+      idempotencyKey: 'idem-ho-no-target-drawer',
+      handover: {
+        id: 'ho-no-target-drawer',
+        fromEmployeeId: 'emp-1',
+        fromEmployeeName: 'Cashier One',
+        toEmployeeId: 'emp-3',
+        toEmployeeName: 'Doctor Three',
+        currency: 'EGP',
+        amount: 100,
+        expectedAmount: 100,
+        actualAmount: 100,
+        variance: 0,
+        date: now.slice(0, 10),
+        timestamp: '12:15',
+        notes: 'Direct doctor custody receipt',
+      },
+    });
+    assert.equal(directDoctorHandover.duplicate, false);
+    const doctorCustody = directDoctorHandover.updatedAccounts.find(
+      (account) => account.employeeId === 'emp-3'
+    );
+    assert.ok(doctorCustody, 'doctor receives an independent custody ledger');
+    assert.equal(doctorCustody.openingBalance, 0);
+    assert.equal(doctorCustody.cashReceivedFromHandover, 100);
+    assert.equal(doctorCustody.role, 'Doctor custody recipient');
+    const sourceAfterDirectHandover = JSON.parse(
+      (db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?').get('cust-egp-1') as { json: string }).json
+    );
+    assert.equal(sourceAfterDirectHandover.cashHandedOver, 100, 'the source drawer used for the direct doctor handover is debited by the exact handover amount');
+    assert.equal(
+      (db.db.prepare('SELECT COUNT(*) AS count FROM cash_handovers WHERE id = ?').get('ho-no-target-drawer') as { count: number }).count,
+      1
+    );
+
+    db.db.close();
+  } finally {
+    cleanupTempDb(dbPath);
+  }
+});
+
+
+test('cashier sync can only open a cash drawer assigned to the authenticated employee', () => {
+  const dbPath = createTempDbPath('cashier-drawer-owner');
+  try {
+    const db = new ClinicDatabase(dbPath);
+    const cashier = makeActor('cashier', 'emp-cashier');
+    const makeDrawerOp = (operationId: string, employeeId: string): PendingSyncOperation => ({
+      ...makeOp(operationId, 'cash_custody', 'cust-' + operationId, 'create', {
+        account: {
+          id: 'cust-' + operationId,
+          employeeId,
+          employeeName: 'Cashier',
+          role: 'Cashier',
+          date: new Date().toISOString().slice(0, 10),
+          currency: 'EGP',
+          openingBalance: 500,
+          cashCollections: 0,
+          cashRefunds: 0,
+          cashReceivedFromHandover: 0,
+          cashHandedOver: 0,
+          actualCountedCash: null,
+          status: 'Open',
+        },
+      }),
+      actorUserId: cashier.id,
+    });
+    const denied = db.pushSyncOperations({ actor: cashier, deviceId: 'dev-cashier', operations: [makeDrawerOp('op-other-drawer', 'emp-other')] });
+    assert.equal(denied[0]?.status, 'rejected');
+    assert.equal(denied[0]?.error, 'ERR_FORBIDDEN_DRAWER_OWNERSHIP');
+    assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM cash_custody_accounts WHERE id = ?').get('cust-op-other-drawer') as { count: number }).count, 0);
+    const allowed = db.pushSyncOperations({ actor: cashier, deviceId: 'dev-cashier', operations: [makeDrawerOp('op-own-drawer', 'emp-cashier')] });
+    assert.equal(allowed[0]?.status, 'synced');
+    assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM cash_custody_accounts WHERE id = ?').get('cust-op-own-drawer') as { count: number }).count, 1);
     db.db.close();
   } finally {
     cleanupTempDb(dbPath);

@@ -309,3 +309,206 @@ test('payment API returns a safe message while keeping the machine-readable erro
   assert.doesNotMatch(body.error, /ERR_/);
   assert.match(body.error, /remaining invoice balance/);
 });
+
+
+test('financial operations reject accounts without employee linkage instead of borrowing emp-1 attribution', (t) => {
+  const db = createDbFixture(t);
+  const unlinkedActor: AuthUser = { ...actor, id: 'u-unlinked', employeeId: undefined };
+  assert.throws(() => db.recordPaymentAtomic({ ...paymentBase, actor: unlinkedActor, amount: 20, method: 'Card', idempotencyKey: 'idem-unlinked-payment' }), /ERR_EMPLOYEE_LINK_REQUIRED/);
+  assert.throws(() => db.recordSplitPaymentAtomic({ ...paymentBase, actor: unlinkedActor, allocations: [{ methodCode: 'Card', methodNameEn: 'Card', methodNameAr: 'بطاقة', isCash: false, amount: 20 }], idempotencyKey: 'idem-unlinked-split' }), /ERR_EMPLOYEE_LINK_REQUIRED/);
+  db.recordPaymentAtomic({ ...paymentBase, amount: 40, method: 'Card', idempotencyKey: 'idem-linked-payment-for-refund' });
+  assert.throws(() => db.issueRefundAtomic({ ...paymentBase, actor: unlinkedActor, amount: 10, refundChannel: 'InstaPay', notes: 'test', idempotencyKey: 'idem-unlinked-refund', proofAttachment: { id: 'proof-unlinked', fileName: 'proof.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,dGVzdA==', fileSize: '1 KB' } }), /ERR_EMPLOYEE_LINK_REQUIRED/);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 1);
+});
+
+
+test('payments and refunds cannot be attached to a patient other than the invoice owner', (t) => {
+  const db = createDbFixture(t);
+  assert.throws(() => db.recordPaymentAtomic({ ...paymentBase, patientId: 'patient-other', amount: 20, method: 'Card', idempotencyKey: 'idem-wrong-patient-payment' }), /ERR_INVOICE_PATIENT_MISMATCH/);
+  assert.throws(() => db.recordSplitPaymentAtomic({ ...paymentBase, patientId: 'patient-other', allocations: [{ methodCode: 'Card', methodNameEn: 'Card', methodNameAr: 'بطاقة', isCash: false, amount: 20 }], idempotencyKey: 'idem-wrong-patient-split' }), /ERR_INVOICE_PATIENT_MISMATCH/);
+  db.recordPaymentAtomic({ ...paymentBase, amount: 40, method: 'Card', idempotencyKey: 'idem-correct-patient-payment' });
+  assert.throws(() => db.issueRefundAtomic({ ...paymentBase, patientId: 'patient-other', amount: 10, refundChannel: 'InstaPay', notes: 'test', idempotencyKey: 'idem-wrong-patient-refund', proofAttachment: { id: 'proof-wrong-patient', fileName: 'proof.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,dGVzdA==', fileSize: '1 KB' } }), /ERR_INVOICE_PATIENT_MISMATCH/);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 1);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM medical_attachments WHERE id = ?').get('proof-wrong-patient') as { count: number }).count, 0);
+});
+
+
+test('server rejects payment methods that are not configured instead of treating them as non-cash', (t) => {
+  const db = createDbFixture(t);
+  assert.throws(() => db.recordPaymentAtomic({ ...paymentBase, amount: 20, method: 'UnconfiguredGateway' as any, idempotencyKey: 'idem-unknown-method' }), /ERR_INVALID_PAYMENT_METHOD/);
+  assert.throws(() => db.recordSplitPaymentAtomic({ ...paymentBase, allocations: [{ methodCode: 'UnconfiguredGateway', methodNameEn: 'Unknown', methodNameAr: 'غير معروف', isCash: false, amount: 20 }], idempotencyKey: 'idem-unknown-split-method' }), /ERR_INVALID_PAYMENT_METHOD/);
+  assert.equal((db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count, 0);
+});
+
+test('refund rejects a missing or unrelated explicitly linked original payment', (t) => {
+  const db = createDbFixture(t);
+  db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 60,
+    method: 'Card',
+    idempotencyKey: 'idem-refund-link-source',
+  });
+
+  const proofAttachment = {
+    id: 'proof-invalid-refund-link',
+    fileName: 'proof.png',
+    mimeType: 'image/png',
+    dataUrl: 'data:image/png;base64,dGVzdA==',
+    fileSize: '1 KB',
+  };
+  assert.throws(
+    () => db.issueRefundAtomic({
+      ...paymentBase,
+      amount: 10,
+      refundChannel: 'InstaPay',
+      notes: 'Invalid linked payment test',
+      idempotencyKey: 'idem-refund-invalid-link',
+      linkedPaymentId: 'payment-from-another-invoice',
+      proofAttachment,
+    }),
+    /ERR_LINKED_PAYMENT_NOT_FOUND/
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count,
+    1
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM medical_attachments WHERE id = ?').get(proofAttachment.id) as { count: number }).count,
+    0
+  );
+});
+
+test('refund rejects an invoice with no recorded original payment', (t) => {
+  const db = createDbFixture(t);
+  const invoiceRow = db.db.prepare('SELECT json FROM invoices WHERE id = ?').get('inv-legacy') as { json: string };
+  const invoice = JSON.parse(invoiceRow.json) as Invoice;
+  db.db.prepare('UPDATE invoices SET json = ? WHERE id = ?').run(
+    JSON.stringify({ ...invoice, paidAmount: 100, status: 'Paid' }),
+    'inv-legacy'
+  );
+  assert.throws(
+    () => db.issueRefundAtomic({
+      ...paymentBase,
+      amount: 10,
+      refundChannel: 'InstaPay',
+      notes: 'No original payment test',
+      idempotencyKey: 'idem-refund-no-original',
+      proofAttachment: {
+        id: 'proof-no-original',
+        fileName: 'proof.png',
+        mimeType: 'image/png',
+        dataUrl: 'data:image/png;base64,dGVzdA==',
+        fileSize: '1 KB',
+      },
+    }),
+    /ERR_REFUND_ORIGINAL_PAYMENT_NOT_FOUND/
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM payments').get() as { count: number }).count,
+    0
+  );
+  assert.equal(
+    (db.db.prepare('SELECT COUNT(*) AS count FROM medical_attachments WHERE id = ?').get('proof-no-original') as { count: number }).count,
+    0
+  );
+});
+
+test('refund receipt keeps the original collection code with RF prefix and unique partial-refund suffixes', (t) => {
+  const db = createDbFixture(t);
+  const collection = db.recordPaymentAtomic({
+    ...paymentBase,
+    amount: 40,
+    method: 'Card',
+    idempotencyKey: 'idem-refund-receipt-source',
+  });
+  const makeProof = (id: string) => ({
+    id,
+    fileName: 'refund-proof.png',
+    mimeType: 'image/png',
+    dataUrl: 'data:image/png;base64,dGVzdA==',
+    fileSize: '1 KB',
+  });
+  const first = db.issueRefundAtomic({
+    ...paymentBase,
+    amount: 10,
+    refundChannel: 'InstaPay',
+    notes: 'First partial refund',
+    idempotencyKey: 'idem-refund-receipt-first',
+    linkedPaymentId: collection.transaction.id,
+    proofAttachment: makeProof('proof-refund-first'),
+  });
+  const second = db.issueRefundAtomic({
+    ...paymentBase,
+    amount: 10,
+    refundChannel: 'InstaPay',
+    notes: 'Second partial refund',
+    idempotencyKey: 'idem-refund-receipt-second',
+    linkedPaymentId: collection.transaction.id,
+    proofAttachment: makeProof('proof-refund-second'),
+  });
+
+  assert.equal(first.transaction.receiptNumber, `RF${collection.transaction.receiptNumber}`);
+  assert.equal(first.transaction.originalReceiptNumber, collection.transaction.receiptNumber);
+  assert.equal(second.transaction.receiptNumber, `RF${collection.transaction.receiptNumber}-02`);
+  assert.equal(first.transaction.linkedPaymentId, collection.transaction.id);
+  assert.ok(first.transaction.processedAt);
+  assert.ok(second.transaction.processedAt);
+});
+
+
+
+test('cash handover creates an independent doctor custody ledger when no recipient drawer is open', (t) => {
+  const db = createDbFixture(t);
+  const source: CashCustodyAccount = {
+    id: 'cust-secretary',
+    employeeId: 'emp-1',
+    employeeName: 'Secretary',
+    role: 'Cashier',
+    date: '2026-12-09',
+    currency: 'EGP',
+    openingBalance: 500,
+    cashCollections: 1500,
+    cashRefunds: 0,
+    cashReceivedFromHandover: 0,
+    cashHandedOver: 0,
+    actualCountedCash: null,
+    status: 'Open',
+  };
+  db.db
+    .prepare('INSERT INTO cash_custody_accounts (id, json, updated_at) VALUES (?, ?, ?)')
+    .run(source.id, JSON.stringify(source), now());
+
+  const result = db.recordHandoverAtomic({
+    actor,
+    deviceId: 'test-device',
+    idempotencyKey: 'handover-doctor-no-drawer',
+    handover: {
+      id: 'ho-doctor-no-drawer',
+      fromEmployeeId: 'emp-1',
+      fromEmployeeName: 'Secretary',
+      toEmployeeId: 'emp-doctor',
+      toEmployeeName: 'Clinic Doctor',
+      currency: 'EGP',
+      amount: 1200,
+      expectedAmount: 1200,
+      actualAmount: 1200,
+      variance: 0,
+      timestamp: now(),
+      date: '2026-12-09',
+      notes: 'Doctor received cash directly.',
+    },
+  });
+
+  assert.equal(result.duplicate, false);
+  assert.equal(result.updatedAccounts.length, 2);
+  const doctorCustody = result.updatedAccounts.find((account) => account.employeeId === 'emp-doctor');
+  assert.ok(doctorCustody);
+  assert.equal(doctorCustody.openingBalance, 0);
+  assert.equal(doctorCustody.cashReceivedFromHandover, 1200);
+  assert.equal(doctorCustody.role, 'Doctor custody recipient');
+
+  const storedSource = db.db
+    .prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get(source.id) as { json: string };
+  assert.equal((JSON.parse(storedSource.json) as CashCustodyAccount).cashHandedOver, 1200);
+});
