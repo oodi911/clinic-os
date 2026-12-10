@@ -505,6 +505,7 @@ export interface CashCustodyAccount {
   cashCollections: number;
   cashRefunds?: number;
   cashReceivedFromHandover?: number;
+  cashDepositedToBank?: number;
   cashHandedOver: number;
   actualCountedCash: number | null;
   status: 'Open' | 'Closed';
@@ -618,6 +619,7 @@ export interface FinancialMovement {
   paidByName?: string;
   recipientName?: string;
   referenceNumber?: string;
+  custodyAccountId?: string;
   evidence: FinancialEvidence[];
   notes: string;
 }
