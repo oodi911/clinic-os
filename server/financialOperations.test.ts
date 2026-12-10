@@ -204,6 +204,23 @@ test('manual settlement atomically prevents duplicate source transaction and spl
     () => db.createPaymentSettlement({ ...split, id: 'stl-split-2' }),
     /ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED/
   );
+  assert.throws(
+    () => db.createPaymentSettlement({
+      ...base,
+      id: 'stl-split-as-whole',
+      sourceTransactionIds: ['payment-split-1'],
+      sourceAllocationRefs: [],
+    }),
+    /ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED/
+  );
+  assert.throws(
+    () => db.createPaymentSettlement({
+      ...split,
+      id: 'stl-whole-as-split',
+      sourceAllocationRefs: [{ transactionId: 'payment-original-1', method: 'InstaPay', amount: 500 }],
+    }),
+    /ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED/
+  );
   assert.equal(db.listPaymentSettlements().length, 2);
 });
 
