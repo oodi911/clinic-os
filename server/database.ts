@@ -3250,6 +3250,8 @@ export class ClinicDatabase {
             cashCollections: 0,
             cashRefunds: 0,
             cashReceivedFromHandover: fromCents(handoverCents),
+            cashDepositedToBank: 0,
+            cashOtherOutflows: 0,
             cashHandedOver: 0,
             actualCountedCash: null,
             status: 'Open',
