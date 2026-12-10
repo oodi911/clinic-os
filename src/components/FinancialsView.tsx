@@ -67,6 +67,7 @@ import {
 } from '../data/clinicSeed';
 import { createEntityId } from '../utils/syncEngine';
 import { useI18n } from '../i18n/I18nContext';
+import { PaymentSettlementsPanel } from './PaymentSettlementsPanel';
 import {
   translateInvoiceStatus,
   translatePackageDesc,
@@ -138,7 +139,7 @@ interface FinancialsViewProps {
   onPrintReceipt: (transaction: PaymentTransaction) => void;
 }
 
-type FinanceTab = 'invoices' | 'transactions' | 'packages' | 'reports';
+type FinanceTab = 'invoices' | 'transactions' | 'packages' | 'reports' | 'settlements';
 
 const MAX_PROOF_BYTES = 3 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -874,6 +875,7 @@ export function FinancialsView({
                 { id: 'transactions', label: i18nTx('Receipts & Refunds', 'الإيصالات والاستردادات') },
                 { id: 'packages', label: i18nTx('Treatment Packages', 'الباقات العلاجية') },
                 { id: 'reports', label: i18nTx('Daily & Monthly Reports', 'التقارير اليومية والشهرية') },
+                { id: 'settlements', label: i18nTx('Settlements', 'التسويات') },
               ] as const
             ).map((tab) => (
               <button
@@ -1390,6 +1392,9 @@ export function FinancialsView({
             ))}
           </div>
         )}
+
+        {/* Tab 5: Manual InstaPay and POS settlements (demo-only, no persistence) */}
+        {activeTab === 'settlements' && <PaymentSettlementsPanel />}
       </section>
 
       {/* Invoice Detail Drawer */}
