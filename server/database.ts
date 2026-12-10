@@ -2317,6 +2317,32 @@ export class ClinicDatabase {
         cancelled: [],
       };
       if (!allowed[current.status].includes(params.nextStatus)) throw new Error('ERR_INVALID_FINANCIAL_TRANSITION');
+      if (params.nextStatus === 'paid' && current.movementType === 'bank_deposit') {
+        if (!current.custodyAccountId) throw new Error('ERR_CUSTODY_ACCOUNT_REQUIRED');
+        const custodyRow = this.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+          .get(current.custodyAccountId) as { json: string } | undefined;
+        if (!custodyRow) throw new Error('ERR_CUSTODY_ACCOUNT_NOT_FOUND');
+        const account = JSON.parse(custodyRow.json) as CashCustodyAccount;
+        if (account.status !== 'Open') throw new Error('ERR_CUSTODY_ACCOUNT_CLOSED');
+        if ((account.currency ?? 'EGP') !== current.currency) throw new Error('ERR_CUSTODY_CURRENCY_MISMATCH');
+        const availableCents =
+          toCents(account.openingBalance) +
+          toCents(account.cashCollections) +
+          toCents(account.cashReceivedFromHandover ?? 0) -
+          toCents(account.cashRefunds ?? 0) -
+          toCents(account.cashDepositedToBank ?? 0) -
+          toCents(account.cashHandedOver);
+        const depositCents = toCents(current.amount);
+        if (depositCents <= 0 || depositCents > availableCents) {
+          throw new Error('ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY');
+        }
+        const updatedAccount: CashCustodyAccount = {
+          ...account,
+          cashDepositedToBank: fromCents(toCents(account.cashDepositedToBank ?? 0) + depositCents),
+        };
+        this.db.prepare('UPDATE cash_custody_accounts SET json = ?, updated_at = ? WHERE id = ?')
+          .run(JSON.stringify(updatedAccount), params.at, account.id);
+      }
       const updated: FinancialMovement = {
         ...current,
         status: params.nextStatus,
