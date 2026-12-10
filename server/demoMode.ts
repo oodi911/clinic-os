@@ -14,6 +14,37 @@ import {
   DemoDatasetBundle,
   validateDemoDatasetIntegrity,
 } from './demoDataset.ts';
+import { TODAY_DATE } from '../src/data/clinicSeed.ts';
+
+const DEMO_DATE_ANCHOR = '2026-11-14';
+const DEMO_DATE_FIELDS = new Set([
+  'date', 'referenceDate', 'registeredAt', 'onsetDate', 'startDate', 'endDate',
+  'uploadedAt', 'issuedDate', 'timestamp', 'createdAt', 'updatedAt',
+  'requestedAt', 'recordedAt', 'preparedAt', 'approvedAt', 'reviewedAt',
+  'paidAt', 'receivedAt', 'settlementDate', 'resolutionTimestamp', 'lastTestedAt',
+]);
+
+function shiftDemoDates<T>(value: T, offsetDays: number, key = ''): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => shiftDemoDates(item, offsetDays)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      result[childKey] = shiftDemoDates(childValue, offsetDays, childKey);
+    }
+    return result as T;
+  }
+  if (typeof value === 'string' && DEMO_DATE_FIELDS.has(key)) {
+    const match = value.match(/^(\\d{4}-\\d{2}-\\d{2})(.*)$/);
+    if (match) {
+      const date = new Date(`${match[1]}T12:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() + offsetDays);
+      return `${date.toISOString().slice(0, 10)}${match[2]}` as T;
+    }
+  }
+  return value;
+}
 
 export interface DemoModeEnv {
   NODE_ENV?: string;
@@ -435,6 +466,13 @@ export function seedIsolatedDemoDatabase(params: {
   }
 
   const dataset = params.dataset ?? buildProfessionalDemoDataset();
+  const anchorDate = new Date(`${DEMO_DATE_ANCHOR}T12:00:00.000Z`);
+  const currentDate = new Date(`${dataset.referenceDate || TODAY_DATE}T12:00:00.000Z`);
+  const demoDateOffsetDays = Math.round((currentDate.getTime() - anchorDate.getTime()) / 86_400_000);
+  const financialMovements = shiftDemoDates(DEMO_FINANCIAL_MOVEMENTS, demoDateOffsetDays);
+  const payrollRecords = shiftDemoDates(DEMO_PAYROLL_RECORDS, demoDateOffsetDays);
+  const paymentSettlements = shiftDemoDates(DEMO_PAYMENT_SETTLEMENTS, demoDateOffsetDays);
+  const refundRequests = shiftDemoDates(DEMO_REFUND_REQUESTS, demoDateOffsetDays);
   const integrity = validateDemoDatasetIntegrity(dataset);
   if (!integrity.valid) {
     throw new Error(`ERR_DEMO_DATASET_INVALID: ${integrity.errors[0]}`);
@@ -586,7 +624,7 @@ export function seedIsolatedDemoDatabase(params: {
         `INSERT INTO financial_movements (id, status, movement_type, json, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`
       );
-      for (const movement of DEMO_FINANCIAL_MOVEMENTS) {
+      for (const movement of financialMovements) {
         insertMovement.run(
           movement.id,
           movement.status,
@@ -601,7 +639,7 @@ export function seedIsolatedDemoDatabase(params: {
         `INSERT INTO payroll_records (id, employee_id, period_start, period_end, status, json, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       );
-      for (const payroll of DEMO_PAYROLL_RECORDS) {
+      for (const payroll of payrollRecords) {
         insertPayroll.run(
           payroll.id,
           payroll.employeeId,
@@ -618,7 +656,7 @@ export function seedIsolatedDemoDatabase(params: {
         `INSERT INTO payment_settlements (id, method, status, settlement_date, json, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       );
-      for (const settlement of DEMO_PAYMENT_SETTLEMENTS) {
+      for (const settlement of paymentSettlements) {
         insertSettlement.run(
           settlement.id,
           settlement.method,
@@ -634,7 +672,7 @@ export function seedIsolatedDemoDatabase(params: {
         `INSERT INTO refund_requests (id, status, idempotency_key, json, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`
       );
-      for (const refundRequest of DEMO_REFUND_REQUESTS) {
+      for (const refundRequest of refundRequests) {
         insertRefundRequest.run(
           refundRequest.id,
           refundRequest.status,
