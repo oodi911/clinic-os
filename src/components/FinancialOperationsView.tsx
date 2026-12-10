@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
 import type { AuditLogEntry, FinancialEvidence, FinancialMovement, FinancialPaymentMethod, Invoice, PaymentSettlement, PaymentTransaction, PayrollRecord, RefundRequest, RefundChannel, UserRole } from '../types/clinic';
+import { TODAY_DATE } from '../data/clinicSeed';
 import { apiFetch } from '../services/apiClient';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -39,7 +40,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     }
   }, [invoices, refundDraft.invoiceId]);
   const [showSettlement, setShowSettlement] = useState(false);
-  const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' });
+  const [settlementForm, setSettlementForm] = useState({ method: 'InstaPay' as PaymentSettlement['method'], currency: 'EGP', grossAmount: '', fees: '0', settlementDate: TODAY_DATE, referenceNumber: '', batchNumber: '', notes: '' });
   const [settlementEvidence, setSettlementEvidence] = useState<PaymentSettlement['evidence']>([]);
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
   const [selectedSourceAllocationRefs, setSelectedSourceAllocationRefs] = useState<Array<{ transactionId: string; method: 'InstaPay' | 'Card'; amount: number }>>([]);
@@ -53,7 +54,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
   const [showPayroll, setShowPayroll] = useState(false);
   const [movement, setMovement] = useState({ movementType: 'expense' as FinancialMovement['movementType'], amount: '', currency: 'EGP', method: 'Cash' as FinancialPaymentMethod, category: '', description: '', recipientName: '', referenceNumber: '', notes: '' });
   const [movementPayoutEvidence, setMovementPayoutEvidence] = useState<Record<string, FinancialEvidence[]>>({});
-  const [salary, setSalary] = useState({ employeeId: '', employeeName: '', periodStart: new Date().toISOString().slice(0, 10), periodEnd: new Date().toISOString().slice(0, 10), baseSalary: '', allowances: '0', deductions: '0', currency: 'EGP', notes: '' });
+  const [salary, setSalary] = useState({ employeeId: '', employeeName: '', periodStart: TODAY_DATE, periodEnd: TODAY_DATE, baseSalary: '', allowances: '0', deductions: '0', currency: 'EGP', notes: '' });
   const linkedSourceIds = useMemo(() => new Set(settlements.flatMap(item => item.sourceTransactionIds ?? [])), [settlements]);
   const linkedAllocationKeys = useMemo(() => new Set(settlements.flatMap(item =>
     (item.sourceAllocationRefs ?? []).map(ref => `${ref.transactionId}:${ref.method}`)
@@ -177,7 +178,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
       const response = await apiFetch('/api/payroll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payroll: { ...salary, baseSalary: Number(salary.baseSalary), allowances: Number(salary.allowances), deductions: Number(salary.deductions), evidence: [] } }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? tx('Could not prepare payroll.', 'تعذر إعداد الراتب.'));
-      setShowPayroll(false); setSalary({ employeeId: '', employeeName: '', periodStart: new Date().toISOString().slice(0,10), periodEnd: new Date().toISOString().slice(0,10), baseSalary: '', allowances: '0', deductions: '0', currency: 'EGP', notes: '' }); await load();
+      setShowPayroll(false); setSalary({ employeeId: '', employeeName: '', periodStart: TODAY_DATE, periodEnd: TODAY_DATE, baseSalary: '', allowances: '0', deductions: '0', currency: 'EGP', notes: '' }); await load();
     } catch (e) { setError(e instanceof Error ? e.message : tx('Payroll request failed.', 'فشل طلب الراتب.')); }
     finally { setBusy(false); }
   };
@@ -233,7 +234,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
       const response = await apiFetch('/api/payment-settlements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settlement: { ...settlementForm, grossAmount: Number(settlementForm.grossAmount), fees: Number(settlementForm.fees), evidence: settlementEvidence, sourceTransactionIds: selectedSourceIds, sourceAllocationRefs: selectedSourceAllocationRefs } }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.errorCode ?? tx('Could not save manual settlement.', 'تعذر حفظ التسوية اليدوية.'));
-      setShowSettlement(false); setSettlementEvidence([]); setSelectedSourceIds([]); setSelectedSourceAllocationRefs([]); setSettlementForm({ method: 'InstaPay', currency: 'EGP', grossAmount: '', fees: '0', settlementDate: new Date().toISOString().slice(0,10), referenceNumber: '', batchNumber: '', notes: '' }); await load();
+      setShowSettlement(false); setSettlementEvidence([]); setSelectedSourceIds([]); setSelectedSourceAllocationRefs([]); setSettlementForm({ method: 'InstaPay', currency: 'EGP', grossAmount: '', fees: '0', settlementDate: TODAY_DATE, referenceNumber: '', batchNumber: '', notes: '' }); await load();
     } catch (e) { setError(e instanceof Error ? e.message : tx('Settlement save failed.', 'فشل حفظ التسوية.')); }
     finally { setBusy(false); }
   };
