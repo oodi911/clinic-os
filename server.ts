@@ -226,7 +226,7 @@ function mapDomainErrorStatus(code: string): number {
   ].includes(code)) {
     return 409;
   }
-  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_PAYROLL_PERIOD_ALREADY_EXISTS' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT' || code === 'ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY' || code === 'ERR_CUSTODY_ACCOUNT_CLOSED' || code === 'ERR_CUSTODY_CURRENCY_MISMATCH') {
+  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_PAYROLL_PERIOD_ALREADY_EXISTS' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT' || code === 'ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY' || code === 'ERR_CUSTODY_ACCOUNT_CLOSED' || code === 'ERR_CUSTODY_CURRENCY_MISMATCH' || code === 'ERR_CASH_OUTFLOW_EXCEEDS_CUSTODY') {
     return 409;
   }
   if (
@@ -1795,13 +1795,15 @@ export function createClinicApp(
       typeof input.description !== 'string' || !input.description.trim() ||
       !['EGP', 'USD'].includes(String(input.currency)) ||
       !['Cash', 'InstaPay', 'Card', 'Bank Transfer', 'Bank Deposit'].includes(String(input.method)) ||
-      (input.movementType === 'bank_deposit' &&
-        (input.method !== 'Bank Deposit' || typeof input.custodyAccountId !== 'string' || !input.custodyAccountId.trim())) ||
-      (input.movementType === 'bank_transfer' && input.method !== 'Bank Transfer')) {
+      (input.movementType === 'bank_deposit' && input.method !== 'Bank Deposit') ||
+      (input.movementType === 'bank_transfer' && input.method !== 'Bank Transfer') ||
+      ((input.movementType === 'bank_deposit' ||
+        (['expense', 'withdrawal'].includes(String(input.movementType)) && input.method === 'Cash')) &&
+        (typeof input.custodyAccountId !== 'string' || !input.custodyAccountId.trim()))) {
       res.status(400).json({ ok: false, errorCode: 'ERR_INVALID_FINANCIAL_MOVEMENT' });
       return;
     }
-    if (input.movementType === 'bank_deposit') {
+    if (input.movementType === 'bank_deposit' || (['expense', 'withdrawal'].includes(String(input.movementType)) && input.method === 'Cash')) {
       const custodyRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
         .get(input.custodyAccountId!) as { json: string } | undefined;
       if (!custodyRow) {
@@ -1838,7 +1840,7 @@ export function createClinicApp(
       requestedAt: now,
       recipientName: typeof input.recipientName === 'string' && input.recipientName.trim() ? sanitizeLogString(input.recipientName) : undefined,
       referenceNumber: typeof input.referenceNumber === 'string' && input.referenceNumber.trim() ? sanitizeLogString(input.referenceNumber) : undefined,
-      custodyAccountId: input.movementType === 'bank_deposit' ? input.custodyAccountId : undefined,
+      custodyAccountId: input.custodyAccountId,
       // Payout proof is accepted only on the authenticated paid transition, never from the requester payload.
       evidence: [],
       notes: sanitizeLogString(input.notes ?? ''),
