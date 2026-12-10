@@ -25,6 +25,8 @@ export interface SessionDocumentationDraft {
   responseObservations: string;
   // Section E — Plan
   homeExercises: string;
+  exerciseFollowUpAt: string;
+  exerciseFollowUpCompleted: boolean;
   followUpRecommendation: string;
   nextSessionPlan: string;
   additionalRecommendations: string;
@@ -46,6 +48,8 @@ export interface SessionDocumentationPayload {
   adverseResponse?: string;
   responseObservations?: string;
   homeExercises?: string;
+  exerciseFollowUpAt?: string;
+  exerciseFollowUpCompleted?: boolean;
   followUpRecommendation: string;
   nextSessionPlan?: string;
   additionalRecommendations?: string;
@@ -87,6 +91,8 @@ export function sessionToDraft(session: TreatmentSession): SessionDocumentationD
     adverseResponse: session.adverseResponse ?? '',
     responseObservations: session.responseObservations ?? '',
     homeExercises: session.homeExercises ?? '',
+    exerciseFollowUpAt: session.exerciseFollowUpAt ?? '',
+    exerciseFollowUpCompleted: session.exerciseFollowUpCompleted ?? false,
     followUpRecommendation: session.followUpRecommendation ?? '',
     nextSessionPlan: session.nextSessionPlan ?? '',
     additionalRecommendations: session.additionalRecommendations ?? '',
@@ -198,6 +204,10 @@ export function validateAndBuildSessionDocumentation(
     };
   }
 
+  if (draft.exerciseFollowUpAt.trim() && !Number.isFinite(Date.parse(draft.exerciseFollowUpAt))) {
+    return { valid: false, error: 'Exercise follow-up reminder must be a valid date and time.' };
+  }
+
   const entries = sanitizeTreatmentEntries(draft.treatmentEntries);
   const derivedTreatmentDetails = deriveTreatmentDetailsSummary(
     entries,
@@ -229,6 +239,8 @@ export function validateAndBuildSessionDocumentation(
       adverseResponse: draft.adverseResponse.trim() || undefined,
       responseObservations: draft.responseObservations.trim() || undefined,
       homeExercises: draft.homeExercises.trim() || undefined,
+      exerciseFollowUpAt: draft.exerciseFollowUpAt.trim() || undefined,
+      exerciseFollowUpCompleted: Boolean(draft.exerciseFollowUpAt.trim() && draft.exerciseFollowUpCompleted),
       followUpRecommendation: draft.followUpRecommendation.trim(),
       nextSessionPlan: draft.nextSessionPlan.trim() || undefined,
       additionalRecommendations: draft.additionalRecommendations.trim() || undefined,
