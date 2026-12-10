@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Box,
@@ -44,7 +44,9 @@ import { isListNavigationKey, moveListIndex } from '../utils/listNavigation';
 import { createEntityId } from '../utils/syncEngine';
 import { EGP_TREATMENT_PACKAGES, TODAY_DATE } from '../data/clinicSeed';
 import { getRegionLabel } from '../data/bodyModels';
-import { BodyModel3D } from './BodyModel3D';
+const BodyModel3D = lazy(() =>
+  import('./BodyModel3D').then((module) => ({ default: module.BodyModel3D }))
+);
 import { PatientWeightSection } from './PatientWeightSection';
 import { StatusBadge } from './StatusBadge';
 import { useI18n } from '../i18n/I18nContext';
@@ -1562,6 +1564,7 @@ export function PatientsEmrView({
                 </button>
               </div>
             </div>
+            <Suspense fallback={<div className="grid min-h-[320px] place-items-center rounded-xl border border-line bg-canvas typo-helper text-ink-muted dark:border-line dark:bg-canvas">{tx('Loading 3D body map…', 'جارٍ تحميل خريطة الجسم ثلاثية الأبعاد…')}</div>}>
             <BodyModel3D
               modelId={selectedBodyModelId}
               patientId={selected.id}
@@ -1571,6 +1574,7 @@ export function PatientsEmrView({
               onSaveAnnotation={onSaveBodyAnnotation}
               readOnly={!canWriteClinical}
             />
+            </Suspense>
           </div>
         )}
 

@@ -13,7 +13,6 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
@@ -39,6 +38,11 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "overrides": {
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "terser": "^5.51.3",
+    "workbox-build": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.12"
+    }
   }
 }

@@ -23,6 +23,24 @@ function disableHmrClientWebSocketPlugin(): Plugin {
 export default defineConfig(() => {
   const disableHmr = process.env.DISABLE_HMR === 'true';
   return {
+    build: {
+      rolldownOptions: {
+        output: {
+          strictExecutionOrder: true,
+          codeSplitting: {
+            groups: [
+              {
+                name: 'three-vendor',
+                test: /[\\/]node_modules[\\/]three[\\/]/,
+                minSize: 40 * 1024,
+                maxSize: 350 * 1024,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     plugins: [
       react(),
       tailwindcss(),
