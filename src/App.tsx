@@ -165,15 +165,13 @@ import { ReceptionBoard } from './components/ReceptionBoard';
 
 
 
-import {
-  EscPosBridgePreview,
-  ReceiptPrintModal,
-} from './components/ReceiptPrintModal';
+import type { EscPosBridgePreview } from './components/ReceiptPrintModal';
 import {
   ConflictResolutionAction,
   SyncStatusDrawer,
 } from './components/SyncStatusDrawer';
 
+const ReceiptPrintModal = lazy(() => import('./components/ReceiptPrintModal').then((m) => ({ default: m.ReceiptPrintModal })));
 const PatientRegisterModal = lazy(() => import('./components/PatientRegisterModal').then((m) => ({ default: m.PatientRegisterModal })));
 const DoctorWorkspaceView = lazy(() => import('./components/DoctorWorkspaceView').then((m) => ({ default: m.DoctorWorkspaceView })));
 const UsersView = lazy(() => import('./components/UsersView').then((m) => ({ default: m.UsersView })));
@@ -4081,17 +4079,21 @@ export default function App() {
         )}
 
         {/* Official Printable Payment & Refund Receipt Modal */}
-        <ReceiptPrintModal
-          open={Boolean(receiptModalTx)}
-          transaction={receiptModalTx}
-          invoice={receiptInvoice}
-          patient={receiptPatient}
-          proofAttachment={receiptProofAttachment}
-          printerConfig={clinicSettings.printerConfig}
-          onReprintReceipt={handleReprintReceipt}
-          onTriggerEscPos={(txId) => handleTriggerEscPos(txId, false)}
-          onClose={() => setReceiptModalTx(null)}
-        />
+        {receiptModalTx && (
+          <Suspense fallback={<div className="fixed inset-0 z-[100] grid place-items-center bg-black/20 text-sm text-white">{locale === 'ar' ? 'جارٍ تحميل الإيصال…' : 'Loading receipt…'}</div>}>
+            <ReceiptPrintModal
+              open
+              transaction={receiptModalTx}
+              invoice={receiptInvoice}
+              patient={receiptPatient}
+              proofAttachment={receiptProofAttachment}
+              printerConfig={clinicSettings.printerConfig}
+              onReprintReceipt={handleReprintReceipt}
+              onTriggerEscPos={(txId) => handleTriggerEscPos(txId, false)}
+              onClose={() => setReceiptModalTx(null)}
+            />
+          </Suspense>
+        )}
 
         {/* Offline Outbox & Conflict Resolution Drawer */}
         <SyncStatusDrawer
