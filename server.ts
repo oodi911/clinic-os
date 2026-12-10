@@ -226,7 +226,7 @@ function mapDomainErrorStatus(code: string): number {
   ].includes(code)) {
     return 409;
   }
-  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_PAYROLL_PERIOD_ALREADY_EXISTS' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT') {
+  if (code === 'ERR_DUPLICATE_USERNAME' || code === 'ERR_LAST_ACTIVE_OWNER' || code === 'ERR_SETTLEMENT_SOURCE_ALREADY_RECONCILED' || code === 'ERR_PAYROLL_PERIOD_ALREADY_EXISTS' || code === 'ERR_IDEMPOTENCY_KEY_CONFLICT' || code === 'ERR_BANK_DEPOSIT_EXCEEDS_CUSTODY' || code === 'ERR_CUSTODY_ACCOUNT_CLOSED' || code === 'ERR_CUSTODY_CURRENCY_MISMATCH') {
     return 409;
   }
   if (
