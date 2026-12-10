@@ -84,7 +84,7 @@ export function FinancialOperationsView({ currentRole, transactions, invoices, a
     return sum + (selectedSourceIds.includes(transaction.id) ? transaction.amount : 0);
   }, 0);
   const canReview = currentRole === 'owner' || currentRole === 'doctor';
-  const canPayMovement = canReview || currentRole === 'accountant' || currentRole === 'receptionist';
+  const canPayMovement = canReview || currentRole === 'accountant' || currentRole === 'cashier' || currentRole === 'receptionist';
   const canPayPayroll = canReview || currentRole === 'accountant';
   const canPreparePayroll = ['owner', 'admin', 'hr'].includes(currentRole);
   const financialOverview = useMemo(() => (['EGP', 'USD'] as const).map(currency => ({
