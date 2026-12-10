@@ -781,8 +781,17 @@ export function OverviewView(props: OverviewViewProps) {
     const activeOrWaitingSessions = mySessions.filter(
       (s) => s.status === 'in-session' || s.status === 'checked-in'
     );
+    // Keep reminders private to the clinician who owns the session.
+    // Accounts without a linked therapist profile see only reminders they documented.
     const exerciseFollowUps = mySessions
-      .filter((session) => session.exerciseFollowUpAt && !session.exerciseFollowUpCompleted)
+      .filter(
+        (session) =>
+          session.exerciseFollowUpAt &&
+          !session.exerciseFollowUpCompleted &&
+          (myTherapistId
+            ? session.therapistId === myTherapistId
+            : session.documentedByUserId === currentUser.id)
+      )
       .sort((a, b) => (a.exerciseFollowUpAt ?? '').localeCompare(b.exerciseFollowUpAt ?? ''));
 
     const activePlans = plans
