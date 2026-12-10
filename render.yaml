@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: clinic-os-demo-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.2
+      - key: NODE_ENV
+        value: production
+      - key: CLINIC_DB_PATH
+        value: /tmp/clinic-os-real.sqlite
+      - key: CLINIC_DEMO_DB_PATH
+        value: /tmp/clinic-os-demo.sqlite
+      - key: CLINIC_ALLOW_DEMO_MODE
+        value: "true"
+      - key: CLINIC_DEMO_MODE
+        value: "true"
+      - key: CLINIC_DEMO_PRESENTATION
+        value: "true"
+      - key: DEMO_PROXY_SECRET
+        generateValue: true
