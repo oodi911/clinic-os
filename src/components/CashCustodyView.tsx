@@ -505,6 +505,7 @@ export function CashCustodyView({
                 <th className="py-3 px-3 text-end font-medium">{tx('Collections', 'التحصيلات')}</th>
                 <th className="py-3 px-3 text-end font-medium">{tx('Received H/O', 'مستلم')}</th>
                 <th className="py-3 px-3 text-end font-medium">{tx('Cash Refunds', 'استرداد نقدي')}</th>
+                <th className="py-3 px-3 text-end font-medium">{tx('Bank Deposits', 'الإيداعات البنكية')}</th>
                 <th className="py-3 px-3 text-end font-medium">{tx('Handed Over', 'المسلّم')}</th>
                 <th className="py-3 px-3 text-end font-medium">{tx('Expected Cash', 'النقد المتوقع')}</th>
                 <th className="py-3 px-3 text-start font-medium">{tx('Reconciliation', 'التسوية')}</th>
@@ -557,6 +558,11 @@ export function CashCustodyView({
                     <td className="py-3.5 px-3 text-end font-mono-data text-danger dark:text-danger">
                       <span className="ltr-isolate">
                         -{formatCurrencyAmount(acc.cashRefunds ?? 0, curr, locale)}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-3 text-end font-mono-data text-info dark:text-info">
+                      <span className="ltr-isolate">
+                        -{formatCurrencyAmount(acc.cashDepositedToBank ?? 0, curr, locale)}
                       </span>
                     </td>
                     <td className="py-3.5 px-3 text-end font-mono-data text-ink-muted dark:text-ink-muted">
