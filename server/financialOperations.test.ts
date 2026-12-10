@@ -471,6 +471,20 @@ test('cashier can execute an approved expense and bank deposit payout requires s
   assert.equal(updatedDrawer.cashDepositedToBank, 1200);
   assert.equal(computeCustodyReconciliation(updatedDrawer).expectedCash, 800);
 
+  const overdrawResponse = await createMovement({
+    movementType: 'bank_deposit', amount: 900, currency: 'EGP', method: 'Bank Deposit',
+    category: 'Cash Deposit', description: 'Overdraw test', custodyAccountId: 'cust-test-cashier',
+  });
+  assert.equal(overdrawResponse.status, 201);
+  const overdraw = (await overdrawResponse.json()) as { movement: { id: string } };
+  assert.equal((await changeStatus(overdraw.movement.id, 'approved', doctorCookie)).status, 200);
+  const overdrawPaid = await changeStatus(overdraw.movement.id, 'paid', cashierCookie, proof);
+  assert.equal(overdrawPaid.status, 409);
+  const unchangedDrawerRow = db.db.prepare('SELECT json FROM cash_custody_accounts WHERE id = ?')
+    .get('cust-test-cashier') as { json: string };
+  const unchangedDrawer = JSON.parse(unchangedDrawerRow.json) as CashCustodyAccount;
+  assert.equal(unchangedDrawer.cashDepositedToBank, 1200, 'failed deposit must not change drawer ledger');
+
   const payrollResponse = await fetch(`${baseUrl}/api/payroll`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: hrCookie },
