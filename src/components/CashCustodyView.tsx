@@ -143,6 +143,7 @@ export function CashCustodyView({
       const opening = fromCents(list.reduce((s, a) => s + toCents(a.openingBalance), 0));
       const collections = fromCents(list.reduce((s, a) => s + toCents(a.cashCollections), 0));
       const refunds = fromCents(list.reduce((s, a) => s + toCents(a.cashRefunds ?? 0), 0));
+      const bankDeposits = fromCents(list.reduce((s, a) => s + toCents(a.cashDepositedToBank ?? 0), 0));
       const handedOver = fromCents(list.reduce((s, a) => s + toCents(a.cashHandedOver), 0));
       const expected = fromCents(
         list.reduce(
@@ -156,6 +157,7 @@ export function CashCustodyView({
         opening,
         collections,
         refunds,
+        bankDeposits,
         handedOver,
         expected,
       };
@@ -373,6 +375,9 @@ export function CashCustodyView({
                 `${handovers.filter((h) => (h.currency ?? 'USD') === 'EGP').length} EGP transfer(s)`,
                 `${handovers.filter((h) => (h.currency ?? 'USD') === 'EGP').length} تسليمات بالجنيه`
               )}
+            </span>
+            <span className="typo-helper mt-1 block text-info dark:text-info">
+              {tx('Bank deposits:', 'الإيداعات البنكية:')} -{formatCurrencyAmount(egpSummary.bankDeposits, 'EGP', locale)}
             </span>
           </div>
 
