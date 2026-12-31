@@ -800,4 +800,23 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 .recore-review-card[data-pos="-1"] .review-author,.recore-review-card[data-pos="1"] .review-author{color:#71634f!important}
 .recore-review-card[data-pos="-1"] .recore-review-stars,.recore-review-card[data-pos="1"] .recore-review-stars{color:#a77e3f!important}
 @media(max-width:760px){.recore-review-card[data-pos="-1"],.recore-review-card[data-pos="1"]{opacity:.86!important}}
+</style><style id="recore-review-no-text-overlap">
+/* Keep the depth layers, but prevent neighbouring review copy from crossing the active quote. */
+.recore-reviews-track{isolation:isolate!important;overflow:hidden!important}
+.recore-review-card[data-pos="0"]{z-index:5!important;opacity:1!important;filter:none!important;background:rgba(255,255,255,.97)!important}
+.recore-review-card[data-pos="-1"],.recore-review-card[data-pos="1"]{
+ z-index:1!important;opacity:.48!important;filter:none!important;
+ background:rgba(250,248,242,.88)!important;
+}
+.recore-review-card[data-pos="-1"] blockquote,
+.recore-review-card[data-pos="1"] blockquote,
+.recore-review-card[data-pos="-1"] .review-author,
+.recore-review-card[data-pos="1"] .review-author,
+.recore-review-card[data-pos="-1"] .recore-review-stars,
+.recore-review-card[data-pos="1"] .recore-review-stars{
+ opacity:.07!important;
+}
+@media(max-width:760px){
+ .recore-review-card[data-pos="-1"],.recore-review-card[data-pos="1"]{opacity:.3!important}
+}
 </style></body></html>
