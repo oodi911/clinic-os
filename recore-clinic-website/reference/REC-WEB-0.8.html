@@ -788,6 +788,12 @@ const init=()=>{
   buttons[0].addEventListener('click',()=>{index=(index+cards.length-1)%cards.length;draw()});
   buttons[1].addEventListener('click',()=>{index=(index+1)%cards.length;draw()});
   cards.forEach((c,i)=>c.addEventListener('click',()=>{index=i;draw()}));draw();
+  // Automatically advance one review every 30 seconds; pause while the visitor interacts.
+  let reviewTimer=setInterval(()=>{if(!document.hidden&&!old.matches(':hover')&&!old.contains(document.activeElement)){index=(index+1)%cards.length;draw()}},30000);
+  old.addEventListener('mouseenter',()=>clearInterval(reviewTimer));
+  old.addEventListener('mouseleave',()=>{clearInterval(reviewTimer);reviewTimer=setInterval(()=>{if(!document.hidden){index=(index+1)%cards.length;draw()}},30000)});
+  old.addEventListener('focusin',()=>clearInterval(reviewTimer));
+  old.addEventListener('focusout',()=>{clearInterval(reviewTimer);reviewTimer=setInterval(()=>{if(!document.hidden&&!old.matches(':hover')){index=(index+1)%cards.length;draw()}},30000)});
  }
  const phone=document.querySelector('#bookingForm input[name="phone"]');
  if(phone){phone.type='tel';phone.inputMode='tel';phone.autocomplete='tel';phone.setAttribute('dir','ltr');phone.style.direction='ltr';phone.style.textAlign='left';}
